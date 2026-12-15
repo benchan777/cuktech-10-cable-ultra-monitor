@@ -57,7 +57,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var inputTick: Double?
   private var elapsedSeconds: Double {
     let d = origin.duration(to: .now).components
-    return Double(d.seconds) + Double(d.attoseconds) / 1e18
+    return elapsedBase + Double(d.seconds) + Double(d.attoseconds) / 1e18
   }
   @Published private(set) var factors = [1.0,1.0]
   func calibrate(_ values: [Double]) {
@@ -95,6 +95,60 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let targetKey = "verifiedCable"
   var saveHistory: ((Session) -> Bool)?
   private var archive = Session()
+  private var elapsedBase = 0.0
+  private var recordingCable: UUID?
+  private var interrupted = false
+  private let recoveryKey = "unfinishedRecording.v1"
+  var recoveryStore: UserDefaults?
+  var savedSessions: (() -> [Session])?
+  private(set) var segments = [UUID]()
+
+  func finishRecording() {
+    checkpoint()
+    recoveryStore?.removeObject(forKey: recoveryKey)
+    recordingCable = nil
+    segments = []
+    interrupted = false
+    live = Session()
+    archive = Session()
+    lastSave = .distantPast
+    elapsedBase = 0
+    origin = .now
+  }
+
+  // Called only after proof of ownership, including on a new process launch.
+  func beginRecording(for id: UUID) {
+    if recordingCable == id { return }
+    if recordingCable != nil { finishRecording() }
+    recordingCable = id
+    guard let marker = recoveryStore?.stringArray(forKey: recoveryKey) else { return }
+    guard marker.first == id.uuidString else {
+      recoveryStore?.removeObject(forKey: recoveryKey)
+      return
+    }
+    let ids = marker.dropFirst().compactMap(UUID.init(uuidString:))
+    let history = savedSessions?() ?? []
+    let parts = ids.compactMap { id in history.first { $0.id == id } }
+    guard ids.count + 1 == marker.count, parts.count == ids.count,
+          let restored = Session.restored(parts), let tail = parts.last,
+          let last = restored.samples.last, let elapsed = last.elapsed else {
+      recoveryStore?.removeObject(forKey: recoveryKey)
+      record("Incomplete checkpoint · starting a new session")
+      return
+    }
+    live = restored
+    archive = tail
+    if tail.samples.count >= 3600 {
+      archive = Session()
+      archive.isLive = true
+      archive.add(last)
+    }
+    segments = ids
+    elapsedBase = elapsed + max(0.001,Date().timeIntervalSince(last.time))
+    origin = .now
+    interrupted = true
+    record("Recovered \(live.sampleCount) samples · downtime excluded")
+  }
   var activeArchive: UUID? { authorized ? archive.id : nil }
   private var deferredSettings = false
   private var lastSave = Date.distantPast
@@ -104,12 +158,20 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       record("Session save failed")
       return false
     }
+    if let id = recordingCable, !archive.samples.isEmpty {
+      if segments.last != archive.id { segments.append(archive.id) }
+      recoveryStore?.set([id.uuidString] + segments.map { $0.uuidString },forKey:recoveryKey)
+    }
     lastSave = Date()
     return true
   }
   @discardableResult func resetSession(expected id:UUID) -> Bool {
     guard connected, authorized, live.id == id, !live.samples.isEmpty || !live.signals.isEmpty else { return false }
     guard checkpoint() else { return false }
+    recoveryStore?.removeObject(forKey: recoveryKey)
+    segments = []
+    interrupted = false
+    elapsedBase = 0
     archive = Session()
     live = Session()
     lastSave = .distantPast
@@ -220,7 +282,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.14 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.15 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -263,7 +325,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       return
     }
     scanning = false
-    if wanted != nil && !retry { wanted = nil }
+    if wanted != nil && !retry { wanted = nil; finishRecording() }
     clearLink()
     selected = nil
     switch manager.state {
@@ -298,6 +360,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     central?.stopScan()
     wantsScan = false
     scanning = false
+    if let cable = recordingCable, cable != item.id { finishRecording() }
     reconnectID = item.id
     wanted = item.id
     selected = item
@@ -315,7 +378,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     endAccess()
     chars = [:]
     hasKey = false
-    live = Session()
     timeout?.invalidate()
     interval?.invalidate()
     retryWork?.cancel()
@@ -325,6 +387,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     signal = nil
   }
   func stop() {
+    finishRecording()
     reconnectID = nil
     wanted = nil
     wantsScan = false
@@ -460,15 +523,15 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   func endAccess() {
     deadline?.invalidate()
-    checkpoint()
-    archive = Session()
-    lastSave = .distantPast
+    if authorized {
+      checkpoint()
+      interrupted = !live.samples.isEmpty
+    }
     results = [:]
     retrying = false
     background?.invalidate()
     cacheID = nil
     factors = [1,1]
-    origin = .now
     inputTick = nil
     cached = [:]
     sockets = [Socket(),Socket()]
@@ -504,7 +567,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     subscriptions = []
     pendingOp = nil
     brightness = nil
-    live = Session()
   }
   func fail(_ message: String) {
     reconnectID = nil
@@ -667,6 +729,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
           secure = SecureLink(keys)
           login = nil
           deadline?.invalidate()
+          beginRecording(for:id)
           loginTime = Date()
           authorized = true
           busy = false
@@ -853,10 +916,11 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       var first = sample.one, second = sample.two
       first.factor = factors[0]
       second.factor = factors[1]
-      sample = Sample(time:now,one:first,two:second,input:sample.input,elapsed:tick,device1:ids[0],device2:ids[1])
+      sample = Sample(time:now,one:first,two:second,input:sample.input,elapsed:tick,device1:ids[0],device2:ids[1],battery1:battery[0],battery2:battery[1],interrupted:interrupted ? true : nil)
       if let previous = live.samples.last {
         let dt = sample.interval(after:previous)
-        if dt > 2 { record(String(format:"Output gap %.2f s • ",dt) + (dt > 5 ? "excluded" : "estimated")) }
+        if interrupted { record(String(format:"Recording resumed · %.2f s excluded",dt)) }
+        else if dt > 2 { record(String(format:"Output gap %.2f s • ",dt) + (dt > 5 ? "excluded" : "estimated")) }
       }
       outputCount += 1
       if outputCount == 1 || outputCount % 60 == 0 || output == nil {
@@ -872,7 +936,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         archive = Session()
         archive.isLive = true
         archive.add(sample)
-      } else if now.timeIntervalSince(lastSave) >= 30 { checkpoint() }
+      } else if interrupted || now.timeIntervalSince(lastSave) >= 30 { checkpoint() }
+      interrupted = false
       if live.samples.count > 3600 { live.samples.removeFirst() }
       access = "Authenticated · output at " + now.formatted(date: .omitted, time: .standard)
     }

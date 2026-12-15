@@ -385,8 +385,13 @@ fun Chart(
     val places = if (kind == 1) 3 else if (kind == 4) 0 else 2
     var menu by remember { mutableStateOf(false) }
     val range = m.text("window", "1").toInt()
+    var span by remember(rec.id, range) { mutableDoubleStateOf(range * 60.0) }
+    val seconds = span.roundToInt()
+    val scale =
+        if (seconds % 60 == 0) "${seconds/60} min"
+        else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
     val last = if (kind == 4) rec.signals.lastOrNull()?.time else rec.rows.lastOrNull()?.time
-    val start = if (history || mini) 0L else (last ?: 0L) - range * 60000L
+    val start = if (history || mini) 0L else (last ?: 0L) - seconds * 1000L
     val rows =
         if (kind == 4)
             rec.signals.filter { it.time >= start }.map { Point(it.time, it.dbm.toDouble(), null) }
@@ -404,7 +409,7 @@ fun Chart(
     val a = ink(0)
     val b = ink(1)
     var cursor by remember(rec.id, kind, range) { mutableStateOf<Float?>(null) }
-    val first = rows.firstOrNull()?.time ?: 0L
+    val first = if (!history && !mini && last != null) start else rows.firstOrNull()?.time ?: 0L
     val duration = ((rows.lastOrNull()?.time ?: first) - first).coerceAtLeast(1L)
     val selected =
         cursor?.let { x -> rows.minByOrNull { abs(it.time - first - duration * x.toDouble()) } }
@@ -450,7 +455,7 @@ fun Chart(
                         .padding(2.dp)
                 ) {
                     listOf(1, 5, 15).forEach { minutes ->
-                        val picked = range == minutes
+                        val picked = seconds == minutes * 60
                         Box(
                             Modifier.widthIn(min = 52.dp)
                                 .heightIn(min = 36.dp)
@@ -459,7 +464,11 @@ fun Chart(
                                     if (picked) MaterialTheme.colorScheme.primary
                                     else Color.Transparent
                                 )
-                                .clickable { m.set("window", minutes.toString()) }
+                                .clickable {
+                                    span = minutes * 60.0
+                                    cursor = null
+                                    m.set("window", minutes.toString())
+                                }
                                 .semantics {
                                     this.selected = picked
                                     contentDescription = "$minutes minutes"
@@ -553,7 +562,28 @@ fun Chart(
     val inspect =
         if (mini) Modifier
         else
-            Modifier.pointerInput(Unit) {
+            Modifier.pointerInput(rec.id, history, range) {
+                    if (!history)
+                        awaitEachGesture {
+                            awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            var pinching = false
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    pinching = true
+                                    cursor = null
+                                    val zoom = event.calculateZoom()
+                                    if (zoom.isFinite() && zoom > 0)
+                                        span = (span / zoom).coerceIn(10.0, 3600.0)
+                                }
+                                if (pinching) event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        }
+                }
+                .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { cursor = it.x / size.width },
                         onDoubleTap = { cursor = null },
@@ -577,6 +607,7 @@ fun Chart(
         Canvas(
             Modifier.weight(1f).height(height).then(inspect).semantics {
                 contentDescription = description
+                if (!history && !mini) stateDescription = scale
             }
         ) {
             fun x(p: Point) = size.width * ((p.time - first).toDouble() / duration).toFloat()
@@ -653,6 +684,7 @@ fun Chart(
                 TextButton({ cursor = null }) { Text("Latest") }
             } else {
                 Small(date(first, "HH:mm:ss"))
+                if (!history) Small(scale)
                 Small(date(rows.last().time, "HH:mm:ss"))
             }
         }

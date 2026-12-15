@@ -250,3 +250,38 @@ do {
   precondition(restored.csv.contains("out1_Wh,out2_Wh"))
   print("PASS • five graph modes, range-independent Wh, dBm scaling, hover and legacy recordings")
 }
+
+do {
+  let port = Port(volts: 10, amps: 1)
+  let start = Date(timeIntervalSince1970: 1_700_000_000)
+  var segment = Session()
+  segment.isLive = true
+  var history = [Session]()
+  for i in 0...7500 {
+    let sample = Sample(time:start.addingTimeInterval(Double(i)),one:port,two:port,
+                        input:port,elapsed:Double(i),battery1:65,battery2:0)
+    segment.add(sample)
+    if segment.samples.count == 3600 {
+      history.append(segment)
+      segment = Session()
+      segment.isLive = true
+      segment.add(sample)
+    }
+  }
+  history.append(segment)
+  let decoded = try JSONDecoder().decode([Session].self,from:JSONEncoder().encode(history))
+  var restored = Session.restored(decoded)!
+  precondition(restored.sampleCount == 7501 && restored.samples.count == 3600)
+  precondition(abs(restored.wattHours - 20*7500.0/3600) < 1e-8 && restored.coverage == 100)
+  precondition(Session.restored([decoded[0],decoded[2]]) == nil)
+  let total = restored.wattHours
+  restored.add(Sample(time:start.addingTimeInterval(7501),one:port,two:port,elapsed:7501,battery1:100,interrupted:true))
+  precondition(restored.wattHours == total && restored.skipped == 1 && restored.gaps == 1)
+  precondition(PlotPoint.points(restored.samples).last?.segment == 1)
+  let csv = restored.exportCSV(live:true)
+  precondition(csv.contains("out1_battery_pct,out2_battery_pct") && csv.contains(",65,0\n"))
+  precondition(csv.hasSuffix(",100,\n") && csv.contains(",excluded,"))
+  precondition(LiveZoom.adjust(60,steps:100) == 10 && LiveZoom.adjust(60,steps:-100) == 3600)
+  precondition(GraphWindow(restored,.energy,seconds:10).rows.last?.one == restored.oneWh)
+  print("PASS • two-hour recovery, shared boundaries, excluded reconnects, battery CSV and zoom")
+}

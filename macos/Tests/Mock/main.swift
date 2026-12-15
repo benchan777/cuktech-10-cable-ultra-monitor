@@ -1,6 +1,10 @@
 import Foundation
 
 let r = Radio()
+let suite = "recovery." + UUID().uuidString
+let defaults = UserDefaults(suiteName:suite)!
+defer { defaults.removePersistentDomain(forName:suite) }
+r.recoveryStore = defaults
 precondition(r.connection == .offline && r.signalBars == 0)
 let p = CBPeripheral()
 let m = CBCentralManager(delegate: r, queue: .main)
@@ -228,24 +232,28 @@ precondition(r.live.id != beforeReset && r.activeArchive != firstArchive)
 precondition(r.authorized && r.connected && r.live.samples.isEmpty && r.live.signals.isEmpty)
 precondition(r.live.wattHours == 0 && r.live.paired == 0 && r.live.byDevice.isEmpty && r.powerRatio == nil)
 precondition(r.settings == beforeSettings && r.factors == [1.02,0.99])
-try sendPower(36,5,inputText,inline:true)
+try sendPower(36,5,levelText,inline:true)
 try sendPower(37,12,outputText,inline:true)
 precondition(r.connection == .live && r.authorized && r.live.samples.count == 1 && r.live.wattHours == 0)
+try sendPower(38,12,outputText,inline:true)
+let beforeLoss = r.live.wattHours
+let sessionID = r.live.id
+precondition(beforeLoss > 0 && r.live.samples.last?.battery1 == 67)
 r.calibrate([1,1])
 print("PASS • reset rejected on save failure, archive before reset, signals, retained settings and authenticated updates")
 print("PASS • rejected packet, missing write ACK, power recovery, controls, port isolation and loss")
 r.centralManager(m, didDisconnectPeripheral: p, error: nil)
-precondition(savedLive?.isLive == true && savedLive?.samples.count == 1)
-precondition(r.output == nil && r.input == nil && r.live.samples.isEmpty)
+precondition(savedLive?.isLive == true && savedLive?.samples.count == 2)
+precondition(r.output == nil && r.input == nil && r.live.samples.count == 2)
 precondition(!r.connected && r.status.contains("Reconnecting"))
 precondition(r.connection == .retrying)
 print("PASS • connection states, authentication retry, signal, stale data and recovery")
-r.stop()
-precondition(r.selected == nil && r.firmware == "—")
-print("Mock lifecycle passed")
+let relaunched = Radio()
+relaunched.recoveryStore = defaults
+relaunched.savedSessions = { [savedLive!] }
+relaunched.beginRecording(for:p.identifier)
+precondition(relaunched.live.wattHours == beforeLoss && relaunched.live.samples.count == 2)
 sink = []
-r.scan()
-discover(207)
 r.connect(r.devices[0])
 precondition(r.connection == .connecting)
 r.centralManager(m, didConnect: p)
@@ -266,9 +274,16 @@ for (i,k) in [Property.safe1,.safe2,.ufcs1,.ufcs2].enumerated() {
   try reply(i+1,3,[1,UInt8(k.service),UInt8(k.id),0,0,0,1,16,v],tid:32+i)
   precondition(r.results[k] == (v == 1 ? "Retained" : "Changed"))
 }
+try sendPower(8,12,outputText,inline:true)
+precondition(r.live.id == sessionID && r.live.samples.count == 3 && r.live.wattHours == beforeLoss)
+precondition(r.live.samples.last?.interrupted == true && r.live.skipped > 0)
+try sendPower(9,12,outputText,inline:true)
+precondition(r.live.wattHours > beforeLoss)
+print("PASS • authenticated reconnect, retained totals, checkpoint restore and excluded gap")
 r.backgroundRefresh()
 precondition(r.busy && r.results[.display] == "Reading")
 r.stop()
+precondition(r.selected == nil && r.live.samples.isEmpty && defaults.object(forKey:"unfinishedRecording.v1") == nil)
 print("PASS • firmware-scoped cache and background refresh")
 print("PASS • independent safe charging and UFCS retention checks after reconnect")
 let accessory = Accessory(raw:"Google 18D1:4EE1")

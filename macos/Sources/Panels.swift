@@ -85,7 +85,7 @@ struct SessionsPanel: View {
   @State private var selected = Set<UUID>()
   @State private var pending = Set<UUID>()
   @State private var confirming = false
-  private var eligible:Set<UUID> { Session.eligible(studio.history,excluding:radio.activeArchive) }
+  private var eligible:Set<UUID> { Session.eligible(studio.history,excluding:radio.activeArchive).subtracting(radio.segments) }
   private func request(_ ids:Set<UUID>) {
     pending = ids.intersection(eligible)
     confirming = !pending.isEmpty
@@ -94,7 +94,7 @@ struct SessionsPanel: View {
     let allowed = eligible
     let checked = selected.intersection(allowed)
     if studio.history.isEmpty {
-      ContentUnavailableView("No saved sessions",systemImage:"clock.arrow.circlepath",description:Text("Cable recordings save automatically. Save demo sessions manually."))
+      ContentUnavailableView("No saved sessions",systemImage:"clock.arrow.circlepath",description:Text("Cable recordings save automatically."))
     } else {
       LazyVStack(spacing:12,pinnedViews:[.sectionHeaders]) {
         Section {
@@ -237,7 +237,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.14")
+        LabeledContent("Cuktech for macOS",value:"0.15")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -466,6 +466,7 @@ struct LiveControls: View {
 struct EnergySummary: View {
   @EnvironmentObject var radio: Radio
   let session: Session
+  var showLive = false
   private func name(_ raw: String) -> String {
     if raw == "Unknown" { return "Unidentified or changing device" }
     let d = Accessory(raw:raw)
@@ -494,8 +495,15 @@ struct EnergySummary: View {
         item("Coverage",number(session.coverage) + "%")
         item("Estimated output",number(session.estimatedWh,3) + " Wh", Ink.output)
       }
-      DisclosureGroup("Device energy and sampling") {
+      DisclosureGroup(showLive ? "Efficiency, device energy and sampling" : "Device energy and sampling") {
         VStack(alignment:.leading,spacing:8) {
+          if showLive {
+            HStack {
+              item("Efficiency · 5 s average", number(radio.powerRatio?.efficiency) + "%", Ink.efficiency)
+              item("Power loss · 5 s average", number(radio.powerRatio?.loss,2) + " W", Ink.loss)
+            }
+            Divider()
+          }
           ForEach(session.byDevice.keys.sorted(),id: \.self) { key in
             LabeledContent(name(key),value:number(session.byDevice[key],3) + " Wh").monospacedDigit()
           }

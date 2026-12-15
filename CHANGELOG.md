@@ -1,5 +1,20 @@
 # macOS release archive
 
+## 0.15
+
+Download **Cuktech-0.15-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple silicon and macOS 27.2.1 or later. This build is ad hoc signed and has not been notarized by Apple.
+
+- Resume a recording after a temporary Bluetooth disconnect or an unexpected app exit by reconnecting to the same cable. Downtime is excluded from energy. After an app exit, readings since the last checkpoint may be lost.
+- Session files and CSV now include both battery percentages when available.
+- Monitor emphasizes combined Wh and input voltage and current. Expand Session energy for five-second efficiency and power loss.
+- Scroll over any live graph to zoom from 10 seconds to 60 minutes. Choose a time preset to reset.
+
+Tested with simulated Bluetooth events and protocol fixtures. Physical Mac and cable testing is pending.
+
+SHA-256
+
+`564a26c5aa02638c80eaacaf9663edcd867500f0a9ed2c1d7a8e6eb6248ced22`
+
 ## 0.14
 
 Download **Cuktech-0.14-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple silicon and macOS 27.2.1 or later. This build is ad hoc signed and has not been notarized by Apple.

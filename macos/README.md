@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.14 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.15 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -22,6 +22,13 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 4. Unplug and reconnect power to check automatic reconnect. Disconnect stops automatic retries. If permission is denied, enable Cuktech under System Settings → Privacy & Security → Bluetooth.
 5. Open Settings → Diagnostics to copy a report or clear the log. The last 600 events stay in memory. Reports omit the token, Bluetooth service inventory, raw telemetry, packet counters and device aliases. Review before sharing.
 
+## Version 0.15
+
+- Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Expand **Efficiency, device energy and sampling** in Session energy for five-second efficiency and power loss. The session totals use the full recording.
+- Scroll vertically over the live chart to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover still inspects individual samples.
+- With automatic reconnect enabled, temporary Bluetooth loss preserves totals for the same cable. On relaunch after unexpected termination, authenticate the same cable to resume its latest local checkpoint. Automatic login requires a saved key and Connect on launch. A manual disconnect, a normal quit or a reset ends the recording. Unsaved readings after the last checkpoint can be lost. Reconnection gaps are excluded from energy and marked in the CSV.
+- Session files and CSV exports now include each output’s reported battery percentage. A blank CSV field means the reading was unavailable. Earlier sessions still open. Segments in a continuing recording are protected from deletion until it ends.
+
 ## Version 0.14
 
 Settings groups appearance, connection, device information, output calibration, diagnostics and app details. Diagnostics starts collapsed. Once authenticated, use the two screen lock checks to read Interface lock or Locked page. The release removes passive capture and raw field inspection. Developers can still run the demo through Settings → About in a Debug build. Previously saved demo recordings remain accessible.
@@ -30,14 +37,14 @@ Settings groups appearance, connection, device information, output calibration, 
 
 The Monitor authorization panel accepts an existing 12-byte Xiaomi Standard BLE token as 24 hexadecimal characters. Type it in the secure field or choose a plain text file containing only the token. The file remains on disk. Choose Authenticate to start verification. This app cannot enroll a new owner or obtain this token from Xiaomi. Keep it private. Only save a verified key in Keychain if desired. Forget removes the local copy. Disconnect ends the session. Device credentials and raw power strings are excluded from Copy report.
 
-The handshake, encrypted MIoT v2 reads, manual refresh and brightness control are experimental. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Live history saves on the first sample, every 30 seconds and at disconnect. Sessions are segmented at 3,600 samples and share a boundary sample for integration. The monitor accumulates OUT1, OUT2 and combined Wh until disconnect. Live five-second loss and efficiency are estimates and require two readings within two seconds, positive input of at least 0.1 W and output no greater than input.
+The handshake, encrypted MIoT v2 reads, manual refresh and brightness control are experimental. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Live history saves on the first sample, every 30 seconds and at disconnect. Sessions are segmented at 3,600 samples and share a boundary sample for integration. The monitor accumulates OUT1, OUT2 and combined Wh through temporary connection loss. Live five-second loss and efficiency are estimates and require two readings within two seconds, positive input of at least 0.1 W and output no greater than input.
 
 The Monitor tab loads one setting at a time and checks each change with a targeted read. Display, rotation, lock, page, individual safe charging, UFCS and OUT2 SCP are experimental. The user verified brightness changes and telemetry on 0.4. Factory reset stays disabled. After one successful login with a saved key in 0.5, the app looks for that cable on launch unless disabled under Settings → Connection. App Intents metadata requires an Xcode build.
 
 ## Version 0.7
 Monitor combines input, total and per-port energy with the controls. Settings refresh automatically after login. Cached values belong to the selected peripheral and firmware and are disabled until live confirmation. On firmware 2.1.1_0016 lock and page reads are manual until successful. Rotation zero is displayed as Off if reported. It is not written by this app.
 
-Only verified frames can advance the 64-counter receive window. A late frame cannot replace a newer reading for the same field. USB vendor/product codes and battery percentages are experimental, based on the ESPHome layout for properties 2.9 and 2.5. They expire after 4 seconds without a fresh report in version 0.8 and are excluded from the copied report and power CSV.
+Only verified frames can advance the 64-counter receive window. A late frame cannot replace a newer reading for the same field. USB vendor/product codes and battery percentages are experimental, based on the ESPHome layout for properties 2.9 and 2.5. They expire after 4 seconds without a fresh report in version 0.8 and are excluded from the copied report. Power CSV omits USB identifiers.
 
 ## Version 0.8
 Click the pencil to name a recognized device. Names apply to the same USB vendor and product on either port. Battery graphics include the reported percentage and disappear when unavailable. Efficiency and loss average paired power samples over five seconds. Live watts and energy still use unrounded individual readings. Protocol switches indicate allowed charging modes. The active contract is unknown.
@@ -62,7 +69,7 @@ The monitor shows combined output in cyan, input in blue, efficiency in mint and
 
 The Monitor toolbar and range controls use SwiftUI glass. Appearance defaults to System. Settings lets you choose Light or Dark. The app respects macOS contrast, transparency and motion preferences. Hover over a chart to read the nearest sample for both ports. Its vertical range follows the visible peak. Gaps longer than five seconds break the curves.
 
-Sessions shows device names and small power charts. Expand each recording for measured energy, sampling and the full chart. Use the checkboxes or Select All, then Delete Selected. Review the count before confirming. The active recording is locked. Previously saved segments are separate recordings. Identifiers and names represent USB product pairs and may be shared across devices. Older sessions without identifiers show Unidentified device.
+Sessions shows device names and small power charts. Expand each recording for measured energy, sampling and the full chart. Use the checkboxes or Select All, then Delete Selected. Review the count before confirming. The active recording is locked. The history lists each saved segment separately. Identifiers and names represent USB product pairs and may be shared across devices. Older sessions without identifiers show Unidentified device.
 
 Settings includes connection and notification preferences. Use Device for firmware information and Keychain management.
 

@@ -84,6 +84,36 @@ class UiTest {
     }
 
     @Test
+    fun pinchLiveChart() {
+        ui.onNodeWithText("Explore demo").performClick()
+        val graph = ui.onNode(hasContentDescription("Power ·", substring = true))
+        val before = ui.runOnIdle { ui.activity.m.live.id }
+        graph.performTouchInput {
+            down(0, center.copy(x = width * 0.4f))
+            down(1, center.copy(x = width * 0.6f))
+            updatePointerTo(0, center.copy(x = width * 0.2f))
+            updatePointerTo(1, center.copy(x = width * 0.8f))
+            move()
+            up(1)
+            up(0)
+        }
+        ui.onNodeWithText("20 s").assertIsDisplayed()
+        graph.performTouchInput {
+            down(0, center.copy(x = width * 0.2f))
+            down(1, center.copy(x = width * 0.8f))
+            updatePointerTo(0, center.copy(x = width * 0.35f))
+            updatePointerTo(1, center.copy(x = width * 0.65f))
+            move()
+            up(1)
+            up(0)
+        }
+        ui.onNodeWithText("40 s").assertIsDisplayed()
+        ui.onNodeWithText("1m").performClick().assertIsSelected()
+        ui.onNodeWithText("1 min").assertExists()
+        ui.runOnIdle { Assert.assertEquals(before, ui.activity.m.live.id) }
+    }
+
+    @Test
     fun gesturesAndBack() {
         ui.onNodeWithText("Explore demo").performClick()
         ui.onNode(hasContentDescription("Power ·", substring = true)).performTouchInput {

@@ -147,12 +147,49 @@ struct Sparkline:View {
   }
 }
 
+// Observe only wheel events inside the visible live graph. Swift Charts retains hover handling.
+private struct WheelZoom: NSViewRepresentable {
+  let adjust: (Double) -> Void
+  final class Surface: NSView {
+    var adjust: ((Double) -> Void)?
+    var monitor: Any?
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    func attach() {
+      monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+        guard let self, let window = self.window, event.window === window,
+              !self.isHiddenOrHasHiddenAncestor, window.attachedSheet == nil,
+              self.visibleRect.contains(self.convert(event.locationInWindow,from:nil)),
+              abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
+        if event.momentumPhase.isEmpty {
+          let delta = Double(event.scrollingDeltaY) / (event.hasPreciseScrollingDeltas ? 32 : 1)
+          self.adjust?(max(-4,min(4,delta)))
+        }
+        return nil
+      }
+    }
+  }
+  func makeNSView(context: Context) -> Surface {
+    let view = Surface()
+    view.attach()
+    return view
+  }
+  func updateNSView(_ view: Surface, context: Context) { view.adjust = adjust }
+  static func dismantleNSView(_ view: Surface, coordinator: ()) {
+    if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
+    view.monitor = nil
+  }
+}
+
 struct Curve:View {
   let session:Session
   var export:(()->Void)? = nil
   var reset:(()->Void)? = nil
   @AppStorage("graphKind") private var kind = GraphKind.power
-  @State private var seconds = 60
+  @State private var span = 60.0
+  private var seconds: Int { Int(span.rounded()) }
+  private var durationLabel: String {
+    seconds % 60 == 0 ? "\(seconds/60) min" : (seconds < 60 ? "\(seconds) s" : "\(seconds/60)m \(seconds%60)s")
+  }
   @State private var confirming = false
   private var empty:Bool { session.samples.isEmpty && session.signals.isEmpty }
   var body:some View {
@@ -187,12 +224,17 @@ struct Curve:View {
           Button("Export CSV",action:export).buttonStyle(.glass).disabled(session.samples.isEmpty)
             .help("Export electrical readings and accumulated energy")
         }
-        Picker("Range",selection:$seconds) {
+        Picker("Range",selection:Binding(get:{ seconds },set:{ span = Double($0) })) {
+          if ![60,300,900].contains(seconds) { Text(durationLabel).tag(seconds) }
           ForEach([60,300,900],id:\.self) { t in Text("\(t/60) min").tag(t) }
-        }.labelsHidden().pickerStyle(.segmented).frame(width:169).padding(3).glassCapsule()
+        }.labelsHidden().pickerStyle(.segmented).frame(width:[60,300,900].contains(seconds) ? 169 : 240).padding(3).glassCapsule()
       }
       MeasurementPlot(window:GraphWindow(session,kind,seconds:seconds))
         .id(kind)
+        .background {
+          if reset != nil { WheelZoom { steps in span = LiveZoom.adjust(span,steps:steps) } }
+        }
+        .accessibilityHint(reset == nil ? "" : "Scroll over the plot to zoom. Select a range to reset.")
     }.card()
   }
 }
@@ -271,17 +313,19 @@ struct Monitor: View {
     let last = studio.demo ? session.samples.last : radio.output
     VStack(spacing: 16) {
       HStack(spacing: 16) {
-        metric("Combined output", number(last?.total) + " W", number(session.wattHours,3) + " Wh this session", Ink.output)
+        metric("Combined output", number(last?.total) + " W", Ink.output)
+        Divider()
+        metric("Session energy",number(session.wattHours,3) + " Wh",Ink.output)
         if studio.demo {
           Button("Save session") { studio.saveSession(); studio.page = .history }.disabled(last == nil)
           Button("Export CSV") { studio.export(studio.session) }.disabled(last == nil)
         } else {
           Divider()
-          metric("Input", number(radio.input?.watts) + " W", number(radio.input?.volts,2) + " V  ·  " + number(radio.input?.amps,2) + " A", Ink.input)
+          metric("Input", number(radio.input?.watts) + " W", Ink.input)
           Divider()
-          metric("Efficiency", number(radio.powerRatio?.efficiency) + "%", "5 s average", Ink.efficiency)
+          metric("Input voltage", number(radio.input?.volts,2) + " V", Ink.input)
           Divider()
-          metric("Power loss", number(radio.powerRatio?.loss,2) + " W", "5 s average", Ink.loss)
+          metric("Input current", number(radio.input?.amps,2) + " A", Ink.input)
         }
       }.fixedSize(horizontal:false,vertical:true).card()
       HStack(spacing: 16) {
@@ -297,15 +341,14 @@ struct Monitor: View {
       } else { Curve(session:session) }
       if studio.demo || radio.authorized {
         ControlsPanel()
-        if !studio.demo { EnergySummary(session:session).card() }
+        if !studio.demo { EnergySummary(session:session,showLive:true).card() }
       }
     }
   }
-  func metric(_ label:String,_ value:String,_ detail:String,_ color:Color) -> some View {
+  func metric(_ label:String,_ value:String,_ color:Color) -> some View {
     VStack(alignment:.leading,spacing:5) {
       Text(label).font(.headline).foregroundStyle(TileInk.secondary)
       Text(value).font(.system(size:26,weight:.semibold,design:.rounded)).foregroundStyle(color)
-      Text(detail).font(.callout).foregroundStyle(TileInk.secondary)
     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
       .frame(minWidth:0,maxWidth:.infinity,alignment:.leading)
   }

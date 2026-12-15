@@ -109,6 +109,9 @@ struct Sample: Codable, Identifiable {
   var device2: String? = nil
   var accumulated1: Double? = nil
   var accumulated2: Double? = nil
+  var battery1: Int? = nil
+  var battery2: Int? = nil
+  var interrupted: Bool? = nil
   var id: Date { time }
   func interval(after old: Sample) -> Double {
     if let current = elapsed, let prior = old.elapsed { return current - prior }
@@ -164,8 +167,8 @@ struct Session: Codable, Identifiable {
       duration += dt
       minInterval = min(minInterval,dt)
       maxInterval = max(maxInterval,dt)
-      if dt > 2 { gaps += 1 } else { covered += dt }
-      if dt <= 5 {
+      if s.interrupted == true || dt > 2 { gaps += 1 } else { covered += dt }
+      if dt <= 5 && s.interrupted != true {
         let first = (s.one.watts + last.one.watts) * dt / 7200
         let second = (s.two.watts + last.two.watts) * dt / 7200
         oneWh += first
@@ -190,17 +193,18 @@ struct Session: Codable, Identifiable {
   func exportCSV(live: Bool) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh\n"
+    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct\n"
       + samples.enumerated().map { index, s in
         let delta = index == 0 ? 0 : s.interval(after:samples[index-1])
-        let status = index == 0 ? "start" : delta > 5 ? "excluded" : delta > 2 ? "estimated" : "regular"
+        let status = index == 0 ? "start" : (s.interrupted == true || delta > 5) ? "excluded" : delta > 2 ? "estimated" : "regular"
         let numbers = [
           s.one.volts, s.one.amps, s.one.watts, s.two.volts, s.two.amps, s.two.watts, s.total,
         ]
         let input = s.input.map { [String($0.volts), String($0.amps), String($0.watts)] } ?? ["","",""]
         let extra = [s.elapsed.map { String($0) } ?? "", status, String(s.one.factor ?? 1), String(s.two.factor ?? 1), String(s.accumulated1 ?? 0), String(s.accumulated2 ?? 0)]
+        let levels = [s.battery1, s.battery2].map { $0.map(String.init) ?? "" }
         let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input + extra
-        return row.joined(separator: ",") + "\n"
+        return (row + levels).joined(separator: ",") + "\n"
       }.joined()
   }
 }
@@ -427,7 +431,7 @@ struct PlotPoint: Identifiable {
       if index > 0 {
         let previous = rows[index-1]
         let delta = row.time.timeIntervalSince(previous.time)
-        if row.interval(after:previous) > 5 || delta > 5 || delta <= 0 { segment += 1 }
+        if row.interrupted == true || row.interval(after:previous) > 5 || delta > 5 || delta <= 0 { segment += 1 }
       }
       return PlotPoint(reading:row,segment:segment)
     }
@@ -512,5 +516,32 @@ struct GraphWindow {
     guard let row = rows.min(by:{abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time))}),
       abs(row.time.timeIntervalSince(time)) <= (kind == .signal ? 5 : 2.5) else { return nil }
     return row
+  }
+}
+
+
+extension Session {
+  // Saved segments overlap by one boundary reading. Replay each interval exactly once.
+  static func restored(_ parts: [Session]) -> Session? {
+    var result = Session()
+    result.isLive = true
+    for part in parts {
+      guard part.isLive == true, let first = part.samples.first, first.elapsed != nil else { return nil }
+      if let prior = result.samples.last {
+        guard prior.time == first.time, prior.elapsed == first.elapsed else { return nil }
+      }
+      let overlap = result.samples.isEmpty ? 0 : 1
+      for row in part.samples.dropFirst(overlap) { result.add(row) }
+      result.signals.append(contentsOf:part.signals)
+      result.samples = Array(result.samples.suffix(3600))
+      result.signals = Array(result.signals.suffix(3600))
+    }
+    return result.samples.isEmpty ? nil : result
+  }
+}
+
+enum LiveZoom {
+  static func adjust(_ span:Double, steps:Double) -> Double {
+    min(3600,max(10,span * pow(1.18,-steps)))
   }
 }
