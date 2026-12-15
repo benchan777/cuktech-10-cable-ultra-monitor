@@ -37,7 +37,14 @@ Cuktech uses UUIDs to identify recordings and SHA-256 to check transferred files
 |---|---|
 | `cuktech-v1-<uuid>-<sha256>.bin` | Original Android recording, including output readings, battery and signal history. Maximum 16 MiB per file. |
 | `cuktech-v1-<uuid>-<revision>-<sha256>.name` | UTF-8 title prefixed with `title:`. The highest revision wins and the hash breaks ties. Old versions may remain until deletion. |
-| `cuktech-v1-<uuid>.deleted` | Permanent marker containing `Cuktech deletion v1 <uuid>`. Keep it so an offline device cannot restore a deleted recording. |
+| `cuktech-v1-<uuid>.deleted` | Temporary marker containing `Cuktech deletion v1 <uuid>`. Cuktech handles cleanup automatically. |
+| `cuktech-deletions-v1-<sha256>.idx` | Combined history of deleted UUIDs. Keep this file to protect devices returning after a long absence. |
+
+**Update all Android devices using this folder.** Version 0.30.0 beta 1 only understands individual markers. An older installation can re-upload a deleted recording once the marker has been consolidated.
+
+During sync, each updated installation tracks when it first sees or creates each marker in this folder. After seven days, the next successful sync on that device checks the markers, combines their IDs with existing history, uploads the index and verifies the downloaded bytes before removing individual files. The timer starts on first observation even for older markers. No extra background job is required. If automatic sync is off, use **Sync now**. Concurrent or interrupted updates may leave multiple indexes or duplicate markers until another successful sync.
+
+The index contains a header `Cuktech deletions v1` and sorted, unique lowercase recording UUIDs, one per line, UTF-8 with a final LF. The filename includes the SHA-256 of those bytes. Indexes contain no names or measurements. An invalid index stops reconciliation. Restore a verified copy if needed. Treat every account that can write to this folder as trusted to delete recordings.
 
 Two devices with different content for the same recording UUID trigger a conflict. The app preserves both copies and reports an error. A verified deletion marker takes precedence over an older recording or rename.
 
@@ -62,7 +69,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
-Expand a completed recording and tap **Rename** in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+In **Recordings**, long-press one completed recording and tap **Rename**. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. **Delete** remains available. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
@@ -84,7 +91,9 @@ Voltage sits on the left and current on the right in all three electrical rows. 
 
 Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. Tap the upper-left menu button (☰) to slide **Settings** in from the left. Swipe left on the drawer, tap outside, use Back or tap × to return to the same tab. Swiping on the monitor still switches tabs or inspects the graph.
 
-The drawer starts with a compact Background recording switch and status, followed by Recording activity, Recording sync, Appearance, Connection, Device, Diagnostics and About. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
+The drawer groups settings under **Recording**, **Preferences** and **Help**. Background recording stays at the top. **Recording activity** and **Recording sync** open full-width pages. Use the Back arrow or Android Back to return to the same place in the drawer. The sync row summarizes setup, verification, pending changes or the last successful sync. Open the page for the complete message.
+
+Appearance, Connection, Device, Diagnostics and About open inline, one section at a time. The drawer remembers the most recently open section. Tap anywhere on a switch row to change it.
 
 [Dark theme preview](docs/settings-drawer.png) · [Light theme with recording controls](docs/settings-activity.png)
 
@@ -97,7 +106,7 @@ The drawer starts with a compact Background recording switch and status, followe
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta2) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -138,8 +147,15 @@ To check a Pixel, compare a foreground run against a steady load for at least 70
 Use JDK 17 or 21 with Android SDK platform 35 and Build Tools 35.0.0. Set ANDROID_HOME or use Android Studio to open this directory.
 
 ~~~sh
-./gradlew testDebugUnitTest assembleDebug
+# Fast local iteration without release shrinking
+./gradlew assembleDebug
+# Focused checks for recording sync
+./gradlew testDebugUnitTest --tests '*RecordingSyncTest' --tests '*FileStationTest'
+# Full pre-release checks and optimized APK
+./gradlew testDebugUnitTest lintDebug assembleRelease --profile
 ~~~
+
+Gradle caches reusable outputs locally. Keep the daemon and build directory between iterations. The regular unit test task also runs the isolated `testDebugNasHttps` task. Its JVM uses the platform TLS provider while the other tests share a worker. Check both XML report directories under `build/test-results` when counting tests. Gradle timing reports are in `build/reports/profile`.
 
 Release builds enable R8 optimization and resource shrinking. Keep the matching local build/outputs/mapping/release/mapping.txt for crash analysis.
 

@@ -10,8 +10,8 @@ android {
     defaultConfig {
         minSdk 31
         targetSdk 35
-        versionCode 22
-        versionName '0.30.0-beta1'
+        versionCode 23
+        versionName '0.30.0-beta2'
     }
     buildTypes {
         release {
@@ -45,7 +45,22 @@ dependencies {
 }
 tasks.withType(Test).configureEach {
     systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
-    // Keep Robolectric's process-wide security providers out of the JVM HTTPS test.
-    forkEvery = 1
     maxHeapSize = "2g"
+}
+
+// Only the loopback HTTPS test needs a fresh JVM without Robolectric's security providers.
+['Debug', 'Release'].each { variant ->
+    def suite = "test${variant}UnitTest"
+    def tls = tasks.register("test${variant}NasHttps", Test) {
+        def base = tasks.named(suite, Test).get()
+        testClassesDirs = base.testClassesDirs
+        classpath = base.classpath
+        include '**/NasHttpsTest.class'
+    }
+    tasks.withType(Test).configureEach {
+        if (name == suite) {
+            exclude '**/NasHttpsTest.class'
+            dependsOn tls
+        }
+    }
 }

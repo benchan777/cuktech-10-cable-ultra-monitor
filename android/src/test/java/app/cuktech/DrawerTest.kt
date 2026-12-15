@@ -37,6 +37,7 @@ class DrawerTest {
     @Config(qualifiers = "w320dp-h720dp-xhdpi")
     fun compactDrawer() {
         ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Appearance").performScrollTo().performClick()
         ui.onNodeWithText("Dark").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithContentDescription("Close settings").performClick()
         ui.onNodeWithText("Explore demo").assertIsDisplayed()
@@ -76,6 +77,9 @@ class DrawerTest {
         showPreview()
         ui.onNodeWithText("I verified the replacement").performClick()
         ui.runOnIdle { Assert.assertEquals(cert.hash, vm.target.pin) }
+        ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        ui.onNodeWithContentDescription("Close settings").assertIsDisplayed()
+        ui.onNodeWithText("NAS IPv4 address").assertDoesNotExist()
     }
 
     @Test
@@ -105,10 +109,13 @@ class DrawerTest {
         val tops = sections.map { ui.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         Assert.assertTrue(tops.zipWithNext().all { (a, b) -> a < b })
         save("dark")
+        ui.onNodeWithText("Appearance").performScrollTo().performClick()
         ui.onNodeWithText("Light").performScrollTo().performClick()
         ui.onNodeWithText("Recording activity").performScrollTo().performClick()
         ui.onNodeWithText("After activity").performScrollTo().assertIsDisplayed()
         save("light")
+        ui.onNodeWithContentDescription("Back to settings").performClick()
+        ui.onNodeWithText("Light").assertExists()
         ui.onNodeWithText("Connection").performScrollTo().performClick()
         ui.onNodeWithText("Connect on launch").performScrollTo().performClick().assertIsOff()
         ui.onNodeWithText("About").performScrollTo().performClick()

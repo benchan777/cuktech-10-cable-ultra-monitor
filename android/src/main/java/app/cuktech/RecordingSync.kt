@@ -23,6 +23,8 @@ internal interface SyncFolder {
 internal fun ByteArray.digest() =
     MessageDigest.getInstance("SHA-256").digest(this).hex().lowercase()
 
+private const val GRACE_MS = 7L * 24 * 60 * 60 * 1000
+private val indexName = Regex("cuktech-deletions-v1-[0-9a-f]{64}[.]idx")
 private const val PREFIX = "cuktech-v1-"
 private const val UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 private val managed =
@@ -38,7 +40,11 @@ private fun verify(ok: Boolean) {
 
 // Immutable, content-addressed recordings. Titles change independently. An explicit marker
 // always wins over a concurrent upload. Missing files alone never mean deletion.
-internal class RecordingSync(private val app: Monitor, private val ledger: SharedPreferences) {
+internal class RecordingSync(
+    private val app: Monitor,
+    private val ledger: SharedPreferences,
+    private val clock: () -> Long = ::now,
+) {
     private fun file(id: String) = File(app.files, "$id.bin")
 
     private fun deleted(id: String) = ledger.contains("delete.$id")
@@ -98,20 +104,85 @@ internal class RecordingSync(private val app: Monitor, private val ledger: Share
         verify(fetch(name).contentEquals(bytes))
     }
 
+    // Index names are immutable. Concurrent writers can leave multiple snapshots,
+    // which the next successful sync unions before retiring only the observed inputs.
+    private fun readIndex(remote: SyncFolder, name: String): Set<String> {
+        val text = remote.checked(name).decodeToString(throwOnInvalidSequence = true)
+        verify(text.startsWith("Cuktech deletions v1\n") && text.endsWith("\n"))
+        val ids = text.dropLast(1).split('\n').drop(1)
+        verify(
+            ids.isNotEmpty() && ids.all { validId.matches(it) } && ids == ids.distinct().sorted()
+        )
+        return ids.toSet()
+    }
+
+    private fun compact(
+        remote: SyncFolder,
+        indexes: List<String>,
+        archived: Set<String>,
+        eligible: Set<String>,
+        checkActive: () -> Unit,
+    ) {
+        if (eligible.isEmpty() && indexes.size <= 1) return
+        checkActive()
+        val bytes =
+            (archived + eligible)
+                .sorted()
+                .joinToString("\n", "Cuktech deletions v1\n", "\n")
+                .toByteArray()
+        val target = "cuktech-deletions-v1-${bytes.digest()}.idx"
+        // Recheck the individual markers before migrating them, even on an old local ledger.
+        for (id in eligible) {
+            checkActive()
+            remote.checked("$PREFIX$id.deleted")
+        }
+        if (target !in indexes) remote.publish(target, bytes)
+        else verify(remote.fetch(target).contentEquals(bytes))
+        for (id in eligible) {
+            checkActive()
+            remote.remove("$PREFIX$id.deleted")
+            ledger.edit().remove("seen.$id").apply()
+        }
+        for (old in indexes) if (old != target) {
+            checkActive()
+            remote.remove(old)
+        }
+    }
+
     fun run(remote: SyncFolder, checkActive: () -> Unit = {}) {
+        val snapshot = remote.names()
+        val indexes = snapshot.filter { indexName.matches(it) }
+        val archived = mutableSetOf<String>()
+        for (name in indexes) {
+            checkActive()
+            archived.addAll(readIndex(remote, name))
+        }
+        val eligible = mutableSetOf<String>()
         val groups =
-            remote
-                .names()
+            snapshot
                 .mapNotNull { n -> managed.matchEntire(n)?.let { it.groupValues[1] to n } }
                 .groupBy({ it.first }, { it.second })
         val deletes =
             ledger.all.keys.filter { it.startsWith("delete.") }.map { it.substringAfter('.') }
         val local = main { complete() }
+        val time = clock()
         for (id in (deletes + groups.keys + local).distinct()) {
+            if (
+                id in archived &&
+                    id !in groups &&
+                    id !in local &&
+                    ledger.getBoolean("delete.$id", false)
+            )
+                continue
             checkActive()
             if (main { locked(id) }) continue
             val names = groups[id].orEmpty()
             val tomb = "$PREFIX$id.deleted"
+            if (tomb in names) {
+                val since = ledger.getLong("seen.$id", 0)
+                if (id in archived || (since > 0 && time - since >= GRACE_MS)) eligible.add(id)
+                else if (since <= 0 || since > time) ledger.edit().putLong("seen.$id", time).apply()
+            }
             if (
                 tomb in names &&
                     names.size == 1 &&
@@ -119,7 +190,7 @@ internal class RecordingSync(private val app: Monitor, private val ledger: Share
                     !file(id).exists()
             )
                 continue
-            if (tomb in names || deleted(id)) {
+            if (id in archived || tomb in names || deleted(id)) {
                 if (tomb in names) {
                     if (
                         !ledger.getBoolean("delete.$id", false) ||
@@ -127,7 +198,10 @@ internal class RecordingSync(private val app: Monitor, private val ledger: Share
                             file(id).exists()
                     )
                         remote.checked(tomb)
-                } else remote.publish(tomb, marker(id))
+                } else if (id !in archived) {
+                    remote.publish(tomb, marker(id))
+                    ledger.edit().putLong("seen.$id", time).apply()
+                }
                 checkActive()
                 main {
                     if (!locked(id)) {
@@ -240,6 +314,7 @@ internal class RecordingSync(private val app: Monitor, private val ledger: Share
                 }
             }
         }
+        compact(remote, indexes, archived, eligible, checkActive)
     }
 }
 

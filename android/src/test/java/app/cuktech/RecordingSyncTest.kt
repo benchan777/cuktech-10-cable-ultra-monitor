@@ -141,4 +141,80 @@ class RecordingSyncTest {
         controller.disconnect()
         assertFalse(prefs.contains("device"))
     }
+
+    @Test
+    fun cleanupAfterGraceAndOfflineRecovery() {
+        var time = 1700000000000L
+        fun device(key: String) = RecordingSync(app, app.getSharedPreferences(key, 0)) { time }
+        val a = device("a")
+        val first = record()
+        val second = record()
+        val old = File(app.files, "$first.bin")
+        val bytes = old.readBytes()
+        a.run(remote)
+        assertTrue(a.deleteLocal(first))
+        assertTrue(a.deleteLocal(second))
+        a.run(remote)
+        time += 7L * 86400000 - 1
+        device("a").run(remote)
+        assertEquals(2, remote.names().count { it.endsWith(".deleted") })
+        time++
+        device("a").run(remote)
+        val idx = remote.names().single()
+        assertTrue(idx.endsWith(".idx"))
+        for (id in listOf(first, second)) assertTrue(
+            remote.fetch(idx).decodeToString().contains(id)
+        )
+        old.writeBytes(bytes)
+        device("offline").run(remote)
+        assertFalse(old.exists())
+        assertEquals(setOf(idx), remote.names())
+        a.run(remote)
+        assertEquals(setOf(idx), remote.names())
+    }
+
+    @Test
+    fun migrationVerifiesBeforeCleanupAndRetriesInterruptedPublish() {
+        val id = record()
+        val name = "cuktech-v1-$id.deleted"
+        val marker = "Cuktech deletion v1 $id".toByteArray()
+        remote.data[name] = marker
+        var time = 1700000000000L
+        val a = RecordingSync(app, app.getSharedPreferences("legacy", 0)) { time }
+        a.run(remote)
+        assertEquals(setOf(name), remote.names())
+        time += 7L * 86400000
+        val broken =
+            object : SyncFolder by remote {
+                override fun fetch(name: String) =
+                    if (name.endsWith(".idx")) byteArrayOf(1) else remote.fetch(name)
+            }
+        assertThrows(NasError::class.java) { a.run(broken) }
+        assertArrayEquals(marker, remote.fetch(name))
+        a.run(remote)
+        assertTrue(remote.names().single().endsWith(".idx"))
+        assertEquals(1, remote.writes)
+    }
+
+    @Test
+    fun mergeSnapshotsAndRejectInvalidIndexes() {
+        val ids = listOf(record(), record())
+        val a = library()
+        for (id in ids) {
+            val content = "Cuktech deletions v1\n$id\n".toByteArray()
+            remote.data["cuktech-deletions-v1-${content.digest()}.idx"] = content
+        }
+        val unrelated = "personal.idx"
+        remote.data[unrelated] = byteArrayOf(9)
+        remote.damaged = true
+        assertThrows(NasError::class.java) { a.run(remote) }
+        assertEquals(2, app.history().size)
+        remote.damaged = false
+        a.run(remote)
+        assertTrue(app.history().isEmpty())
+        val idx = remote.names().single { it != unrelated }
+        assertTrue(idx.endsWith(".idx"))
+        assertArrayEquals(byteArrayOf(9), remote.fetch(unrelated))
+        for (id in ids) assertTrue(remote.fetch(idx).decodeToString().contains(id))
+    }
 }

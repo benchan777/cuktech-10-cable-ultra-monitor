@@ -549,11 +549,13 @@ fun Home() {
     val history = rememberLazyListState()
     val monitor = rememberScrollState()
     val preferences = rememberScrollState()
+    var detail by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val showing = drawer.isOpen || drawer.targetValue == DrawerValue.Open
     var handled by rememberSaveable { mutableIntStateOf(m.monitorRequest) }
     LaunchedEffect(m.monitorRequest) {
         if (handled != m.monitorRequest) {
+            detail = null
             handled = m.monitorRequest
             drawer.close()
             pager.scrollToPage(0)
@@ -565,151 +567,158 @@ fun Home() {
     }
     val colors = MaterialTheme.colorScheme
     val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        // Swiping a closed drawer would compete with the pager and chart.
-        gesturesEnabled = drawer.isOpen,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerState = drawer,
-                modifier = Modifier.width(minOf(360.dp, (width - 48.dp).coerceAtLeast(240.dp))),
-                drawerContainerColor = colors.surface,
-            ) {
-                if (showing) {
-                    Row(
-                        full.heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "Settings",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                        )
-                        IconButton({ scope.launch { drawer.close() } }) {
-                            Icon(Icons.Default.Close, "Close settings")
+    Box(Modifier.fillMaxSize()) {
+        ModalNavigationDrawer(
+            modifier = if (detail != null) Modifier.clearAndSetSemantics {} else Modifier,
+            drawerState = drawer,
+            // Swiping a closed drawer would compete with the pager and chart.
+            gesturesEnabled = drawer.isOpen && detail == null,
+            drawerContent = {
+                ModalDrawerSheet(
+                    drawerState = drawer,
+                    modifier = Modifier.width(minOf(360.dp, (width - 48.dp).coerceAtLeast(240.dp))),
+                    drawerContainerColor = colors.surface,
+                ) {
+                    if (showing) {
+                        Row(
+                            full.heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Settings",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.weight(1f).semantics { heading() },
+                            )
+                            IconButton({ scope.launch { drawer.close() } }) {
+                                Icon(Icons.Default.Close, "Close settings")
+                            }
                         }
-                    }
-                    Column(
-                        full
-                            .weight(1f)
-                            .imePadding()
-                            .verticalScroll(preferences)
-                            .padding(12.dp, 4.dp, 12.dp, 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Preferences()
-                    }
-                }
-            }
-        },
-    ) {
-        Scaffold(
-            modifier = if (showing) Modifier.clearAndSetSemantics {} else Modifier,
-            containerColor = colors.surface,
-            topBar = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TopAppBar(
-                        expandedHeight = 56.dp,
-                        navigationIcon = {
-                            IconButton({ scope.launch { drawer.open() } }) {
-                                Icon(Icons.Default.Menu, "Settings")
-                            }
-                        },
-                        title = {
-                            Column {
-                                Text(
-                                    "Cuktech",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
-                                if (!r.active)
-                                    Text(
-                                        if (m.demo) "Demo · simulated" else r.state,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
-                                        overflow =
-                                            androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    )
-                            }
-                        },
-                        actions = {
-                            if (m.demo) TextButton({ m.demo(false) }) { Text("Exit demo") }
-                            else if (r.active) ConnectionMenu()
-                            else if (r.running)
-                                TextButton({ r.stop() }) {
-                                    Text(if (r.scanning) "Stop" else "Disconnect")
-                                }
-                            else if (pager.currentPage != 0 || m.live.rows.isNotEmpty())
-                                FilledTonalButton({
-                                    m.monitorRequest++
-                                    host.scan()
-                                }) {
-                                    Text("Scan")
-                                }
-                        },
-                    )
-                    Row(
-                        Modifier.widthIn(max = 840.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainerHigh)
-                            .selectableGroup()
-                    ) {
-                        listOf("Monitor", "Recordings").forEachIndexed { i, title ->
-                            val selected = pager.currentPage == i
-                            CompositionLocalProvider(
-                                LocalContentColor provides
-                                    if (selected) colors.onPrimary else colors.onSurfaceVariant
-                            ) {
-                                Row(
-                                    Modifier.weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) colors.primary else Color.Transparent
-                                        )
-                                        .selectable(
-                                            selected,
-                                            role = Role.Tab,
-                                            onClick = {
-                                                scope.launch { pager.animateScrollToPage(i) }
-                                            },
-                                        ),
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    PageIcon(i == 0)
-                                    Text(title, style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
+                        Column(
+                            full
+                                .weight(1f)
+                                .imePadding()
+                                .verticalScroll(preferences)
+                                .padding(12.dp, 4.dp, 12.dp, 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Preferences { detail = it }
                         }
                     }
                 }
             },
-        ) { pad ->
-            Box(
-                Modifier.padding(pad).fillMaxSize().imePadding(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                val content = Modifier.widthIn(max = 840.dp).fillMaxSize()
-                HorizontalPager(state = pager, modifier = content) { page ->
-                    if (page == 1) History(history)
-                    else
-                        Column(
-                            full
-                                .fillMaxHeight()
-                                .verticalScroll(monitor)
-                                .padding(14.dp, 4.dp, 14.dp, 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Scaffold(
+                modifier = if (showing) Modifier.clearAndSetSemantics {} else Modifier,
+                containerColor = colors.surface,
+                topBar = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        TopAppBar(
+                            expandedHeight = 56.dp,
+                            navigationIcon = {
+                                IconButton({ scope.launch { drawer.open() } }) {
+                                    Icon(Icons.Default.Menu, "Settings")
+                                }
+                            },
+                            title = {
+                                Column {
+                                    Text(
+                                        "Cuktech",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                    if (!r.active)
+                                        Text(
+                                            if (m.demo) "Demo · simulated" else r.state,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow =
+                                                androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                }
+                            },
+                            actions = {
+                                if (m.demo) TextButton({ m.demo(false) }) { Text("Exit demo") }
+                                else if (r.active) ConnectionMenu()
+                                else if (r.running)
+                                    TextButton({ r.stop() }) {
+                                        Text(if (r.scanning) "Stop" else "Disconnect")
+                                    }
+                                else if (pager.currentPage != 0 || m.live.rows.isNotEmpty())
+                                    FilledTonalButton({
+                                        m.monitorRequest++
+                                        host.scan()
+                                    }) {
+                                        Text("Scan")
+                                    }
+                            },
+                        )
+                        Row(
+                            Modifier.widthIn(max = 840.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 4.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainerHigh)
+                                .selectableGroup()
                         ) {
-                            Dashboard()
+                            listOf("Monitor", "Recordings").forEachIndexed { i, title ->
+                                val selected = pager.currentPage == i
+                                CompositionLocalProvider(
+                                    LocalContentColor provides
+                                        if (selected) colors.onPrimary else colors.onSurfaceVariant
+                                ) {
+                                    Row(
+                                        Modifier.weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) colors.primary else Color.Transparent
+                                            )
+                                            .selectable(
+                                                selected,
+                                                role = Role.Tab,
+                                                onClick = {
+                                                    scope.launch { pager.animateScrollToPage(i) }
+                                                },
+                                            ),
+                                        horizontalArrangement =
+                                            Arrangement.spacedBy(
+                                                8.dp,
+                                                Alignment.CenterHorizontally,
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        PageIcon(i == 0)
+                                        Text(title, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
                         }
+                    }
+                },
+            ) { pad ->
+                Box(
+                    Modifier.padding(pad).fillMaxSize().imePadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    val content = Modifier.widthIn(max = 840.dp).fillMaxSize()
+                    HorizontalPager(state = pager, modifier = content) { page ->
+                        if (page == 1) History(history)
+                        else
+                            Column(
+                                full
+                                    .fillMaxHeight()
+                                    .verticalScroll(monitor)
+                                    .padding(14.dp, 4.dp, 14.dp, 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Dashboard()
+                            }
+                    }
                 }
             }
         }
+        detail?.let { page -> SettingsDetail(page) { detail = null } }
     }
 }
 

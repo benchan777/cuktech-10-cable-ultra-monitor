@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +29,35 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Composable
+private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: () -> Unit) {
+    val m = model()
+    val original = m.recordingName(id)
+    var draft by rememberSaveable(id) { mutableStateOf(original) }
+    androidx.activity.compose.BackHandler(onBack = cancel)
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { draft = it },
+        singleLine = true,
+        label = { Text("Recording name") },
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingText = { Text("Clear the name to restore the automatic title.") },
+        modifier = full,
+    )
+    Row(full, horizontalArrangement = Arrangement.End) {
+        TextButton(cancel) { Text("Cancel") }
+        Button(
+            {
+                m.renameRecording(id, draft)
+                saved()
+            },
+            enabled = !m.merging && draft.trim() != original,
+        ) {
+            Text("Save")
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun History(scroll: LazyListState) {
@@ -41,10 +72,13 @@ fun History(scroll: LazyListState) {
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
     val selected = chosen.intersect(eligible)
+    var renameId by rememberSaveable { mutableStateOf<String?>(null) }
+
     var mergeRequest by remember { mutableStateOf(setOf<String>()) }
     val scope = rememberCoroutineScope()
     var selecting by remember { mutableStateOf(false) }
     fun cancelSelection() {
+        renameId = null
         chosen = emptySet()
         selecting = false
     }
@@ -61,30 +95,46 @@ fun History(scroll: LazyListState) {
                 IconButton({ cancelSelection() }) { Icon(Icons.Default.Close, "Exit selection") }
                 Title("${selected.size} selected", Modifier.weight(1f))
                 TextButton(
-                    { chosen = if (selected == eligible) emptySet() else eligible },
+                    {
+                        renameId = null
+                        chosen = if (selected == eligible) emptySet() else eligible
+                    },
                     enabled = !m.merging && eligible.isNotEmpty(),
                 ) {
                     Text(if (selected == eligible) "Deselect all" else "Select all")
                 }
             }
-            FlowRow(full, horizontalArrangement = Arrangement.End) {
-                TextButton(
-                    { mergeRequest = selected },
-                    enabled = selected.size >= 2 && !m.merging,
-                ) {
-                    Text(if (m.merging) "Merging…" else "Merge")
+            if (renameId != null && selected.singleOrNull() == renameId) {
+                RenameEditor(
+                    selected.single(),
+                    "Enter a name",
+                    { renameId = null },
+                    { cancelSelection() },
+                )
+            } else
+                FlowRow(full, horizontalArrangement = Arrangement.End) {
+                    if (selected.size == 1)
+                        TextButton({ renameId = selected.single() }, enabled = !m.merging) {
+                            Text("Rename")
+                        }
+                    else
+                        TextButton(
+                            { mergeRequest = selected },
+                            enabled = selected.size >= 2 && !m.merging,
+                        ) {
+                            Text(if (m.merging) "Merging…" else "Merge")
+                        }
+                    TextButton(
+                        { confirm = true },
+                        enabled = !m.merging && selected.isNotEmpty(),
+                        colors =
+                            ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                    ) {
+                        Text("Delete")
+                    }
                 }
-                TextButton(
-                    { confirm = true },
-                    enabled = !m.merging && selected.isNotEmpty(),
-                    colors =
-                        ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                ) {
-                    Text("Delete")
-                }
-            }
         }
         if (files.isEmpty()) Small("Cable sessions save automatically.")
         LazyColumn(
@@ -113,7 +163,6 @@ fun History(scroll: LazyListState) {
                 val time = rec?.rows?.firstOrNull()?.time ?: fallback
                 val timestamp = remember(time) { recordingTimeLabel(time) }
                 val custom = model().recordingName(id)
-                var editing by rememberSaveable { mutableStateOf(false) }
                 val automatic =
                     (if (rec?.trimmedCopy == true) "Trimmed · " else "") +
                         (if (rec?.merged == true) "Merged · " else "") +
@@ -151,7 +200,10 @@ fun History(scroll: LazyListState) {
                             else if (selecting)
                                 Checkbox(
                                     id in selected,
-                                    { chosen = if (it) chosen + id else chosen - id },
+                                    {
+                                        renameId = null
+                                        chosen = if (it) chosen + id else chosen - id
+                                    },
                                     enabled = !m.merging,
                                 )
                             Row(
@@ -164,6 +216,7 @@ fun History(scroll: LazyListState) {
                                             if (protected || m.merging) null
                                             else {
                                                 {
+                                                    renameId = null
                                                     selecting = true
                                                     chosen = chosen + id
                                                 }
@@ -173,12 +226,13 @@ fun History(scroll: LazyListState) {
                                             if (selecting) "Toggle selection"
                                             else if (open) "Collapse session" else "Expand session",
                                         onClick = {
-                                            if (selecting)
+                                            if (selecting) {
+                                                renameId = null
                                                 chosen =
                                                     if (id in selected) chosen - id else chosen + id
-                                            else {
+                                            } else {
+                                                renameId = null
                                                 open = !open
-                                                editing = false
                                             }
                                         },
                                     )
@@ -301,43 +355,18 @@ fun History(scroll: LazyListState) {
                                         if (custom.isNotBlank()) Small(automatic)
                                         Small(recordingTimeLabel(time, seconds = true))
                                     }
-                                    if (!protected && !editing)
-                                        TextButton({ editing = true }, enabled = !m.merging) {
+                                    if (!protected && renameId != id)
+                                        TextButton({ renameId = id }, enabled = !m.merging) {
                                             Text("Rename")
                                         }
                                 }
-                                if (editing && !protected) {
-                                    var draft by rememberSaveable { mutableStateOf(custom) }
-                                    OutlinedTextField(
-                                        value = draft,
-                                        onValueChange = { draft = it },
-                                        singleLine = true,
-                                        label = { Text("Recording name") },
-                                        placeholder = {
-                                            Text(
-                                                automatic,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        supportingText = {
-                                            Text("Clear the name to restore the automatic title.")
-                                        },
-                                        modifier = full,
+                                if (!protected && renameId == id)
+                                    RenameEditor(
+                                        id,
+                                        automatic,
+                                        { renameId = null },
+                                        { renameId = null },
                                     )
-                                    Row(full, horizontalArrangement = Arrangement.End) {
-                                        TextButton({ editing = false }) { Text("Cancel") }
-                                        Button(
-                                            {
-                                                m.renameRecording(id, draft)
-                                                editing = false
-                                            },
-                                            enabled = draft.trim() != custom,
-                                        ) {
-                                            Text("Save")
-                                        }
-                                    }
-                                }
                                 Chart(rec, history = true)
                                 Stats(rec)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -345,7 +374,7 @@ fun History(scroll: LazyListState) {
                                         Button({ host.viewSession(file, "$timestamp · $name") }) {
                                             Text("View graph")
                                         }
-                                    if (!protected)
+                                    if (!protected && renameId != id)
                                         TextButton(
                                             { scope.launch { m.trim(rec) } },
                                             enabled = !m.merging,
@@ -424,12 +453,12 @@ private fun PreferenceGroup(
     title: String,
     icon: Int,
     summary: String,
-    initiallyOpen: Boolean = false,
+    openPage: (() -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val m = model()
-    val key = "group.$title"
-    val expanded = m.pref(key, initiallyOpen)
+    val key = "drawer.inline"
+    val expanded = openPage == null && m.text(key) == title
     val colors = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer, modifier = full) {
         Column {
@@ -438,18 +467,32 @@ private fun PreferenceGroup(
                     full
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = if (expanded) "Collapse" else "Expand",
+                            onClickLabel =
+                                if (openPage != null) "Open"
+                                else if (expanded) "Collapse" else "Expand",
                         ) {
-                            m.set(key, !expanded)
+                            if (openPage != null) openPage()
+                            else m.set(key, if (expanded) "" else title)
                         }
-                        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                        .semantics {
+                            if (openPage == null)
+                                stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        },
                 colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
                 leadingContent = { Icon(painterResource(icon), null, tint = colors.primary) },
                 headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
-                supportingContent = { Text(summary, style = MaterialTheme.typography.bodyMedium) },
+                supportingContent = {
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 trailingContent = {
                     Icon(
-                        if (expanded) Icons.Default.KeyboardArrowUp
+                        if (openPage != null) Icons.AutoMirrored.Filled.KeyboardArrowRight
+                        else if (expanded) Icons.Default.KeyboardArrowUp
                         else Icons.Default.KeyboardArrowDown,
                         null,
                     )
@@ -498,69 +541,126 @@ private fun BackgroundRecording() {
     }
 }
 
+enum class SettingsPage(val title: String) {
+    Activity("Recording activity"),
+    Sync("Recording sync"),
+}
+
+private fun activitySummary(m: Monitor): String {
+    val threshold = ActivitySetting.Threshold
+    val timeout = ActivitySetting.Timeout
+    return if (m.pref("idleEnabled", true))
+        "${threshold.display(m.setting(threshold))} · ${timeout.display(m.setting(timeout))} idle"
+    else "Continuous recording"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Preferences() {
+fun SettingsDetail(page: SettingsPage, back: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = back)
+    Scaffold(
+        modifier = Modifier.fillMaxSize().semantics { paneTitle = page.title },
+        topBar = {
+            TopAppBar(
+                title = { Text(page.title) },
+                navigationIcon = {
+                    IconButton(back) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to settings")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp, 8.dp, 16.dp, 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (page == SettingsPage.Sync) NasSettings(LocalHost.current.nas)
+                else {
+                    val m = model()
+                    val enabled = m.pref("idleEnabled", true)
+                    Small(activitySummary(m))
+                    Toggle(
+                        "Automatic idle detection",
+                        enabled,
+                        detail =
+                            if (enabled) "Start when either output stays above the threshold."
+                            else "Include idle time in recordings.",
+                    ) {
+                        m.set("idleEnabled", it)
+                    }
+                    HorizontalDivider()
+                    IdleOption(ActivitySetting.Threshold)
+                    if (enabled) {
+                        IdleOption(ActivitySetting.Confirmation)
+                        IdleOption(ActivitySetting.Timeout)
+                    }
+                    HorizontalDivider()
+                    Text(
+                        "Recording buffers",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    IdleOption(ActivitySetting.Before)
+                    IdleOption(ActivitySetting.After)
+                    if (enabled && m.policy().after > m.policy().timeout)
+                        Small(
+                            "Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer."
+                        )
+                    if (enabled)
+                        Toggle("Discard idle-only recordings", m.pref("idleDiscard", true)) {
+                            m.set("idleDiscard", it)
+                        }
+                    Small(
+                        "Trim idle time saves a new copy using this threshold and both buffers, even with automatic detection off."
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Preferences(navigate: (SettingsPage) -> Unit) {
     val m = model()
     val r = m.radio
     val host = LocalHost.current
     var forget by remember { mutableStateOf(false) }
+    SettingsHeading("Recording")
     BackgroundRecording()
-    val enabled = m.pref("idleEnabled", true)
-    val threshold = ActivitySetting.Threshold
-    val timeout = ActivitySetting.Timeout
     PreferenceGroup(
         "Recording activity",
         R.drawable.settings_auto_record,
-        if (enabled)
-            "${threshold.display(m.setting(threshold))} threshold · ${timeout.display(m.setting(timeout))} idle timeout"
-        else "Continuous recording",
-    ) {
-        Toggle(
-            "Automatic idle detection",
-            enabled,
-            detail =
-                if (enabled) "Start when either output stays above the threshold."
-                else "Include idle time in recordings.",
-        ) {
-            m.set("idleEnabled", it)
-        }
-        HorizontalDivider()
-        IdleOption(ActivitySetting.Threshold)
-        if (enabled) {
-            IdleOption(ActivitySetting.Confirmation)
-            IdleOption(ActivitySetting.Timeout)
-        }
-        HorizontalDivider()
-        Text(
-            "Recording buffers",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics { heading() },
-        )
-        IdleOption(ActivitySetting.Before)
-        IdleOption(ActivitySetting.After)
-        if (enabled && m.policy().after > m.policy().timeout)
-            Small(
-                "Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer."
-            )
-        if (enabled)
-            Toggle("Discard idle-only recordings", m.pref("idleDiscard", true)) {
-                m.set("idleDiscard", it)
-            }
-        Small(
-            "Trim idle time saves a new copy using this threshold and both buffers, even with automatic detection off."
-        )
-    }
+        activitySummary(m),
+        { navigate(SettingsPage.Activity) },
+    ) {}
     val nas = host.nas
+    val sync = nas.sync
+    val summary =
+        when {
+            sync.busy -> "Syncing…"
+            sync.enabled && !sync.trusted -> "Verification needed"
+            sync.enabled && sync.status.isNotBlank() && sync.status != "Sync complete" ->
+                "Sync needs attention"
+            sync.enabled && sync.pending > 0 -> "${sync.pending} pending"
+            sync.enabled && sync.last > 0 -> "Synced ${date(sync.last,"MMM d · h:mm a")}"
+            nas.hasSaved -> "Saved connection"
+            else -> "Set up Synology NAS"
+        }
     PreferenceGroup(
         "Recording sync",
         R.drawable.settings_nas,
-        if (nas.sync.enabled) nas.sync.status.ifEmpty { "Sync enabled" }
-        else if (nas.busy) nas.message
-        else if (nas.hasSaved) "File Station · Saved connection" else "File Station · Experimental",
-    ) {
-        NasSettings(nas)
-    }
+        summary,
+        { navigate(SettingsPage.Sync) },
+    ) {}
     SettingsHeading("Preferences")
     val theme = m.text("theme", "System")
     val dynamic = m.pref("dynamic", true)
@@ -568,7 +668,6 @@ fun Preferences() {
         "Appearance",
         R.drawable.settings_theme,
         theme + " · " + if (dynamic) "Wallpaper colors" else "Cuktech colors",
-        true,
     ) {
         val options = listOf("System", "Light", "Dark")
         BoxWithConstraints(full) {
@@ -631,7 +730,7 @@ fun Preferences() {
         ) {
             r.forget()
         }
-    SettingsHeading("Tools and information")
+    SettingsHeading("Help")
     PreferenceGroup("Diagnostics", R.drawable.settings_report, "Connection log and reports") {
         Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
         FlowRow(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

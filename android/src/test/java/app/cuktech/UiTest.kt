@@ -118,6 +118,7 @@ class UiTest {
         ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
         ui.onNodeWithText("Recordings · 0").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Appearance").performScrollTo().performClick()
         ui.onNodeWithText("Dark").performScrollTo().performClick()
         ui.onNodeWithText("Use wallpaper colors").assertExists()
     }
@@ -340,10 +341,20 @@ class UiTest {
         }
         ui.onAllNodesWithContentDescription("Expand session")[0].performTouchInput { longClick() }
         ui.onNodeWithText("1 selected").assertExists()
-        ui.onNodeWithText("Merge").assertIsNotEnabled()
-        ui.onNodeWithContentDescription("Exit selection").performClick()
+        ui.onNodeWithText("Merge").assertDoesNotExist()
+        ui.onNodeWithText("Delete").assertIsEnabled()
+        ui.onNodeWithText("Rename").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("1 selected").assertExists()
+        ui.onNodeWithText("Rename").performClick()
+        ui.onNode(hasSetTextAction() and hasText("Recording name"))
+            .performTextReplacement("Morning")
+        ui.onNodeWithText("Save").performClick()
+        ui.onNodeWithText("Morning").assertExists()
+        ui.onNodeWithText("Export CSV").assertDoesNotExist()
         ui.onNodeWithText("Select").performClick()
         ui.onNodeWithText("Select all").performClick()
+        ui.onNodeWithText("Rename").assertDoesNotExist()
         ui.onNodeWithText("Merge").performClick()
         ui.onNodeWithText("Merge 2 sessions?").assertExists()
         ui.onNodeWithText("Remove gaps").assertIsOff().performClick()
@@ -365,7 +376,7 @@ class UiTest {
     @Test
     fun customTimeoutEditor() {
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("0.1 W threshold · 2 min idle timeout").assertExists()
+        ui.onNodeWithText("0.1 W · 2 min idle").assertExists()
         ui.onNodeWithText("Recording activity").performScrollTo().performClick()
         val option = ui.onNodeWithContentDescription("Idle timeout options")
         option.performScrollTo().performClick()
@@ -377,7 +388,7 @@ class UiTest {
             .performTextReplacement("95")
         ui.onNodeWithText("Save").performScrollTo().performClick()
         ui.runOnIdle { Assert.assertEquals(95000L, ui.activity.m.policy().timeout) }
-        ui.onNodeWithText("0.1 W threshold · 1 min 35 s idle timeout").assertExists()
+        ui.onNodeWithText("0.1 W · 1 min 35 s idle").assertExists()
         option.performScrollTo().performClick()
         ui.onNodeWithText("2 min").performClick()
         ui.runOnIdle { Assert.assertEquals(120000L, ui.activity.m.policy().timeout) }
