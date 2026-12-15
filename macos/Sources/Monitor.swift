@@ -241,11 +241,11 @@ struct Curve:View {
   @EnvironmentObject private var studio: Studio
   private var recordingBadge: some View {
     let live = radio.connection == .live && !session.samples.isEmpty && !studio.demo
-    let status = studio.demo ? "Demo" : live ? "Recording" : radio.authorized ? "Waiting" : "Stopped"
+    let status = studio.demo ? "Demo" : live ? radio.activityLabel : radio.authorized ? "Waiting" : "Stopped"
     return HStack(spacing:5) {
-      Circle().fill(live ? Ink.voltage : Color.secondary).frame(width:7,height:7)
-      Text(status).foregroundStyle(live ? Ink.voltage : Color.secondary)
-      Text(recordingTime(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary)
+      Circle().fill(live && radio.recordingActive ? Ink.voltage : Color.secondary).frame(width:7,height:7)
+      Text(status).foregroundStyle(live && radio.recordingActive ? Ink.voltage : Color.secondary)
+      if studio.demo || radio.recordingActive { Text(recordingTime(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary) }
     }.font(.caption.weight(.medium)).fixedSize()
   }
   private var disclosure:some View {

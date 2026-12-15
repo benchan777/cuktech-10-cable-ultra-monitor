@@ -372,3 +372,36 @@ do {
 precondition(historyRanges(60) == [0])
 precondition(historyRanges(301) == [60,300,0])
 precondition(historyRanges(2700) == [60,300,900,0])
+
+do {
+  let policy = IdlePolicy()
+  var gate = IdleGate()
+  var kept = Session()
+  let base = Date()
+  func point(_ i:Int,_ watts:Double) -> Sample {
+    Sample(time:base.addingTimeInterval(Double(i)),one:Port(volts:0,amps:0),two:Port(volts:1,amps:watts),elapsed:Double(i))
+  }
+  for t in 0...250 {
+    let powered = (50...65).contains(t) || (100...110).contains(t)
+    let (event, batch) = gate.accept(point(t,powered ? 10 : 0),policy)
+    for row in batch { kept.add(row) }
+    if t == 52 { precondition(!gate.active && kept.samples.isEmpty) }
+    if t == 53 { precondition(event == .start && kept.samples.first?.elapsed == 45) }
+    if t == 231 { precondition(event == .finish && !gate.active) }
+  }
+  precondition(kept.sampleCount == 71 && kept.samples.last?.elapsed == 115)
+  for i in 251...254 { _ = gate.accept(point(i,1),policy) }
+  precondition(gate.active)
+  _ = gate.accept(point(255,0),policy)
+  _ = gate.accept(point(700,0),policy)
+  precondition(gate.active && gate.remaining == 120)
+  var original = Session()
+  for i in 0...100 {
+    original.add(point(i, (20...25).contains(i) || (70...80).contains(i) ? 5 : 0))
+    original.signals.append(SignalSample(time:point(i,0).time,dbm:-50))
+  }
+  let copy = try original.trimmed(policy)
+  precondition(copy.id != original.id && original.sampleCount == 101 && copy.sampleCount == 71)
+  precondition(copy.duration == 70 && copy.signals.count == 71 && copy.wattHours == original.wattHours)
+  print("PASS • delayed start, buffers, short pause, timeout, restart, signal loss and trim copy")
+}

@@ -164,7 +164,7 @@ struct HistoryRow: View {
   let remove:()->Void
   @State private var expanded = false
   var body: some View {
-    let title = (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
+    let title = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     VStack(alignment:.leading,spacing:12) {
       HStack(spacing:14) {
         if active {
@@ -198,6 +198,12 @@ struct HistoryRow: View {
             if let detail {
               if entry.isLive == true { EnergySummary(session:detail) }
               Curve(session:detail,history:true)
+              if !active {
+                HStack {
+                  Button("Trim idle time") { studio.trim(entry.id) }.disabled(studio.merging)
+                  Text("Saves a new copy using the threshold and buffers in Settings.").font(.caption)
+                }
+              }
             } else { Text("Loading recording…") }
           }.padding(.top,10).task(id:entry.revision) {
             do {
@@ -251,6 +257,7 @@ struct PreferencesPanel: View {
         }
         Text("Follows macOS settings for contrast, transparency and motion.").font(.callout).foregroundStyle(TileInk.secondary)
       }
+      section("Recording activity","waveform") { IdleSettings() }
       section("Connection","antenna.radiowaves.left.and.right") {
         Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
         Divider()
@@ -280,7 +287,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.19")
+        LabeledContent("Cuktech for macOS",value:"0.20")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -647,5 +654,34 @@ struct MeasurementTools: View {
 
       } else { Text("Connect and authorize your cable to calibrate it.").foregroundStyle(TileInk.secondary) }
     }.onAppear { draft = radio.factors }.onChange(of:radio.factors) { _, f in draft = f }
+  }
+}
+
+
+private struct IdleSettings: View {
+  @AppStorage("idleEnabled") private var enabled = true
+  @AppStorage("idleDiscard") private var discard = true
+  @AppStorage("idleThreshold") private var threshold = 0.1
+  @AppStorage("idleTimeout") private var timeout = 120.0
+  @AppStorage("idleBefore") private var before = 5.0
+  @AppStorage("idleAfter") private var after = 5.0
+  var body:some View {
+    Toggle("Automatic idle detection",isOn:$enabled)
+    Text("Start after either output exceeds the threshold for 3 seconds. Short pauses stay in the recording.").font(.callout)
+    Picker("Activity threshold",selection:$threshold) {
+      ForEach([0.0,0.01,0.05,0.1,0.2,0.5,1.0],id:\.self) { Text(number($0,2) + " W").tag($0) }
+    }
+    Picker("Idle timeout",selection:$timeout) {
+      ForEach([30.0,60,120,300,600],id:\.self) { Text(recordingTime($0)).tag($0) }
+    }.disabled(!enabled)
+    buffer("Before activity", $before)
+    buffer("After activity", $after)
+    Toggle("Discard idle-only recordings",isOn:$discard).disabled(!enabled)
+    Text("Trim idle time uses the same threshold and buffers, even with automatic detection off.").font(.caption)
+  }
+  private func buffer(_ label:String,_ value:Binding<Double>) -> some View {
+    Picker(label,selection:value) {
+      ForEach([0.0,2,5,10,15],id:\.self) { Text(String(Int($0)) + " s").tag($0) }
+    }
   }
 }

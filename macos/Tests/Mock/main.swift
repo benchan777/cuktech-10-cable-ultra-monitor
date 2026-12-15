@@ -4,6 +4,7 @@ let r = Radio()
 let suite = "recovery." + UUID().uuidString
 let defaults = UserDefaults(suiteName:suite)!
 defer { defaults.removePersistentDomain(forName:suite) }
+defaults.set(false,forKey:"idleEnabled") // Exercise continuous mode with rapid synthetic packets.
 r.recoveryStore = defaults
 precondition(r.connection == .offline && r.signalBars == 0)
 let p = CBPeripheral()
@@ -294,3 +295,28 @@ precondition(!r.report.contains("My test Pixel") && !r.report.contains(accessory
 r.rename(accessory,to:original ?? "")
 precondition(r.names[accessory.code] == original)
 print("PASS • device name persistence, reset and report privacy")
+
+do {
+  let radio = Radio()
+  radio.recoveryStore = defaults
+  defaults.set(true,forKey:"idleEnabled")
+  var files = [UUID:Session]()
+  radio.saveHistory = { value in files[value.id] = value; return true }
+  let cable = UUID()
+  radio.beginRecording(for:cable)
+  let base = Date()
+  for t in 0...500 {
+    let on = (100...105).contains(t) || (160...180).contains(t) || (470...500).contains(t)
+    radio.capture(Sample(time:base.addingTimeInterval(Double(t)),one:Port(volts:10,amps:on ? 1 : 0),two:Port(volts:0,amps:0),elapsed:Double(t)))
+    if t == 102 { precondition(files.isEmpty && !radio.recordingActive) }
+    if t == 301 {
+      precondition(!radio.recordingActive && files.count == 1 && radio.segments.isEmpty)
+      let first = files.values.first!
+      precondition(first.duration == 90 && first.samples.first?.elapsed == 95 && first.samples.last?.elapsed == 185)
+      precondition(first.exportCSV(live:true).split(separator:"\n")[1].contains(",0.0,start,"))
+    }
+  }
+  radio.finishRecording()
+  precondition(files.count == 2 && files.values.contains { $0.duration == 35 })
+  print("PASS • standby, checkpoint boundaries, relative CSV time and independent automatic recordings")
+}

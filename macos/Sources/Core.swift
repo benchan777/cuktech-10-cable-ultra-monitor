@@ -172,6 +172,7 @@ struct Session: Codable, Identifiable {
   var signals: SampleBuffer<SignalSample>
   var isLive: Bool?
   var merged: Bool?
+  var trimmedCopy: Bool?
   var oneWh: Double = 0
   var twoWh: Double = 0
   var wattHours: Double { oneWh + twoWh }
@@ -193,13 +194,14 @@ struct Session: Codable, Identifiable {
     guard sampleCount > 1 else { return "Waiting for two readings" }
     return String(format:"%d samples  ·  Avg %.3f s  ·  Min %.3f s  ·  Max %.3f s",sampleCount,duration/Double(sampleCount-1),minInterval,maxInterval)
   }
-  enum CodingKeys: CodingKey { case samples, id, isLive, signals, merged }
+  enum CodingKeys: CodingKey { case samples, id, isLive, signals, merged, trimmedCopy }
   init(from decoder: Decoder) throws {
     self.init()
     let c = try decoder.container(keyedBy: CodingKeys.self)
     id = try c.decode(UUID.self, forKey: .id)
     signals.append(contentsOf:try c.decodeIfPresent([SignalSample].self,forKey:.signals) ?? [])
     merged = try c.decodeIfPresent(Bool.self,forKey:.merged)
+    trimmedCopy = try c.decodeIfPresent(Bool.self,forKey:.trimmedCopy)
     isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive)
     for sample in try c.decode([Sample].self, forKey: .samples) { add(sample) }
   }
@@ -236,6 +238,7 @@ struct Session: Codable, Identifiable {
   func exportCSV(live: Bool) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let baseline = samples.first?.elapsed ?? 0.0
     return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct\n"
       + samples.enumerated().map { index, s in
         let delta = index == 0 ? 0 : s.interval(after:samples[index-1])
@@ -244,7 +247,8 @@ struct Session: Codable, Identifiable {
           s.one.volts, s.one.amps, s.one.watts, s.two.volts, s.two.amps, s.two.watts, s.total,
         ]
         let input = s.input.map { [String($0.volts), String($0.amps), String($0.watts)] } ?? ["","",""]
-        let extra = [s.elapsed.map { String($0) } ?? "", status, String(s.one.factor ?? 1), String(s.two.factor ?? 1), String(s.accumulated1 ?? 0), String(s.accumulated2 ?? 0)]
+        let relative: String = s.elapsed.map { String($0 - baseline) } ?? ""
+        let extra: [String] = [relative, status, String(s.one.factor ?? 1), String(s.two.factor ?? 1), String(s.accumulated1 ?? 0), String(s.accumulated2 ?? 0)]
         let levels = [s.battery1, s.battery2].map { $0.map(String.init) ?? "" }
         let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input + extra
         return (row + levels).joined(separator: ",") + "\n"
@@ -653,4 +657,108 @@ func recordingTime(_ duration: Double) -> String {
   let t = max(0,Int(duration))
   return t < 3600 ? String(format:"%02d:%02d",t/60,t%60)
     : String(format:"%d:%02d:%02d",t/3600,t/60%60,t%60)
+}
+
+// Only confirmed power samples drive transitions. Never advance a timer from RSSI or wall time.
+struct IdlePolicy {
+  var enabled = true, discard = true
+  var threshold = 0.1, timeout = 120.0, before = 5.0, after = 5.0
+  static func read(_ defaults:UserDefaults) -> Self {
+    func value(_ key:String,_ fallback:Double) -> Double {
+      (defaults.object(forKey:key) as? NSNumber)?.doubleValue ?? fallback
+    }
+    return Self(enabled: defaults.object(forKey:"idleEnabled") as? Bool ?? true,
+                discard: defaults.object(forKey:"idleDiscard") as? Bool ?? true,
+                threshold:value("idleThreshold",0.1),timeout:value("idleTimeout",120),
+                before:value("idleBefore",5),after:value("idleAfter",5))
+  }
+  func powered(_ row:Sample) -> Bool { max(row.one.watts,row.two.watts) > threshold }
+}
+
+struct IdleGate {
+  enum Event { case waiting, start, append, finish }
+  var active = false
+  private var previous:Sample?, candidate:Sample?, idle:Sample?, lastPower:Sample?
+  private(set) var pending = [Sample]()
+  private(set) var remaining:Int?
+  var label:String {
+    if !active { return "Waiting for activity" }
+    if let remaining { return "Idle · " + recordingTime(Double(remaining)) }
+    return "Recording"
+  }
+  mutating func drain() -> [Sample] {
+    let rows = pending
+    pending = []
+    return rows
+  }
+  mutating func accept(_ row:Sample, _ config:IdlePolicy) -> (Event,[Sample]) {
+    let dt = previous.map { row.interval(after:$0) } ?? 0
+    let gap = row.interrupted == true || dt > 2 || dt <= 0
+    previous = row
+    pending.append(row)
+    if !config.enabled {
+      active = true
+      candidate = nil; idle = nil; remaining = nil; lastPower = row
+      return (.append,drain())
+    }
+    let powered = config.powered(row)
+    if !active {
+      if gap || !powered { candidate = nil }
+      if powered && candidate == nil { candidate = row }
+      let anchor = candidate ?? row
+      var expired = [Sample]()
+      while let first = pending.first, anchor.interval(after:first) > config.before {
+        if !config.discard { expired.append(first) }
+        pending.removeFirst()
+      }
+      if let start = candidate, row.interval(after:start) >= 3 {
+        active = true; lastPower = row; candidate = nil
+        return (.start,drain())
+      }
+      return (.waiting,expired)
+    }
+    if powered {
+      lastPower = row; idle = nil; remaining = nil
+      return (.append,drain())
+    }
+    if gap || idle == nil { idle = row }
+    let left = config.timeout - row.interval(after:idle ?? row)
+    remaining = max(0,Int(ceil(left)))
+    if left <= 0 {
+      self = IdleGate()
+      pending = [row]
+      return (.finish,[])
+    }
+    // Delay the uncertain tail until activity resumes. A gap breaks consecutive idle evidence.
+    if gap || row.interval(after:lastPower ?? idle ?? row) <= config.after {
+      if lastPower == nil { lastPower = row }
+      return (.append,drain())
+    }
+    return (.append,[])
+  }
+}
+
+enum TrimFailure: LocalizedError {
+  case empty, unchanged
+  var errorDescription:String? {
+    self == .empty ? "No output exceeds the activity threshold. Original kept." :
+      "No idle time to trim with these buffer settings. Original kept."
+  }
+}
+extension Session {
+  func trimmed(_ policy:IdlePolicy) throws -> Session {
+    guard let start = samples.first(where:policy.powered),
+          let end = samples.last(where:policy.powered) else { throw TrimFailure.empty }
+    var result = Session()
+    result.isLive = isLive
+    result.merged = merged
+    result.trimmedCopy = true
+    for var row in samples where start.interval(after:row) <= policy.before && row.interval(after:end) <= policy.after {
+      if result.samples.isEmpty { row.interrupted = nil }
+      result.add(row)
+    }
+    guard result.sampleCount < sampleCount, let a = result.samples.first, let b = result.samples.last else { throw TrimFailure.unchanged }
+    result.signals.append(contentsOf:signals.filter { $0.time >= a.time && $0.time <= b.time })
+    return result
+  }
 }

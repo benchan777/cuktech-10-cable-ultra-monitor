@@ -107,8 +107,73 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   var savedSessions: (() -> [Session])?
   private(set) var segments = [UUID]()
 
+  private var gate = IdleGate()
+  private var idlePolicy:IdlePolicy { IdlePolicy.read(recoveryStore ?? .standard) }
+  var activityLabel:String { gate.label }
+  var recordingActive:Bool { gate.active }
+
+  private func closeArchive() -> Bool {
+    guard checkpoint() else { return false }
+    recoveryStore?.removeObject(forKey:recoveryKey)
+    segments = []
+    archive = Session()
+    lastSave = .distantPast
+    return true
+  }
+
+  private func finishTail() -> Bool {
+    if !gate.active && !idlePolicy.discard { storeRows(gate.drain()) }
+    return checkpoint()
+  }
+
+  // The monitor keeps receiving samples during standby. Archive only confirmed batches.
+  private func storeRows(_ rows:[Sample]) {
+    guard let first = rows.first, let last = rows.last else { return }
+    archive.isLive = true
+    if rows.count > 1 || archive.samples.isEmpty || gate.remaining != nil || !gate.active {
+      let lower = archive.signals.last?.time ?? archive.samples.last?.time ?? first.time.addingTimeInterval(-0.001)
+      for point in live.signals.reversed().prefix(while:{ $0.time > lower }).reversed() where point.time <= last.time {
+        archive.signals.append(point)
+      }
+    }
+    for sample in rows {
+      archive.add(sample)
+      if archive.samples.count >= 3600 && checkpoint() {
+        archive = Session()
+        archive.isLive = true
+        archive.add(sample)
+      }
+    }
+    if interrupted || last.time.timeIntervalSince(lastSave) >= 30 { periodicCheckpoint() }
+  }
+
+  func capture(_ sample:Sample) {
+    let (event,rows) = gate.accept(sample,idlePolicy)
+    switch event {
+    case .finish:
+      guard closeArchive() else { gate.active = true; live.add(sample); return }
+      live = Session(window:true)
+      live.add(sample)
+      record("Recording finished · idle timeout")
+    case .start:
+      if !archive.samples.isEmpty && !closeArchive() { live.add(sample); storeRows(rows); return }
+      var fresh = Session(window:true)
+      if let first = rows.first {
+        fresh.signals.append(contentsOf:live.signals.filter { $0.time >= first.time })
+      }
+      for row in rows { fresh.add(row) }
+      live = fresh
+      storeRows(rows)
+      record("Recording started · activity confirmed")
+    case .waiting, .append:
+      live.add(sample)
+      storeRows(rows)
+    }
+  }
+
   func finishRecording() {
-    checkpoint()
+    guard finishTail() else { return }
+    gate = IdleGate()
     recoveryStore?.removeObject(forKey: recoveryKey)
     recordingCable = nil
     segments = []
@@ -140,6 +205,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       record("Incomplete checkpoint · starting a new session")
       return
     }
+    gate.active = true
     live = restored
     archive = tail
     if tail.samples.count >= 3600 {
@@ -193,7 +259,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   @discardableResult func resetSession(expected id:UUID) -> Bool {
     guard connected, authorized, live.id == id, !live.samples.isEmpty || !live.signals.isEmpty else { return false }
-    guard checkpoint() else { return false }
+    guard finishTail() else { return false }
+    gate = IdleGate()
     recoveryStore?.removeObject(forKey: recoveryKey)
     segments = []
     interrupted = false
@@ -308,7 +375,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.19 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.20 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -480,8 +547,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       if authorized {
         let reading = SignalSample(time:Date(),dbm:rssi.intValue)
         live.signals.append(reading)
-        archive.isLive = true
-        archive.signals.append(reading)
+        if gate.active && gate.remaining == nil {
+          archive.isLive = true
+          archive.signals.append(reading)
+        }
       }
     }
   }
@@ -954,14 +1023,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       rolling.add(sample)
       updateRatio(now)
       output = sample
-      live.add(sample)
-      archive.isLive = true
-      archive.add(sample)
-      if archive.samples.count >= 3600 && checkpoint() {
-        archive = Session()
-        archive.isLive = true
-        archive.add(sample)
-      } else if interrupted || now.timeIntervalSince(lastSave) >= 30 { periodicCheckpoint() }
+      capture(sample)
       interrupted = false
       access = "Authenticated · output at " + now.formatted(date: .omitted, time: .standard)
     }

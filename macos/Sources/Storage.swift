@@ -7,6 +7,7 @@ struct SessionHeader: Codable, Identifiable {
   let revision: UUID
   let isLive: Bool?
   let merged: Bool?
+  let trimmedCopy: Bool?
   let start: Date?
   let count: Int
   let oneWh, twoWh: Double
@@ -20,6 +21,7 @@ struct SessionHeader: Codable, Identifiable {
     revision = UUID()
     isLive = session.isLive
     merged = session.merged
+    trimmedCopy = session.trimmedCopy
     start = session.samples.first?.time
     count = session.samples.count
     oneWh = session.oneWh

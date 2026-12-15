@@ -1,5 +1,18 @@
 # macOS release archive
 
+## 0.20
+
+- Automatic recording starts after either port exceeds 0.10 W for three seconds. The live graph stays available during standby.
+- A two-minute idle timeout separates charging sessions without disconnecting. Short pauses stay in one recording. Bluetooth gaps restart the timer.
+- Change the threshold, timeout, five-second buffers and idle-only recording preference in Settings → Recording activity. Disable automatic detection for continuous recording.
+- Expand a completed recording and choose Trim idle time to save a separate copy with recalculated totals. Originals stay intact.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac and cable testing remains pending.
+
+## SHA-256
+
+`b402227b87bba0fabcf13d3ffa95efc7dc7428a1c93edba24b0d6281aded6ba5`
+
 ## 0.19
 
 - Find saved sessions and CSV import under Recordings. Existing recordings stay in place.
