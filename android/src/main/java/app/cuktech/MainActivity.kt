@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
+import app.cuktech.viewer.*
 import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {
@@ -74,7 +75,53 @@ class MainActivity : ComponentActivity() {
         else permissions.launch(nearby)
     }
 
-    private var csv: String? = null
+    val graphs by viewModels<GraphModel>()
+    private var csv: String?
+        get() = graphs.pendingExport
+        set(value) {
+            graphs.pendingExport = value
+        }
+
+    private val openDocument =
+        registerForActivityResult(OpenDocument()) { uri ->
+            if (uri != null)
+                graphs.open {
+                    val name =
+                        contentResolver
+                            .query(
+                                uri,
+                                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                                null,
+                                null,
+                                null,
+                            )
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                            ?: "Recording.csv"
+                    val views =
+                        requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use {
+                            openRecording(it, name)
+                        }
+                    GraphModel.Snapshot(views, null)
+                }
+        }
+
+    fun openCsv() =
+        openDocument.launch(
+            arrayOf(
+                "text/*",
+                "application/csv",
+                "application/octet-stream",
+                "application/vnd.ms-excel",
+            )
+        )
+
+    fun viewSession(file: java.io.File, title: String) {
+        graphs.open {
+            val data = m.load(file).csv()
+            GraphModel.Snapshot(openRecording(data.reader(), title), data)
+        }
+    }
+
     private val create =
         registerForActivityResult(CreateDocument("text/csv")) { uri ->
             val data = csv
@@ -136,7 +183,36 @@ class MainActivity : ComponentActivity() {
                 LocalHost provides this,
                 LocalDark provides dark,
             ) {
-                MaterialTheme(colorScheme = colors) { Home() }
+                MaterialTheme(colorScheme = colors) {
+                    Box(Modifier.fillMaxSize()) {
+                        val graph = graphs.graph
+                        val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                        if (graph == null) holder.SaveableStateProvider("monitor") { Home() }
+                        if (graph != null)
+                            key(graph) {
+                                GraphViewer(
+                                    initial = graph.views.first(),
+                                    views = graph.views,
+                                    openCsv = ::openCsv,
+                                    save = graph.csv?.let { data -> { export(data) } },
+                                    close = graphs::close,
+                                )
+                            }
+                        if (graph == null && graphs.busy) BackHandler { graphs.close() }
+                        if (graphs.busy)
+                            LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
+                        graphs.error?.let { message ->
+                            AlertDialog(
+                                onDismissRequest = { graphs.error = null },
+                                title = { Text("Couldn’t open graph") },
+                                text = { Text(message) },
+                                confirmButton = {
+                                    TextButton({ graphs.error = null }) { Text("OK") }
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

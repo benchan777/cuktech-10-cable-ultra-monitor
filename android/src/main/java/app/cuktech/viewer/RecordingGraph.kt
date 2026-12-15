@@ -1,0 +1,199 @@
+package app.cuktech.viewer
+
+import androidx.compose.runtime.*
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.Reader
+import java.time.Instant
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+const val CABLE_HEADER =
+    "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct"
+
+// Indexed by stable trace slot, independent of the order of the tiles.
+private val columns =
+    listOf(
+        intArrayOf(4, 7, 8, 11, 16, 17),
+        intArrayOf(2, 3, 4, 18, 16, 8),
+        intArrayOf(5, 6, 7, 19, 17, 8),
+        intArrayOf(9, 10, 11, 8, 4, 7),
+    )
+private val labels =
+    mapOf(
+        2 to "Voltage",
+        3 to "Current",
+        4 to "OUT1",
+        5 to "Voltage",
+        6 to "Current",
+        7 to "OUT2",
+        8 to "Total",
+        9 to "Voltage",
+        10 to "Current",
+        11 to "Input",
+        16 to "OUT1 Wh",
+        17 to "OUT2 Wh",
+        18 to "Battery",
+        19 to "Battery",
+    )
+private val numeric = Regex("""[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?""")
+
+private fun metrics(map: IntArray) =
+    tileOrder.map { slot ->
+        val i = map[slot.column]
+        val unit =
+            when (i) {
+                2,
+                5,
+                9 -> "V"
+                3,
+                6,
+                10 -> "A"
+                16,
+                17 -> "Wh"
+                18,
+                19 -> "%"
+                else -> "W"
+            }
+        Metric(
+            when {
+                slot.column == 2 && i != 8 -> "Power"
+                slot.column == 4 && i >= 16 && map[2] != 8 -> "Energy"
+                else -> labels.getValue(i)
+            },
+            unit,
+            slot.column,
+        )
+    }
+
+fun openRecording(input: Reader, name: String): List<GraphData> {
+    val reader = input.buffered()
+    val rows = columns.map { ArrayList<Reading>() }
+    var header = false
+    var chars = 0
+    var previous = -1L
+    var origin = 0L
+    var line = 0
+    val buffer = StringBuilder()
+    while (true) {
+        val ch = reader.read()
+        require(++chars <= 64 * 1024 * 1024) { "File exceeds 64 MiB." }
+        require(ch != 0 && buffer.length <= 1024) { "Invalid line ${line+1}." }
+        if (ch >= 0 && ch != 10) {
+            buffer.append(ch.toChar())
+            continue
+        }
+        line++
+        val text = buffer.toString().removePrefix("\uFEFF").trim()
+        buffer.clear()
+        if (text.isNotEmpty()) {
+            val cells = text.split(',').map { it.trim().removeSurrounding("\"").trim() }
+            if (!header) {
+                val names = cells.joinToString(",")
+                if (names.startsWith("Voltage(V)", true)) {
+                    require(chars <= 16 * 1024 * 1024) { "CSV too large." }
+                    val start = "\n".repeat(line - 1) + text + "\n"
+                    val prefix = start.reader()
+                    val both =
+                        object : Reader() {
+                            override fun read(c: CharArray, off: Int, len: Int): Int {
+                                val n = prefix.read(c, off, len)
+                                return if (n < 0) reader.read(c, off, len) else n
+                            }
+
+                            override fun close() = reader.close()
+                        }
+                    return listOf(readGraph(both, name))
+                }
+                require(names.equals(CABLE_HEADER, true)) {
+                    "Unsupported header on line $line. Choose a Cuktech or KM003C CSV."
+                }
+                header = true
+            } else {
+                require(rows[0].size < 100000 && cells.size == 20) {
+                    "Invalid row or sample limit exceeded on line $line."
+                }
+                require(cells[13] in listOf("start", "regular", "estimated", "excluded")) {
+                    "Invalid interval on line $line."
+                }
+                val values = DoubleArray(20) { Double.NaN }
+                for (i in 2..19) {
+                    if (i == 13 || cells[i].isEmpty() && (i in 9..12 || i >= 18)) continue
+                    val v = cells[i].toDoubleOrNull()
+                    require(
+                        cells[i].length <= 32 &&
+                            numeric.matches(cells[i]) &&
+                            v != null &&
+                            v.isFinite() &&
+                            abs(v) <= 1e20
+                    ) {
+                        "Invalid measurement on line $line."
+                    }
+                    values[i] = v
+                }
+                val utc = runCatching { Instant.parse(cells[1]).toEpochMilli() }.getOrNull()
+                require(utc != null) { "Invalid UTC on line $line." }
+                if (rows[0].isEmpty()) origin = utc
+                val time = if (cells[12].isEmpty()) (utc - origin).toDouble() else values[12] * 1000
+                require(time in 0.0..9007199254740991.0 && time.roundToLong() > previous) {
+                    "Time must increase on line $line."
+                }
+                previous = time.roundToLong()
+                columns.forEachIndexed { j, map ->
+                    rows[j].add(
+                        Reading(
+                            previous,
+                            map.map { cells[it].ifBlank { "—" } },
+                            DoubleArray(6) { values[map[it]] },
+                            cells[13] == "excluded",
+                        )
+                    )
+                }
+            }
+        }
+        if (ch < 0) break
+    }
+    require(rows[0].isNotEmpty()) { "No power readings in this recording." }
+    return columns.mapIndexed { i, map ->
+        GraphData(name, rows[i], metrics(map)).also { it.allBands }
+    }
+}
+
+class GraphModel : ViewModel() {
+    data class Snapshot(val views: List<GraphData>, val csv: String?)
+
+    var graph by mutableStateOf<Snapshot?>(null)
+        private set
+
+    var busy by mutableStateOf(false)
+        private set
+
+    var error by mutableStateOf<String?>(null)
+    var pendingExport: String? = null
+    private var job: Job? = null
+
+    fun close() {
+        job?.cancel()
+        graph = null
+        busy = false
+        error = null
+    }
+
+    fun open(load: () -> Snapshot) {
+        job?.cancel()
+        busy = true
+        error = null
+        job =
+            viewModelScope.launch {
+                try {
+                    graph = withContext(Dispatchers.IO) { load() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = e.message ?: "Unable to open recording."
+                } finally {
+                    if (isActive) busy = false
+                }
+            }
+    }
+}

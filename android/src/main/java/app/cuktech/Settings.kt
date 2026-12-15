@@ -38,7 +38,10 @@ fun History(scroll: LazyListState) {
     var mergeRequest by remember { mutableStateOf(setOf<String>()) }
     val scope = rememberCoroutineScope()
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
-        Title("Sessions · ${files.size}")
+        Line {
+            Title("Sessions · ${files.size}", Modifier.weight(1f))
+            TextButton({ host.openCsv() }) { Text("Open CSV") }
+        }
         if (files.isEmpty()) Small("Cable sessions save automatically.")
         else
             FlowRow(full, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -249,7 +252,15 @@ fun History(scroll: LazyListState) {
                                 Small(date(time))
                                 Chart(rec, history = true)
                                 Stats(rec)
-                                FilledTonalButton({ host.export(rec.csv()) }) { Text("Export CSV") }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!active)
+                                        Button({ host.viewSession(file, "$timestamp · $name") }) {
+                                            Text("View graph")
+                                        }
+                                    FilledTonalButton({ host.export(rec.csv()) }) {
+                                        Text("Export CSV")
+                                    }
+                                }
                             }
                     }
                 }
