@@ -49,6 +49,10 @@ class DrawerTest {
             ui.activity.m.set("theme", "Dark")
         }
         ui.onNodeWithText("Explore demo").performClick()
+        val menu = ui.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot
+        val title = ui.onNodeWithText("Cuktech").fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue(menu.right <= title.left)
+        save("monitor")
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Background recording").assertIsDisplayed()
         save("dark")

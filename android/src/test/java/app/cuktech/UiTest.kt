@@ -341,8 +341,10 @@ class UiTest {
         ui.onNodeWithText("Select all").performClick()
         ui.onNodeWithText("Merge").performClick()
         ui.onNodeWithText("Merge 2 sessions?").assertExists()
+        ui.onNodeWithText("Remove gaps").assertIsOff().performClick()
         ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithText("Merge").performClick()
+        ui.onNodeWithText("Remove gaps").assertIsOff().performClick()
         ui.onNode(hasText("Merge") and hasAnyAncestor(isDialog())).performClick()
         ui.waitUntil(10000) {
             ui.onAllNodesWithText("Merged 2 sessions. Originals kept.")
@@ -351,6 +353,8 @@ class UiTest {
         }
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithText("Recordings · 3").assertExists()
+        val m = ui.activity.m
+        Assert.assertEquals(2.0, m.history().map { m.load(it) }.single { it.merged }.seconds, 0.0)
     }
 
     @Test

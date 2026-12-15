@@ -22,6 +22,12 @@ int main(void){
     assert(isnan(g.rows[1].value[0]) && g.rows[0].value[0]==20);
     assert(g.start==875 && g.selected==1);
     kmFree(&g);
+    csv=HEADER ROW "0,start,1,1,0,0,,\n" ROW "0,excluded,1,1,0,0,,\n" ROW "1,regular,1,1,0,0,,\n";
+    assert(readRecording(&g,csv,strlen(csv),&line));
+    assert(g.rows[1].gap && g.rows[1].ms==1 && g.rows[2].ms==1000);
+    kmFree(&g);
+    csv=HEADER ROW "0,start,1,1,0,0,,\n" ROW "0,regular,1,1,0,0,,\n";
+    assert(!readRecording(&g,csv,strlen(csv),&line));
     csv=HEADER ROW "2,start,1,1,0,0,,\n" ROW "1,regular,1,1,0,0,,\n";
     assert(!readRecording(&g,csv,strlen(csv),&line) && line==3);
     assert(!g.rows && !g.cable);

@@ -43,7 +43,7 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
     char *p=buffer;
     if(length>=3&&!memcmp(p,"\xef\xbb\xbf",3))p+=3;
     int header=0,capacity=0;
-    int64_t origin=0;
+    int64_t origin=0,previous=-1;
     while(p && *p){
         ++*lineNumber;
         char *cell=strsep(&p,"\n");
@@ -85,9 +85,12 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
         if(ms<0||ms>9007199254740991.)goto bad;
         KMRow *r=g->rows+i;
         r->gap=!strcmp(v[13],"excluded");r->ms=llround(ms);
+        if(r->ms<previous || (r->ms==previous && !r->gap))goto bad;
+        previous=r->ms;
         if(i){
+            // Give both sides of a compressed join distinct plot coordinates.
+            if(r->ms<=g->rows[i-1].ms)r->ms=g->rows[i-1].ms+1;
             int64_t gap=r->ms-g->rows[i-1].ms;
-            if(gap<=0)goto bad;
             if(i==1||gap<g->minSpan)g->minSpan=gap;
             if(data->value[8]>g->cable[g->selected].value[8])g->selected=i;
         }

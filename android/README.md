@@ -19,7 +19,9 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
-Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. Time between separate recordings is marked as excluded, even for short gaps. It affects duration and coverage without adding energy. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
+Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. By default, time between recordings counts toward duration and reduces coverage. Enable **Remove gaps** in the merge dialog to skip that time in the graph, duration and coverage. The option starts off for each merge. Both modes preserve pauses inside the original recordings and never add energy at a join.
+
+CSV keeps the original UTC timestamps. When gaps are removed, the two samples at a join share an elapsed time and the second has an `excluded` interval. The updated viewer separates their plot positions by one millisecond so you can inspect both readings. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
 
 Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
@@ -33,7 +35,7 @@ Session energy separates five-second readings, session totals and sampling. Save
 
 Voltage sits on the left and current on the right in all three electrical rows. All four wattage readings align with their labels. The smaller W matches the port color on OUT1 and OUT2. Live values use tabular digits and reserved columns. The connection button shows Waiting, Connected or Stale. Tap it to check the last reading. Long names are shortened on the dashboard and remain editable by tapping the card. Graph inspection keeps the control row in place.
 
-Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. Tap the gear to slide **Settings** in from the left. Swipe left on the drawer, tap outside, use Back or tap × to return to the same tab. Swiping on the monitor still switches tabs or inspects the graph.
+Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. Tap the upper-left menu button (☰) to slide **Settings** in from the left. Swipe left on the drawer, tap outside, use Back or tap × to return to the same tab. Swiping on the monitor still switches tabs or inspects the graph.
 
 The drawer shows background recording status at the top. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
 
@@ -48,7 +50,7 @@ The drawer shows background recording status at the top. Expand **Recording acti
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.26.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.27.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.

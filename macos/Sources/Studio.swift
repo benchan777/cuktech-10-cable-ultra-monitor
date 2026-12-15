@@ -128,7 +128,7 @@ final class Studio: ObservableObject {
       }
     }
   }
-  func merge(_ ids:Set<UUID>, completion:@escaping ()->Void) {
+  func merge(_ ids:Set<UUID>, removeGaps:Bool = false, completion:@escaping ()->Void) {
     guard !merging,ids.count>=2 else { return }
     merging = true
     io.async {
@@ -140,7 +140,7 @@ final class Studio: ObservableObject {
           guard count <= 100_000 else { throw MergeError.limit }
           return part
         }
-        return try self.store.save(Session.merge(parts))
+        return try self.store.save(Session.merge(parts, removeGaps:removeGaps))
       }
       DispatchQueue.main.async {
         self.merging = false

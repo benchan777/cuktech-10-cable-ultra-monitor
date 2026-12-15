@@ -361,6 +361,16 @@ do {
   var demo = c
   demo.isLive = false
   precondition((try? Session.merge([a,demo])) == nil)
+  let compact = try Session.merge([c,b,a],removeGaps:true)
+  precondition(compact.intervals == 3701 && compact.duration == 3701 && compact.coverage == 100 && compact.skipped == 0)
+  precondition(compact.wattHours == combined.wattHours && compact.samples.map{$0.time} == combined.samples.map{$0.time})
+  precondition(compact.samples[3701].interrupted == true && compact.exportCSV(live:true).contains(",excluded,"))
+  let restored = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(compact))
+  precondition(restored.sampleCount == 3703 && restored.duration == 3701 && restored.wattHours == compact.wattHours)
+  let nested = try Session.merge([restored,part(4000,4010)],removeGaps:true)
+  precondition(nested.duration == 3711)
+  let preserved = try Session.merge([combined,part(4000,4010)],removeGaps:true)
+  precondition(preserved.duration == 3712)
   let header = try store.save(combined)
   let stored = try store.load(header.id)
   let history = try store.prepare()

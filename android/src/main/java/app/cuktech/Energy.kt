@@ -82,6 +82,9 @@ class Recording(
     var gaps = 0
     var skipped = 0
     var samples = 0
+    var intervals = 0
+        private set
+
     // Product labels are used only for the saved session title.
     val productLabels = linkedSetOf<String>()
     val total
@@ -94,27 +97,31 @@ class Recording(
         val old = rows.lastOrNull()
         if (old != null) {
             val dt = (r.tick - old.tick) / 1000.0
-            if (dt <= 0) return
-            seconds += dt
-            min = minOf(min, dt)
-            max = maxOf(max, dt)
-            if (!r.interrupted && dt <= 2) covered += dt
-            if (r.interrupted || dt > 5) {
-                excluded += dt
-                skipped++
-            } else {
-                val a = (old.one.w + r.one.w) * dt / 7200
-                val b = (old.two.w + r.two.w) * dt / 7200
-                wh1 += a
-                wh2 += b
-                if (dt > 2) {
-                    estimated += a + b
-                    gaps++
-                }
-                if (old.input != null && r.input != null) {
-                    paired += a + b
-                    pairedTime += dt
-                    input += (old.input.w + r.input.w) * dt / 7200
+            // A compressed join retains both samples at one elapsed time.
+            if (dt < 0 || (dt == 0.0 && (!r.interrupted || r.time <= old.time))) return
+            if (dt > 0) {
+                intervals++
+                seconds += dt
+                min = minOf(min, dt)
+                max = maxOf(max, dt)
+                if (!r.interrupted && dt <= 2) covered += dt
+                if (r.interrupted || dt > 5) {
+                    excluded += dt
+                    skipped++
+                } else {
+                    val a = (old.one.w + r.one.w) * dt / 7200
+                    val b = (old.two.w + r.two.w) * dt / 7200
+                    wh1 += a
+                    wh2 += b
+                    if (dt > 2) {
+                        estimated += a + b
+                        gaps++
+                    }
+                    if (old.input != null && r.input != null) {
+                        paired += a + b
+                        pairedTime += dt
+                        input += (old.input.w + r.input.w) * dt / 7200
+                    }
                 }
             }
         }
@@ -123,6 +130,23 @@ class Recording(
         samples++
         rows.add(r.copy(wh1 = wh1, wh2 = wh2))
         if (!merged && rows.size > 3600) rows.removeFirst()
+    }
+
+    // Retain UTC in storage. Project both series onto elapsed time for history charts.
+    fun historySeries(): Pair<List<Row>, List<Signal>> {
+        if (intervals == rows.size - 1 || rows.isEmpty()) return rows to signals
+        val origin = rows.first()
+        fun plotTime(r: Row) = origin.time + (r.tick - origin.tick)
+        var index = 0
+        val mapped =
+            signals.map { signal ->
+                while (index < rows.lastIndex && rows[index + 1].time <= signal.time) index++
+                val ref = rows[index]
+                val next = rows.getOrNull(index + 1)
+                val time = plotTime(ref) + (signal.time - ref.time)
+                signal.copy(time = if (next == null) time else minOf(time, plotTime(next)))
+            }
+        return rows.map { it.copy(time = plotTime(it)) } to mapped
     }
 
     fun signal(s: Signal) {
@@ -216,7 +240,7 @@ class Recording(
     companion object {
         const val MAX_MERGED = 100_000
 
-        fun merge(parts: List<Recording>): Recording {
+        fun merge(parts: List<Recording>, removeGaps: Boolean = false): Recording {
             require(parts.size >= 2 && parts.map { it.id }.distinct().size == parts.size) {
                 "Choose at least two different recordings."
             }
@@ -244,7 +268,9 @@ class Recording(
                 ) {
                     "These sessions overlap. Choose non-overlapping recordings."
                 }
-                val base = if (prior == null) 0L else prior.tick + (first.time - prior.time)
+                val base =
+                    if (prior == null) 0L
+                    else if (removeGaps) prior.tick else prior.tick + (first.time - prior.time)
                 part.rows.forEachIndexed { i, r ->
                     if (i != 0 || !shared) {
                         require(out.rows.size < MAX_MERGED) {
@@ -252,7 +278,9 @@ class Recording(
                         }
                         if (i > 0)
                             require(
-                                r.time > part.rows[i - 1].time && r.tick > part.rows[i - 1].tick
+                                r.time > part.rows[i - 1].time &&
+                                    (r.tick > part.rows[i - 1].tick ||
+                                        (r.interrupted && r.tick == part.rows[i - 1].tick))
                             ) {
                                 "The recording contains a clock change."
                             }

@@ -272,7 +272,7 @@ class Monitor : Application() {
 
     var mergeMessage by mutableStateOf<String?>(null)
 
-    suspend fun merge(ids: Set<String>): Boolean {
+    suspend fun merge(ids: Set<String>, removeGaps: Boolean = false): Boolean {
         if (merging) return false
         merging = true
         try {
@@ -296,7 +296,7 @@ class Monitor : Application() {
                         }
                         part
                     }
-                val result = Recording.merge(inputs)
+                val result = Recording.merge(inputs, removeGaps)
                 persist(result)
             }
             mergeMessage = "Merged ${ids.size} sessions. Originals kept."

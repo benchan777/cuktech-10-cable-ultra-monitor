@@ -86,6 +86,7 @@ struct SessionsPanel: View {
   @State private var pending = Set<UUID>()
   @State private var mergeIDs = Set<UUID>()
   @State private var confirmMerge = false
+  @State private var removeGaps = false
   @State private var confirming = false
   private var eligible:Set<UUID> { Set(studio.history.map(\.id)).subtracting(radio.segments).filter { $0 != radio.activeArchive } }
   private func request(_ ids:Set<UUID>) {
@@ -120,19 +121,30 @@ struct SessionsPanel: View {
             Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
             Button {
               mergeIDs = checked
+              removeGaps = false
               confirmMerge = true
             } label: {
               Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
             }.disabled(checked.count < 2)
-            .confirmationDialog("Merge \(mergeIDs.count) sessions?",isPresented:$confirmMerge,titleVisibility:.visible) {
-              Button("Merge") {
-                let ids = mergeIDs
-                guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
-                studio.merge(ids) { selected.subtract(ids) }
-              }
-              Button("Cancel",role:.cancel) {}
-            } message: {
-              Text("Create a new recording in time order. Originals stay saved. Time between sessions is excluded from energy totals.")
+            .sheet(isPresented:$confirmMerge) {
+              VStack(alignment:.leading,spacing:16) {
+                Text("Merge \(mergeIDs.count) recordings?").font(.title2.bold())
+                Text("Create a new recording in time order. Originals stay saved. Gaps never add energy.")
+                Toggle("Remove gaps",isOn:$removeGaps)
+                  .toggleStyle(.checkbox)
+                Text("Skip time between recordings. Keep pauses within each recording.")
+                  .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                  Spacer()
+                  Button("Cancel",role:.cancel) { confirmMerge = false }.keyboardShortcut(.cancelAction)
+                  Button("Merge") {
+                    let ids = mergeIDs
+                    confirmMerge = false
+                    guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
+                    studio.merge(ids,removeGaps:removeGaps) { selected.subtract(ids) }
+                  }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
+                }
+              }.padding(24).frame(width:420)
             }
             Button(role:.destructive) { request(checked) } label: {
               Label("Delete Selected",systemImage:"trash")
@@ -287,7 +299,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.21.1")
+        LabeledContent("Cuktech for macOS",value:"0.22.0")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -608,9 +620,9 @@ struct SamplingSummary: View {
         LabeledContent("Duration",value:number(session.duration) + " s")
         LabeledContent("Paired time",value:number(session.paired) + " s")
       }
-      if session.sampleCount > 1 {
+      if session.intervals > 0 {
         GridRow {
-          LabeledContent("Average interval",value:number(session.duration / Double(session.sampleCount - 1),3) + " s")
+          LabeledContent("Average interval",value:number(session.duration / Double(session.intervals),3) + " s")
           LabeledContent("Minimum",value:number(session.minInterval,3) + " s")
           LabeledContent("Maximum",value:number(session.maxInterval,3) + " s")
         }

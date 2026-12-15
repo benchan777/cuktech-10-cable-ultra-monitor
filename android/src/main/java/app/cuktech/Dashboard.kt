@@ -549,8 +549,14 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
             StatLine("Duration", rec.seconds.f() + " s")
             StatLine("Paired time", rec.pairedTime.f() + " s")
             HorizontalDivider()
-            StatLine("Average interval", (rec.seconds / (rec.samples - 1)).f(3) + " s")
-            StatLine("Min / max interval", rec.min.f(3) + " / " + rec.max.f(3) + " s")
+            StatLine(
+                "Average interval",
+                if (rec.intervals > 0) (rec.seconds / rec.intervals).f(3) + " s" else "—",
+            )
+            StatLine(
+                "Min / max interval",
+                if (rec.intervals > 0) rec.min.f(3) + " / " + rec.max.f(3) + " s" else "—",
+            )
             HorizontalDivider()
             StatLine("Estimated intervals", rec.gaps.toString())
             StatLine("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s")
@@ -657,26 +663,30 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     val scale =
         if (seconds % 60 == 0) "${seconds/60} min"
         else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
+    val (powerRows, signalRows) =
+        remember(rec, history, rec.samples, rec.signals.size) {
+            if (history) rec.historySeries() else rec.rows to rec.signals
+        }
     val beginning =
-        listOfNotNull(rec.rows.firstOrNull()?.time, rec.signals.firstOrNull()?.time).minOrNull()
+        listOfNotNull(powerRows.firstOrNull()?.time, signalRows.firstOrNull()?.time).minOrNull()
             ?: 0L
     val last =
         if (history)
-            listOfNotNull(rec.rows.lastOrNull()?.time, rec.signals.lastOrNull()?.time).maxOrNull()
-        else if (kind == 4) rec.signals.lastOrNull()?.time else rec.rows.lastOrNull()?.time
+            listOfNotNull(powerRows.lastOrNull()?.time, signalRows.lastOrNull()?.time).maxOrNull()
+        else if (kind == 4) signalRows.lastOrNull()?.time else powerRows.lastOrNull()?.time
     val options = if (history) historyRanges((last ?: beginning) - beginning) else listOf(1, 5, 15)
     val start = if (history && range == 0) beginning else (last ?: 0L) - seconds * 1000L
     // Cursor motion and unrelated UI updates can reuse the same time window.
     val rows =
-        remember(rec, kind, start, last, rec.samples, rec.signals.size) {
+        remember(rec, kind, start, last, rec.samples, signalRows.size) {
             if (kind == 4)
-                rec.signals
+                signalRows
                     .asSequence()
                     .filter { it.time >= start }
                     .map { Point(it.time, it.dbm.toDouble(), null, it.interrupted) }
                     .toList()
             else
-                rec.rows
+                powerRows
                     .asSequence()
                     .filter { it.time >= start }
                     .map {

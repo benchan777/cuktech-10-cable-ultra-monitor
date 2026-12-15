@@ -387,11 +387,23 @@ fun Choose(options: List<String>, selected: Int, action: (Int) -> Unit) {
 }
 
 @Composable
-fun Confirm(title: String, message: String, button: String, dismiss: () -> Unit, yes: () -> Unit) {
+fun Confirm(
+    title: String,
+    message: String,
+    button: String,
+    dismiss: () -> Unit,
+    options: (@Composable () -> Unit)? = null,
+    yes: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
-        text = { Text(message) },
+        text = {
+            Column(full.verticalScroll(rememberScrollState())) {
+                Text(message)
+                options?.invoke()
+            }
+        },
         confirmButton = {
             TextButton(
                 onClick = {
@@ -588,6 +600,11 @@ fun Home() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TopAppBar(
                         expandedHeight = 56.dp,
+                        navigationIcon = {
+                            IconButton({ scope.launch { drawer.open() } }) {
+                                Icon(Icons.Default.Menu, "Settings")
+                            }
+                        },
                         title = {
                             Column {
                                 Text(
@@ -620,9 +637,6 @@ fun Home() {
                                 }) {
                                     Text("Scan")
                                 }
-                            IconButton({ scope.launch { drawer.open() } }) {
-                                Icon(Icons.Default.Settings, "Settings")
-                            }
                         },
                     )
                     Row(

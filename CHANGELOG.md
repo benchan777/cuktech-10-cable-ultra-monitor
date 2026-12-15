@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.22.0
+
+- Select completed recordings and choose Merge. Enable Remove gaps to skip time between recordings. It starts off for each merge.
+- Original recordings, UTC timestamps, internal pauses and energy totals are preserved. The viewer accepts CSV exports with both sides of a join at the same elapsed time.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac and cable testing remains pending.
+
 ## 0.21.1
 
 - Settings uses compact sections with aligned values, a segmented theme control and a shared Tools section for calibration and diagnostics.

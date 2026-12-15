@@ -72,6 +72,7 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
     var header = false
     var chars = 0
     var previous = -1L
+    var plotted = -1L
     var origin = 0L
     var line = 0
     val buffer = StringBuilder()
@@ -135,14 +136,20 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
                 require(utc != null) { "Invalid UTC on line $line." }
                 if (rows[0].isEmpty()) origin = utc
                 val time = if (cells[12].isEmpty()) (utc - origin).toDouble() else values[12] * 1000
-                require(time in 0.0..9007199254740991.0 && time.roundToLong() > previous) {
+                require(
+                    time in 0.0..9007199254740991.0 &&
+                        (time.roundToLong() > previous ||
+                            (cells[13] == "excluded" && time.roundToLong() == previous))
+                ) {
                     "Time must increase on line $line."
                 }
                 previous = time.roundToLong()
+                // Only the plotted position needs a distinct millisecond at a compressed join.
+                plotted = maxOf(previous, plotted + 1)
                 columns.forEachIndexed { j, map ->
                     rows[j].add(
                         Reading(
-                            previous,
+                            plotted,
                             map.map { cells[it].ifBlank { "—" } },
                             DoubleArray(6) { values[map[it]] },
                             cells[13] == "excluded",

@@ -167,7 +167,7 @@ enum MergeError: LocalizedError {
 }
 
 extension Session {
-  static func merge(_ parts:[Session]) throws -> Session {
+  static func merge(_ parts:[Session], removeGaps:Bool = false) throws -> Session {
     guard parts.count >= 2, Set(parts.map(\.id)).count == parts.count,
           parts.allSatisfy({ !$0.samples.isEmpty && $0.samples.count == $0.sampleCount })
     else { throw MergeError.incomplete }
@@ -183,7 +183,7 @@ extension Session {
         prior?.input == first.input && prior?.device1 == first.device1 && prior?.device2 == first.device2 &&
         prior?.battery1 == first.battery1 && prior?.battery2 == first.battery2
       if let prior, first.time <= prior.time && !(shared && part.samples.count > 1) { throw MergeError.overlap }
-      var elapsed = (prior?.elapsed ?? 0) + (prior.map { first.time.timeIntervalSince($0.time) } ?? 0)
+      var elapsed = (prior?.elapsed ?? 0) + (removeGaps ? 0 : prior.map { first.time.timeIntervalSince($0.time) } ?? 0)
       for i in part.samples.indices {
         var sample = part.samples[i]
         if i == 0 {

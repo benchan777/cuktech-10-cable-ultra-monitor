@@ -318,14 +318,24 @@ fun History(scroll: LazyListState) {
     }
     if (mergeRequest.isNotEmpty()) {
         val ids = mergeRequest
+        var removeGaps by rememberSaveable(ids) { mutableStateOf(false) }
         Confirm(
             "Merge ${ids.size} sessions?",
-            "Create a new recording in time order. Originals stay saved. Time between sessions is excluded from energy totals.",
+            "Create a new recording in time order. Originals stay saved. Gaps never add energy.",
             "Merge",
             { mergeRequest = emptySet() },
+            options = {
+                Toggle(
+                    "Remove gaps",
+                    removeGaps,
+                    detail = "Skip time between recordings. Keep pauses within each recording.",
+                ) {
+                    removeGaps = it
+                }
+            },
         ) {
             scope.launch {
-                if (m.merge(ids)) {
+                if (m.merge(ids, removeGaps)) {
                     cancelSelection()
                     scroll.requestScrollToItem(0)
                 }

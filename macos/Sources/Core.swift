@@ -180,7 +180,7 @@ struct Session: Codable, Identifiable {
     samples = SampleBuffer(limit:window ? 3600 : nil)
     signals = SampleBuffer(limit:window ? 3600 : nil)
   }
-  var sampleCount = 0
+  var sampleCount = 0, intervals = 0
   var duration = 0.0, covered = 0.0, paired = 0.0
   var inputWh = 0.0, pairedOutput = 0.0, estimatedWh = 0.0
   var minInterval = Double.infinity, maxInterval = 0.0
@@ -191,8 +191,8 @@ struct Session: Codable, Identifiable {
   var loss: Double? { paired > 0 ? inputWh - pairedOutput : nil }
   var efficiency: Double? { inputWh > 0 ? 100 * pairedOutput / inputWh : nil }
   var stats: String {
-    guard sampleCount > 1 else { return "Waiting for two readings" }
-    return String(format:"%d samples  ·  Avg %.3f s  ·  Min %.3f s  ·  Max %.3f s",sampleCount,duration/Double(sampleCount-1),minInterval,maxInterval)
+    guard intervals > 0 else { return "Waiting for two readings" }
+    return String(format:"%d samples  ·  Avg %.3f s  ·  Min %.3f s  ·  Max %.3f s",sampleCount,duration/Double(intervals),minInterval,maxInterval)
   }
   enum CodingKeys: CodingKey { case samples, id, isLive, signals, merged, trimmedCopy }
   init(from decoder: Decoder) throws {
@@ -208,23 +208,27 @@ struct Session: Codable, Identifiable {
   mutating func add(_ s: Sample) {
     if let last = samples.last {
       let dt = s.interval(after:last)
-      guard dt.isFinite, dt > 0 else { return }
-      duration += dt
-      minInterval = min(minInterval,dt)
-      maxInterval = max(maxInterval,dt)
-      if s.interrupted == true || dt > 2 { gaps += 1 } else { covered += dt }
-      if dt <= 5 && s.interrupted != true {
-        let first = (s.one.watts + last.one.watts) * dt / 7200
-        let second = (s.two.watts + last.two.watts) * dt / 7200
-        oneWh += first
-        twoWh += second
-        if dt > 2 { shortGaps += 1; estimatedWh += first + second }
-        if let previous = last.input, let current = s.input {
-          paired += dt
-          inputWh += (previous.watts + current.watts) * dt / 7200
-          pairedOutput += first + second
-        }
-      } else { skipped += dt }
+      // A compressed join retains both samples at one elapsed time.
+      guard dt.isFinite, dt > 0 || (dt == 0 && s.interrupted == true && s.time > last.time) else { return }
+      if dt > 0 {
+        intervals += 1
+        duration += dt
+        minInterval = min(minInterval,dt)
+        maxInterval = max(maxInterval,dt)
+        if s.interrupted == true || dt > 2 { gaps += 1 } else { covered += dt }
+        if dt <= 5 && s.interrupted != true {
+          let first = (s.one.watts + last.one.watts) * dt / 7200
+          let second = (s.two.watts + last.two.watts) * dt / 7200
+          oneWh += first
+          twoWh += second
+          if dt > 2 { shortGaps += 1; estimatedWh += first + second }
+          if let previous = last.input, let current = s.input {
+            paired += dt
+            inputWh += (previous.watts + current.watts) * dt / 7200
+            pairedOutput += first + second
+          }
+        } else { skipped += dt }
+      }
     }
     if let id = s.device1 { productLabels.insert(id) }
     if let id = s.device2 { productLabels.insert(id) }
