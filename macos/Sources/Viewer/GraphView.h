@@ -58,12 +58,18 @@ static CGFloat kmFit(NSString *str,CGFloat width,CGFloat size,CGFloat minimum) {
     CGFloat length=[str sizeWithAttributes:@{NSFontAttributeName:font}].width;
     return MAX(minimum,MIN(size,floor(size*width/MAX(length,1))));
 }
+static NSString *displayNumber(double value,double step) {
+    if(!isfinite(value))return @"—";
+    if(value==0)return @"0";
+    int digits=step>0?(int)kmClamp(ceil(log10(fabs(value)/step))+2,6,15):6;
+    return [NSString stringWithFormat:@"%.*g",digits,value];
+}
 static NSString *kmTick(double v,double step,CGFloat width) {
     if(fabs(v)<step*.00001)v=0;
     int decimals=0;
     while(decimals<12 && (step<.999999 || fabs(round(step)-step)>1e-6)){decimals++;step*=10;}
     NSString *s=[NSString stringWithFormat:@"%.*f",decimals,v];
-    if(s.length>(NSUInteger)(width/5.6))s=[NSString stringWithFormat:@"%.5g",v];
+    if(decimals>6 || s.length>(NSUInteger)(width/5.6))s=displayNumber(v,step);
     return s;
 }
 
@@ -73,10 +79,10 @@ static NSString *kmLimitText(double v) {
 static NSString *kmAxisTick(KMAxis a,int j,int divisions,BOOL fixed) {
     double v=a.low+j*a.step;
     if(!fixed)return kmTick(v,a.step,76);
-    if(!j || j==divisions)return kmLimitText(j?a.high:a.low);
+    if(!j || j==divisions)return displayNumber(j?a.high:a.low,a.step);
     int digits=(int)kmClamp(ceil(-log10(a.step))+1,0,14);
     double factor=pow(10,digits);
-    return kmLimitText(fabs(v)<a.step*.00001?0:round(v*factor)/factor);
+    return displayNumber(fabs(v)<a.step*.00001?0:round(v*factor)/factor,a.step);
 }
 
 @interface KMValueButton:NSButton
@@ -111,7 +117,7 @@ static NSString *kmAxisTick(KMAxis a,int j,int divisions,BOOL fixed) {
 @end
 
 typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRight } KMDrag;
-@interface KMGraphView:NSView {
+@interface KMGraphView:NSView<NSTextFieldDelegate> {
     KMGraph _g;
     unsigned _shown,_beforeSolo;
     int _page;
@@ -233,7 +239,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         KMValueButton *card=_cards[i];
         card.metricName=titles[_page][i];
         card.chosen=(_shown&(1u<<i))!=0;
-        card.reading=[NSString stringWithFormat:@"%s %@",_g.rows[_g.selected].raw[i],units[_page][i]];
+        card.reading=[NSString stringWithFormat:@"%@ %@",displayNumber(_g.rows[_g.selected].value[i],0),units[_page][i]];
         card.accessibilityLabel=[NSString stringWithFormat:@"%@, %@, %@",titles[_page][i],card.reading,card.chosen?@"plotted":@"hidden"];
         card.toolTip=[NSString stringWithFormat:@"%@  ·  %@\nClick to toggle (%d). Option-click to isolate or restore.",titles[_page][i],card.reading,k+1];
         card.needsDisplay=YES;
@@ -261,9 +267,23 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSString *b=[[_maximum[col].stringValue stringByTrimmingCharactersInSet:space] stringByReplacingOccurrencesOfString:@"," withString:@"."];
     *out=(KMLimits){0,0};
     if(!a.length && !b.length)return YES;
-    if(kmParseLimit(a.UTF8String,&out->low) && kmParseLimit(b.UTF8String,&out->high) && kmLimitsValid(*out))return YES;
-    _axisError.stringValue=[NSString stringWithFormat:@"%@ needs two numbers with maximum above minimum.",titles[_page][col]];
+    *out=(KMLimits){NAN,NAN};
+    if((!a.length || kmParseLimit(a.UTF8String,&out->low)) &&
+       (!b.length || kmParseLimit(b.UTF8String,&out->high)) &&
+       kmCustom(*out) && kmLimitsValid(kmResolved(*out,_autoLimits[col])))return YES;
+    _axisError.stringValue=[NSString stringWithFormat:@"%@ needs valid limits with maximum above minimum. Leave either blank for Auto.",titles[_page][col]];
     return NO;
+}
+- (void)updateHints:(int)col {
+    KMLimits r;
+    BOOL valid=[self readLimits:col into:&r];
+    _axisError.stringValue=@"";
+    KMLimits bounds=valid?kmResolved(r,_autoLimits[col]):_autoLimits[col];
+    _minimum[col].placeholderString=[NSString stringWithFormat:@"Auto (%@)",displayNumber(bounds.low,0)];
+    _maximum[col].placeholderString=[NSString stringWithFormat:@"Auto (%@)",displayNumber(bounds.high,0)];
+}
+- (void)controlTextDidChange:(NSNotification *)note {
+    [self updateHints:(int)[note.object tag]];
 }
 - (void)applyLimits:(id)sender {
     KMLimits values[6]={0};
@@ -280,13 +300,14 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     for(int i=0;i<6;i++)if(sender.tag<0 || sender.tag==i){
         _minimum[i].stringValue=@"";
         _maximum[i].stringValue=@"";
+        if(_minimum[i])[self updateHints:i];
     }
 }
 - (void)resizeLimits:(NSButton *)sender {
     int col=(int)sender.tag/2;
     KMLimits r;
     if(![self readLimits:col into:&r])return;
-    if(!kmLimitsValid(r))r=_autoLimits[col];
+    r=kmResolved(r,_autoLimits[col]);
     r=kmResizeLimits(r,sender.tag%2?.5:2);
     if(!kmLimitsValid(r)){_axisError.stringValue=@"This scale cannot be adjusted any further.";return;}
     _axisError.stringValue=@"";
@@ -296,12 +317,12 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (void)editLimits:(id)sender {
     if(self.window.attachedSheet || _editor.shown)return;
     [self prepareChart];
-    KMChart automatic=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
+    KMChart automatic=kmChart(&_g,_shown,0,_cacheSize.width,_cacheSize.height);
     _clearHidden=NO;
     for(int i=0;i<6;i++){_minimum[i]=nil;_maximum[i]=nil;}
     CGFloat height=173+40*automatic.count;
     NSViewController *controller=[NSViewController new];
-    NSView *root=[[NSView alloc] initWithFrame:NSMakeRect(0,0,570,height)];
+    NSView *root=[[NSView alloc] initWithFrame:NSMakeRect(0,0,632,height)];
     controller.view=root;
     root.appearance=self.appearance;
     _editor=[NSPopover new];
@@ -309,9 +330,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _editor.animates=!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     _editor.contentViewController=controller;
     place(root,text(@"Y-axis limits",18,NSFontWeightSemibold,NSColor.labelColor),23,5,500,25);
-    place(root,text(@"Set both limits or leave both blank for auto. Use − and + to zoom vertically.",13,NSFontWeightRegular,pale()),23,32,530,22);
+    place(root,text(@"Leave either limit blank for Auto. Use − and + to zoom vertically.",13,NSFontWeightRegular,pale()),23,32,530,22);
     NSString *headings[]={@"Measurement",@"Minimum",@"Maximum"};
-    for(int j=0;j<3;j++)place(root,text(headings[j],12,NSFontWeightSemibold,pale()),j?158+(j-1)*116:23,65,110,18);
+    for(int j=0;j<3;j++)place(root,text(headings[j],12,NSFontWeightSemibold,pale()),j?158+(j-1)*146:23,65,110,18);
     for(int k=0;k<automatic.count;k++){
         int col=automatic.column[k];
         KMAxis axis=automatic.axis[col];
@@ -321,22 +342,23 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         place(root,text(name,13,NSFontWeightSemibold,kmColor(col)),23,y+6,130,20);
         for(int j=0;j<2;j++){
             double v=j?_limits[col].high:_limits[col].low;
-            NSTextField *f=[NSTextField textFieldWithString:kmLimitsValid(_limits[col])?kmLimitText(v):@""];
+            NSTextField *f=[NSTextField textFieldWithString:kmCustom(_limits[col]) && isfinite(v)?kmLimitText(v):@""];
             f.font=[NSFont monospacedDigitSystemFontOfSize:14 weight:NSFontWeightRegular];
-            f.placeholderString=kmLimitText(j?axis.high:axis.low);
+            f.delegate=self;f.tag=col;
             f.alignment=NSTextAlignmentRight;
             f.accessibilityLabel=[NSString stringWithFormat:@"%@ %@",name,headings[j+1]];
             if(j)_maximum[col]=f;else _minimum[col]=f;
-            place(root,f,155+j*116,y+2,108,26);
+            place(root,f,155+j*146,y+2,138,26);
             NSButton *b=button(j?@"+":@"−",self,@selector(resizeLimits:));
             b.tag=col*2+j;
             b.toolTip=[NSString stringWithFormat:@"%@ %@",j?@"Zoom in on":@"Zoom out on",titles[_page][col]];
             b.accessibilityLabel=b.toolTip;
-            place(root,b,387+41*j,y,40,31);
+            place(root,b,447+41*j,y,40,31);
         }
+        [self updateHints:col];
         NSButton *autoOne=button(@"Auto",self,@selector(autoLimits:));autoOne.tag=col;
         autoOne.accessibilityLabel=[@"Auto " stringByAppendingString:titles[_page][col]];
-        place(root,autoOne,471,y,77,31);
+        place(root,autoOne,531,y,77,31);
     }
     _axisError=text(@"",12,NSFontWeightMedium,amber());
     place(root,_axisError,23,height-83,525,20);
@@ -489,7 +511,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         for(int j=0;j<b.count;j++){
             int i=b.index[j];if(!isfinite(_g.rows[i].value[col]))continue;NSPoint p=[self point:i column:col];
             int side=_fullRange?0:kmOutside(_c.axis[col],_g.rows[i].value[col]);
-            if(i==_c.first || _g.rows[i].gap || !isfinite(_g.rows[i-1].value[col]) || (side && side==priorSide && kmLimitsValid(_limits[col]))) [line moveToPoint:p];
+            if(i==_c.first || _g.rows[i].gap || !isfinite(_g.rows[i-1].value[col]) || (side && side==priorSide && kmCustom(_limits[col]))) [line moveToPoint:p];
             else [line lineToPoint:p];
             priorSide=side;
             if(!side || (lastSide==side && p.x-lastX<8))continue;
@@ -529,7 +551,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _dirty=NO;
     _c=kmChart(&_g,_shown,_fullRange,_cacheSize.width,_cacheSize.height);
     BOOL fixed=NO;
-    for(int k=0;k<_c.count;k++)if(kmLimitsValid(_limits[_c.column[k]]))fixed=YES;
+    for(int k=0;k<_c.count;k++)if(kmCustom(_limits[_c.column[k]]))fixed=YES;
     if(!_fullRange && fixed)kmApplyLimits(&_c,&_g,_limits);
     _axisButton.itemArray.firstObject.title=_fullRange?@"Y-axis: Full":(fixed?@"Y-axis •":@"Y-axis");
     _rangeItem.title=_fullRange?(fixed?@"Restore Limits":@"Focus Scale"):@"Full Range";
@@ -542,7 +564,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         KMAxis a=_c.axis[col];
         measured[col]=[units[_page][col] sizeWithAttributes:unitFont].width;
         for(int j=0;j<=_c.divisions;j++){
-            NSString *label=kmAxisTick(a,j,_c.divisions,!_fullRange && kmLimitsValid(_limits[col]));
+            NSString *label=kmAxisTick(a,j,_c.divisions,!_fullRange && kmCustom(_limits[col]));
             measured[col]=MAX(measured[col],[label sizeWithAttributes:tickFont].width);
         }
     }
@@ -586,7 +608,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         NSTextAlignment align=before?NSTextAlignmentRight:NSTextAlignmentLeft;
         graphLabel(units[_page][col],x,_c.y-26,width,12,NSFontWeightBold,color,align);
         for(int j=0;j<=rows;j++){
-            NSString *label=kmAxisTick(a,rows-j,rows,!_fullRange && kmLimitsValid(_limits[col]));
+            NSString *label=kmAxisTick(a,rows-j,rows,!_fullRange && kmCustom(_limits[col]));
             CGFloat y=_c.y+_c.h*j/rows;
             CGFloat size=kmFit(label,width,11,8);
             graphLabel(label,x,y-.64*size,width,size,NSFontWeightMedium,color,align);
@@ -627,7 +649,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     if(!_hover || _drag==KMDragPlot)return;
     // Anchor the inspector to the side with more space. Its values are
-    // original CSV strings from a single row, including out-of-range values.
+    // readings from a single row, including out-of-range values.
     CGFloat width=MIN(224,floor(_c.w*.5)-16);
     CGFloat height=40+21*_c.count;
     CGFloat left=x>NSMidX(self.plot)?x-width-12:x+12;
@@ -646,7 +668,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         NSColor *color=kmColor(col);
         int side=_fullRange?0:kmOutside(_c.axis[col],row.value[col]);
         NSString *name=width<179?units[_page][col]:titles[_page][col];
-        NSString *val=[NSString stringWithFormat:@"%s %@%@",row.raw[col],units[_page][col],side?(side>0?@" ↑":@" ↓"):@""];
+        NSString *val=[NSString stringWithFormat:@"%@ %@%@",displayNumber(row.value[col],0),units[_page][col],side?(side>0?@" ↑":@" ↓"):@""];
         CGFloat label=width<179?23:65;
         graphLabel(name,left+10,y,label,11,NSFontWeightMedium,color,NSTextAlignmentLeft);
         CGFloat space=width-label-22;

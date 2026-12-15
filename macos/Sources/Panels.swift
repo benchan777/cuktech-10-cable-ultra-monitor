@@ -197,7 +197,7 @@ struct HistoryRow: View {
           VStack(spacing:12) {
             if let detail {
               if entry.isLive == true { EnergySummary(session:detail) }
-              Curve(session:detail)
+              Curve(session:detail,history:true)
             } else { Text("Loading recording…") }
           }.padding(.top,10).task(id:entry.revision) {
             do {
@@ -280,7 +280,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.18")
+        LabeledContent("Cuktech for macOS",value:"0.18.1")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -557,16 +557,25 @@ struct EnergySummary: View {
           item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
           item("Session efficiency",number(session.efficiency) + "%", Ink.efficiency)
           item("Coverage",number(session.coverage) + "%")
-          item("Estimated output",number(session.estimatedWh,3) + " Wh", Ink.output)
         }
+        Divider()
+        HStack {
+          Text("Energy estimated during gaps").font(.callout)
+          Spacer()
+          Text(number(session.estimatedWh,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
+        }
+        Text("Output totals already include estimates for gaps over 2 seconds and up to 5 seconds.")
+          .font(.caption).foregroundStyle(TileInk.secondary)
         if let loss = session.loss, loss < 0 {
           Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
         }
       }
-      block("Energy by output") {
-        HStack {
-          item("OUT1",number(session.oneWh,3) + " Wh",aqua)
-          item("OUT2",number(session.twoWh,3) + " Wh",gold)
+      if !showLive {
+        block("Energy by output") {
+          HStack {
+            item("OUT1",number(session.oneWh,3) + " Wh",aqua)
+            item("OUT2",number(session.twoWh,3) + " Wh",gold)
+          }
         }
       }
       DisclosureGroup("Sampling") {

@@ -78,6 +78,16 @@ static void testLarge(void){
     check(&g,KM_ALL,710,580,0);kmFree(&g);
 }
 static void testLimits(void) {
+    KMLimits pinned={15,NAN},autoRange={19,25.2};
+    assert(!kmCustom((KMLimits){0,0}));
+    assert(kmCustom(pinned));
+    KMLimits span=kmResolved(pinned,autoRange);
+    assert(span.low==15 && span.high==25.2);
+    span=kmResolved(pinned,(KMLimits){1,3});
+    assert(span.low==15 && span.high>15);
+    span=kmResolved((KMLimits){NAN,21},autoRange);
+    assert(span.low==19 && span.high==21);
+    assert(!kmCustom((KMLimits){22,21}));
     double value;
     assert(kmParseLimit("14.664",&value) && value==14.664);
     assert(!kmParseLimit("8x",&value) && !kmParseLimit("NaN",&value) && !kmParseLimit("",&value));
@@ -95,6 +105,11 @@ static void testLimits(void) {
     kmReset(&g);
     KMLimits limits[6]={{14.662,14.666},{2,6}};
     KMChart c=kmChart(&g,KM_ALL,0,892,638);
+    KMChart partial=c;
+    KMLimits oneSide[6]={{14.662,NAN}};
+    kmApplyLimits(&partial,&g,oneSide);
+    assert(partial.axis[0].low==14.662 && partial.axis[0].high==c.axis[0].high);
+    assert(partial.clipped==2);
     double power=c.axis[2].low;
     kmApplyLimits(&c,&g,limits);
     assert(c.clipped==5 && c.axis[2].low==power);

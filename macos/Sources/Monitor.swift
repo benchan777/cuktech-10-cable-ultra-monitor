@@ -203,20 +203,21 @@ private struct WheelZoom: NSViewRepresentable {
 private struct GraphRange: View, Equatable {
   let seconds: Int
   let duration: String
+  var choices = [60,300,900]
   let select: (Int) -> Void
-  static func == (lhs: Self, rhs: Self) -> Bool { lhs.seconds == rhs.seconds }
-  private static let presets = [60,300,900]
+  static func == (lhs: Self, rhs: Self) -> Bool { lhs.seconds == rhs.seconds && lhs.choices == rhs.choices }
+
 
   var body: some View {
     HStack(spacing:6) {
-      if !Self.presets.contains(seconds) {
+      if !choices.contains(seconds) {
         Text(duration).font(.caption.monospacedDigit()).frame(width:66,alignment:.trailing)
       }
       HStack(spacing:0) {
-        ForEach(Self.presets,id:\.self) { t in
+        ForEach(choices,id:\.self) { t in
           let active = seconds == t
           Button { select(t) } label: {
-            Text("\(t/60) min").font(.system(size:12,weight:.medium))
+            Text(t == 0 ? "All" : "\(t/60) min").font(.system(size:12,weight:.medium))
               .frame(width:56,height:24)
               .foregroundStyle(active ? Color.black : Color.primary)
               .background(active ? Color(red:0.30,green:0.87,blue:0.90) : .clear,in:Capsule())
@@ -224,7 +225,7 @@ private struct GraphRange: View, Equatable {
           }.buttonStyle(.plain)
             .accessibilityAddTraits(active ? .isSelected : [])
         }
-      }.padding(3).frame(width:174,height:30).glassCapsule()
+      }.padding(3).frame(width:CGFloat(choices.count*56+6),height:30).glassCapsule()
     }.fixedSize().transaction { $0.animation = nil }
   }
 }
@@ -238,11 +239,14 @@ struct Curve:View {
   @State private var cache = PlotCache()
   @State private var span = 60.0
   @State private var showAll = true
+  var history = false
+  private var fullSpan: Double {
+    let first = min(session.samples.first?.time ?? .distantFuture, session.signals.first?.time ?? .distantFuture)
+    let last = max(session.samples.last?.time ?? .distantPast, session.signals.last?.time ?? .distantPast)
+    return max(0,last.timeIntervalSince(first))
+  }
   private var seconds: Int {
-    guard session.merged == true, showAll, let start = session.samples.first?.time, let end = session.samples.last?.time else { return Int(span.rounded()) }
-    let first = min(start,session.signals.first?.time ?? start)
-    let last = max(end,session.signals.last?.time ?? end)
-    return max(1,Int(ceil(last.timeIntervalSince(first))))
+    history && showAll ? max(1,Int(ceil(fullSpan))) : Int(span.rounded())
   }
   private var durationLabel: String {
     seconds % 60 == 0 ? "\(seconds/60) min" : (seconds < 60 ? "\(seconds) s" : "\(seconds/60)m \(seconds%60)s")
@@ -281,8 +285,11 @@ struct Curve:View {
           Button("Export CSV",action:export).buttonStyle(.glass).disabled(session.samples.isEmpty)
             .help("Export electrical readings and accumulated energy")
         }
-        if session.merged == true { Button("All") { showAll = true }.disabled(showAll) }
-        GraphRange(seconds:seconds,duration:showAll && session.merged == true ? "Full" : durationLabel) { showAll = false; span = Double($0) }
+        GraphRange(seconds:history && showAll ? 0 : seconds,duration:durationLabel,
+                   choices:history ? historyRanges(fullSpan) : [60,300,900]) { value in
+          showAll = value == 0
+          if value > 0 { span = Double(value) }
+        }
           .equatable()
       }
       if visible {

@@ -365,3 +365,7 @@ do {
   precondition(stored.sampleCount == 3703 && stored.signals.count == 3 && stored.wattHours == combined.wattHours)
   print("PASS • chronological merge, boundary deduplication, overlap rejection, short gap, CSV and independent storage")
 }
+
+precondition(historyRanges(60) == [0])
+precondition(historyRanges(301) == [60,300,0])
+precondition(historyRanges(2700) == [60,300,900,0])

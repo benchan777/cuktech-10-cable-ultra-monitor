@@ -1,5 +1,18 @@
 # macOS release archive
 
+## 0.18.1
+
+- Set either Y-axis limit independently. Blank fields show Auto with the calculated value and follow the visible data. Setting both still fixes the entire scale.
+- Graph readings use up to six significant digits. Ticks can show more precision for narrow ranges. Calculations and CSV exports retain full precision.
+- Inline session charts start on All. Choose the last 1, 5 or 15 minutes when shorter than the recording. The range stays selected across all five chart types, including Bluetooth signal.
+- Monitor shows each output’s energy on its own card. Session details retain the breakdown. **Energy estimated during gaps** shows the portion already counted in output totals for gaps over 2 seconds and up to 5 seconds.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple notarization and physical Mac testing are pending.
+
+SHA-256
+
+`cf1d2b7b3bd6764d2aebb3637e8740fc7ee12e707aea9150575253d9002814ae`
+
 ## 0.18
 
 Choose the chart button beside a recording in **Sessions** to inspect it in a separate window. Choose **Open CSV** or press Command-O to open a current Cuktech export or a seven-column KM003C CSV offline.

@@ -643,3 +643,8 @@ final class PlotCache {
     return next
   }
 }
+
+// Zero selects the full recording. An equal-length preset would duplicate All.
+func historyRanges(_ duration: Double) -> [Int] {
+  [60,300,900].filter { Double($0) < duration } + [0]
+}

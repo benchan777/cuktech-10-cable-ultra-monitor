@@ -119,6 +119,24 @@ static inline int kmLimitsValid(KMLimits r) {
     return isfinite(r.low) && isfinite(r.high) && size<=1e20 &&
         r.high-r.low>=fmax(1e-12,size*1e-12);
 }
+// A single NaN marks the edge that follows the current viewport.
+// The all-zero initializer continues to mean both edges are automatic.
+static inline int kmCustom(KMLimits r) {
+    return kmLimitsValid(r) || (isnan(r.low) != isnan(r.high));
+}
+static inline KMLimits kmResolved(KMLimits r,KMLimits automatic) {
+    if(!kmCustom(r))return automatic;
+    if(!isnan(r.low) && !isnan(r.high))return r;
+    int lower=isnan(r.low);
+    KMLimits result={lower?automatic.low:r.low,lower?r.high:automatic.high};
+    if(kmLimitsValid(result))return result;
+    // A pan may leave all readings beyond the pinned edge.
+    double anchor=lower?r.high:r.low;
+    double width=fmax(automatic.high-automatic.low,fmax(.001,fabs(anchor)*.05));
+    if(lower)result.low=fmax(-1e20,anchor-width);
+    else result.high=fmin(1e20,anchor+width);
+    return result;
+}
 static inline int kmParseLimit(const char *s,double *result) {
     char *end;
     if(!s || !*s || strspn(s,"0123456789.+-Ee")!=strlen(s))return 0;
@@ -135,7 +153,8 @@ static inline void kmApplyLimits(KMChart *c,const KMGraph *g,const KMLimits *lim
     int custom=0;
     for(int k=0;k<c->count;k++){
         int col=c->column[k];
-        KMLimits r=limits[col];
+        if(!kmCustom(limits[col]))continue;
+        KMLimits r=kmResolved(limits[col],(KMLimits){c->axis[col].low,c->axis[col].high});
         if(!kmLimitsValid(r))continue;
         custom=1;
         c->axis[col]=(KMAxis){r.low,r.high,(r.high-r.low)/c->divisions,{r.low,r.high,0,0}};
@@ -150,7 +169,7 @@ static inline void kmApplyLimits(KMChart *c,const KMGraph *g,const KMLimits *lim
             int side=kmOutside(*a,g->rows[i].value[col]);
             if(!side)continue;
             clipped=1;
-            if(kmLimitsValid(limits[col])){
+            if(kmCustom(limits[col])){
                 if(side<0)a->focus.below++;else a->focus.above++;
             }
         }
