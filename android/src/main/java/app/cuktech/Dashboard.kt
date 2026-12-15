@@ -17,10 +17,13 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
 import kotlin.math.*
 
@@ -63,20 +66,51 @@ private fun Electrical(port: Port?, digits: Int, style: TextStyle, color: Color)
 }
 
 @Composable
+private fun Wattage(
+    watts: Double?,
+    style: TextStyle,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    unitColor: Color = color,
+) {
+    val label = buildAnnotatedString {
+        if (watts == null) append("—")
+        else {
+            append(watts.f())
+            append(" ")
+            withStyle(SpanStyle(color = unitColor, fontSize = 0.74.em)) { append("W") }
+        }
+    }
+    BasicText(
+        label,
+        full,
+        style =
+            style.copy(
+                color = color,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum",
+                textAlign = TextAlign.Start,
+            ),
+        maxLines = 1,
+        softWrap = false,
+        autoSize =
+            TextAutoSize.StepBased(
+                minFontSize = (style.fontSize.value * 0.72f).sp,
+                maxFontSize = style.fontSize,
+                stepSize = 0.5.sp,
+            ),
+    )
+}
+
+@Composable
 private fun Metric(
     label: String,
-    value: String,
+    watts: Double?,
     detailLabel: String,
     detail: @Composable () -> Unit,
     accent: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Small(label)
-    Reading(
-        value,
-        Modifier.width(scaled(112)),
-        MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-        accent,
-    )
+    Wattage(watts, MaterialTheme.typography.headlineMedium, accent)
     Spacer(Modifier.height(6.dp))
     Small(detailLabel)
     detail()
@@ -108,7 +142,7 @@ fun Dashboard() {
             val outputMetric: @Composable () -> Unit = {
                 Metric(
                     "Combined output",
-                    fresh?.let { it.w.f() + " W" } ?: "—",
+                    fresh?.w,
                     "Session energy",
                     {
                         Reading(
@@ -124,7 +158,7 @@ fun Dashboard() {
             val inputMetric: @Composable () -> Unit = {
                 Metric(
                     "Input",
-                    input?.let { it.w.f() + " W" } ?: "—",
+                    input?.w,
                     "Voltage / Current",
                     {
                         Electrical(
@@ -256,11 +290,7 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
                         )
                     }
             }
-            Reading(
-                p?.let { it.w.f() + " W" } ?: "—",
-                Modifier.width(scaled(96)),
-                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            )
+            Wattage(p?.w, MaterialTheme.typography.headlineSmall, unitColor = c)
             Electrical(
                 p,
                 1,

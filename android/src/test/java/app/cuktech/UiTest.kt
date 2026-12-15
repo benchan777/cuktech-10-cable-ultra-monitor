@@ -1,7 +1,11 @@
 package app.cuktech
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
 import org.junit.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -81,6 +85,53 @@ class UiTest {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Dark").performClick()
         ui.onNodeWithText("Use wallpaper colors").assertExists()
+    }
+
+    @Test
+    fun dashboardWattsAlignWithLabelsAndUseSmallerUnits() {
+        ui.onNodeWithText("Explore demo").performClick()
+        ui.runOnIdle {
+            val m = ui.activity.m
+            m.foreground = false
+            val last = m.live.rows.last()
+            m.live.add(
+                last.copy(
+                    time = last.time + 1000,
+                    tick = last.tick + 1000,
+                    one = Port(5.0, 1.0),
+                    two = Port(20.0, 5.0),
+                    input = Port(22.0, 5.0),
+                )
+            )
+            m.changed()
+        }
+        val colors =
+            listOf(
+                    "Combined output" to "105.0 W",
+                    "Input" to "110.0 W",
+                    "OUT1" to "5.0 W",
+                    "OUT2" to "100.0 W",
+                )
+                .map { (label, value) ->
+                    val heading = ui.onAllNodesWithText(label, useUnmergedTree = true)[0]
+                    val reading = ui.onNodeWithText(value, useUnmergedTree = true)
+                    Assert.assertEquals(
+                        heading.fetchSemanticsNode().boundsInRoot.left,
+                        reading.fetchSemanticsNode().boundsInRoot.left,
+                        1f,
+                    )
+                    val results = mutableListOf<TextLayoutResult>()
+                    reading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                        it(results)
+                    }
+                    val input = results.single().layoutInput
+                    Assert.assertEquals(TextAlign.Start, input.style.textAlign)
+                    Assert.assertEquals("tnum", input.style.fontFeatureSettings)
+                    val unit = input.text.spanStyles.single { it.start == value.lastIndex }.item
+                    Assert.assertEquals(0.74.em, unit.fontSize)
+                    unit.color
+                }
+        Assert.assertNotEquals(colors[2], colors[3])
     }
 
     @Test
