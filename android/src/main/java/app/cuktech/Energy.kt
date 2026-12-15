@@ -58,9 +58,13 @@ data class Row(
         get() = one.w + two.w
 }
 
-data class Signal(val time: Long, val dbm: Int)
+data class Signal(val time: Long, val dbm: Int, val interrupted: Boolean = false)
 
-class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().toString()) {
+class Recording(
+    val demo: Boolean = false,
+    val id: String = UUID.randomUUID().toString(),
+    val merged: Boolean = false,
+) {
     val rows = ArrayDeque<Row>()
     val signals = ArrayDeque<Signal>()
     var wh1 = 0.0
@@ -77,18 +81,13 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
     var gaps = 0
     var skipped = 0
     var samples = 0
-    val devices = mutableMapOf<String, Double>()
+    // Product labels are used only for the saved session title.
+    val productLabels = linkedSetOf<String>()
     val total
         get() = wh1 + wh2
 
     val coverage
         get() = if (seconds > 0) covered * 100 / seconds else 0.0
-
-    private fun credit(before: String?, after: String?, amount: Double) {
-        if (amount == 0.0) return
-        val key = if (before == after) before.orEmpty() else ""
-        devices[key] = (devices[key] ?: 0.0) + amount
-    }
 
     fun add(r: Row) {
         val old = rows.lastOrNull()
@@ -111,8 +110,6 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
                     estimated += a + b
                     gaps++
                 }
-                credit(old.id1, r.id1, a)
-                credit(old.id2, r.id2, b)
                 if (old.input != null && r.input != null) {
                     paired += a + b
                     pairedTime += dt
@@ -120,14 +117,16 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
                 }
             }
         }
+        r.id1?.let(productLabels::add)
+        r.id2?.let(productLabels::add)
         samples++
         rows.add(r.copy(wh1 = wh1, wh2 = wh2))
-        if (rows.size > 3600) rows.removeFirst()
+        if (!merged && rows.size > 3600) rows.removeFirst()
     }
 
     fun signal(s: Signal) {
         signals.add(s)
-        if (signals.size > 3600) signals.removeFirst()
+        if (!merged && signals.size > 3600) signals.removeFirst()
     }
 
     fun rolling(now: Long, from: Long): Pair<Double, Double>? {
@@ -187,7 +186,7 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
 
     fun write(out: DataOutputStream) =
         with(out) {
-            writeInt(2)
+            writeInt(if (merged) 3 else 2)
             writeBoolean(demo)
             writeInt(rows.size)
             for (r in rows) {
@@ -209,18 +208,83 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
             for (s in signals) {
                 writeLong(s.time)
                 writeInt(s.dbm)
+                if (merged) writeBoolean(s.interrupted)
             }
         }
 
     companion object {
+        const val MAX_MERGED = 100_000
+
+        fun merge(parts: List<Recording>): Recording {
+            require(parts.size >= 2 && parts.map { it.id }.distinct().size == parts.size) {
+                "Choose at least two different recordings."
+            }
+            require(parts.all { it.rows.isNotEmpty() && it.rows.size == it.samples }) {
+                "Every session needs a complete set of power readings."
+            }
+            require(parts.all { it.demo == parts.first().demo }) {
+                "Choose either demo or cable recordings."
+            }
+            val out = Recording(parts.first().demo, merged = true)
+            for (part in parts.sortedBy { it.rows.first().time }) {
+                val first = part.rows.first()
+                val prior = out.rows.lastOrNull()
+                val shared =
+                    prior != null &&
+                        prior.time == first.time &&
+                        prior.copy(
+                            tick = first.tick,
+                            wh1 = first.wh1,
+                            wh2 = first.wh2,
+                            interrupted = first.interrupted,
+                        ) == first
+                require(
+                    prior == null || first.time > prior.time || (shared && part.rows.size > 1)
+                ) {
+                    "These sessions overlap. Choose non-overlapping recordings."
+                }
+                val base = if (prior == null) 0L else prior.tick + (first.time - prior.time)
+                part.rows.forEachIndexed { i, r ->
+                    if (i != 0 || !shared) {
+                        require(out.rows.size < MAX_MERGED) {
+                            "Too many readings. Merge fewer sessions."
+                        }
+                        if (i > 0)
+                            require(
+                                r.time > part.rows[i - 1].time && r.tick > part.rows[i - 1].tick
+                            ) {
+                                "The recording contains a clock change."
+                            }
+                        out.add(
+                            r.copy(
+                                tick = base + (r.tick - first.tick),
+                                interrupted = if (i == 0) prior != null else r.interrupted,
+                            )
+                        )
+                    }
+                }
+                require(out.signals.size + part.signals.size <= MAX_MERGED) {
+                    "Too many signal readings. Merge fewer sessions."
+                }
+                part.signals.forEachIndexed { i, s ->
+                    out.signal(
+                        if (i == 0 && prior != null && !shared) s.copy(interrupted = true) else s
+                    )
+                }
+            }
+            out.signals.sortBy { it.time }
+            return out
+        }
+
         fun read(id: String, src: DataInputStream): Recording =
             with(src) {
                 val version = readInt()
-                require(version in 1..2)
+                require(version in 1..3)
                 fun battery() = if (version >= 2) readUnsignedByte().takeIf { it <= 100 } else null
-                val rec = Recording(readBoolean(), id)
+                val rec = Recording(readBoolean(), id, version == 3)
+                val limit = if (rec.merged) MAX_MERGED else 3600
                 fun port() = Port(readDouble(), readDouble(), readDouble())
-                repeat(readInt().also { require(it in 0..3600) }) {
+                repeat(readInt().also { require(it in 0..limit) }) {
                     val time = readLong()
                     val tick = readLong()
                     val input = readBoolean()
@@ -239,8 +303,8 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
                         )
                     )
                 }
-                repeat(readInt().also { require(it in 0..3600) }) {
-                    rec.signal(Signal(readLong(), readInt()))
+                repeat(readInt().also { require(it in 0..limit) }) {
+                    rec.signal(Signal(readLong(), readInt(), version == 3 && readBoolean()))
                 }
                 rec
             }

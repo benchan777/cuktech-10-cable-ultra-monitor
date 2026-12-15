@@ -2,9 +2,17 @@
 
 A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Extended background recording still needs an overnight test on a physical phone.
 
-## Monitor in 0.20.1 beta 1
+## Merge sessions
 
-Session energy separates five-second readings, session totals, device energy and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
+In **Sessions**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
+
+Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. Time between separate recordings is marked as excluded, even for short gaps. It affects duration and coverage without adding energy. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
+
+Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
+
+## Monitor in 0.21.0 beta 1
+
+Session energy separates five-second readings, session totals, energy by output and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
 
 Voltage sits on the left and current on the right in all three electrical rows. All four wattage readings align with their labels. The smaller W matches the port color on OUT1 and OUT2. Live values use tabular digits and reserved columns. The connection button shows Waiting, Connected or Stale. Tap it to check the last reading. Long names are shortened on the dashboard and remain editable by tapping the card. Graph inspection keeps the control row in place.
 
@@ -19,7 +27,7 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.20.1-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.21.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.

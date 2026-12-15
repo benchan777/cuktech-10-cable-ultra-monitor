@@ -71,7 +71,7 @@ class UiTest {
         ui.onNodeWithText("Power loss").assertExists()
         listOf(
                 "Demo session · both outputs",
-                "Device energy",
+                "Energy by output",
                 "Sampling",
                 "Samples",
                 "Duration",
@@ -280,5 +280,36 @@ class UiTest {
         ui.onNodeWithText("Sessions").performClick()
         ui.onNodeWithText("Monitor").performClick()
         ui.onNodeWithText("Apply").assertIsDisplayed()
+    }
+
+    @Test
+    fun mergeFromHistory() {
+        ui.runOnIdle {
+            val m = ui.activity.m
+            val port = Port(10.0, 1.0)
+            for (start in listOf(0L, 3000L)) {
+                m.segment = Recording()
+                for (t in listOf(0L, 1000L)) m.segment.add(
+                    Row(1700000000000L + start + t, t, port, port, null)
+                )
+                Assert.assertTrue(m.save())
+            }
+            m.segment = Recording()
+        }
+        ui.onNodeWithText("Sessions").performClick()
+        ui.onNodeWithText("Merge").assertDoesNotExist()
+        ui.onNodeWithText("Select all").performClick()
+        ui.onNodeWithText("Merge").performClick()
+        ui.onNodeWithText("Merge 2 sessions?").assertExists()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Merge").performClick()
+        ui.onNode(hasText("Merge") and hasAnyAncestor(isDialog())).performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Merged 2 sessions. Originals kept.")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        ui.onNodeWithText("OK").performClick()
+        ui.onNodeWithText("Sessions · 3").assertExists()
     }
 }

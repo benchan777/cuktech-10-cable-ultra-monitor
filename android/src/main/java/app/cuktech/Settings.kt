@@ -4,8 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -18,8 +18,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun History(scroll: LazyListState) {
     val m = model()
@@ -33,18 +35,24 @@ fun History(scroll: LazyListState) {
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
     val selected = chosen.intersect(eligible)
+    var mergeRequest by remember { mutableStateOf(setOf<String>()) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         Title("Sessions · ${files.size}")
         if (files.isEmpty()) Small("Cable sessions save automatically.")
         else
-            Line {
+            FlowRow(full, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(
                     { chosen = if (selected == eligible) emptySet() else eligible },
-                    enabled = eligible.isNotEmpty(),
+                    enabled = !m.merging && eligible.isNotEmpty(),
                 ) {
                     Text(if (selected == eligible) "Clear selection" else "Select all")
                 }
-                TextButton({ confirm = true }, enabled = selected.isNotEmpty()) {
+                if (selected.size >= 2 || m.merging)
+                    TextButton({ mergeRequest = selected }, enabled = !m.merging) {
+                        Text(if (m.merging) "Merging…" else "Merge")
+                    }
+                TextButton({ confirm = true }, enabled = !m.merging && selected.isNotEmpty()) {
                     Text(
                         "Delete selected (${selected.size})",
                         color =
@@ -79,15 +87,16 @@ fun History(scroll: LazyListState) {
                 val time = rec?.rows?.firstOrNull()?.time ?: fallback
                 val timestamp = remember(time) { date(time, "MMM d · HH:mm") }
                 val name =
-                    when {
-                        failed -> "Unable to read session"
-                        rec == null -> "Loading recording"
-                        rec.demo -> "Demo"
-                        else ->
-                            rec.devices.keys
-                                .joinToString(" + ") { m.alias(it) }
-                                .ifBlank { "Unidentified device" }
-                    }
+                    (if (rec?.merged == true) "Merged · " else "") +
+                        when {
+                            failed -> "Unable to read session"
+                            rec == null -> "Loading recording"
+                            rec.demo -> "Demo"
+                            else ->
+                                rec.productLabels
+                                    .joinToString(" + ") { m.alias(it) }
+                                    .ifBlank { "Unidentified device" }
+                        }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -113,6 +122,7 @@ fun History(scroll: LazyListState) {
                                 Checkbox(
                                     id in selected,
                                     { chosen = if (it) chosen + id else chosen - id },
+                                    enabled = !m.merging,
                                 )
                             Row(
                                 Modifier.weight(1f)
@@ -245,6 +255,29 @@ fun History(scroll: LazyListState) {
                 }
             }
         }
+    }
+    if (mergeRequest.isNotEmpty()) {
+        val ids = mergeRequest
+        Confirm(
+            "Merge ${ids.size} sessions?",
+            "Create a new recording in time order. Originals stay saved. Time between sessions is excluded from energy totals.",
+            "Merge",
+            { mergeRequest = emptySet() },
+        ) {
+            scope.launch {
+                if (m.merge(ids)) {
+                    chosen = emptySet()
+                    scroll.scrollToItem(0)
+                }
+            }
+        }
+    }
+    m.mergeMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { m.mergeMessage = null },
+            text = { Text(message) },
+            confirmButton = { TextButton({ m.mergeMessage = null }) { Text("OK") } },
+        )
     }
     if (confirm)
         Confirm(

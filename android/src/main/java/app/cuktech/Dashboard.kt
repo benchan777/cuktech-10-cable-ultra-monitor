@@ -496,15 +496,21 @@ fun Stats(rec: Recording) {
         if (rec.input < rec.paired)
             Small("Output exceeds measured input. Check calibration and timing.")
     }
-    EnergyBlock("Device energy") {
-        rec.devices.forEach { (id, wh) ->
-            Line {
-                Text(m.alias(id), Modifier.weight(1f))
-                Reading(wh.f(3) + " Wh", style = MaterialTheme.typography.titleSmall)
+    EnergyBlock("Energy by output") {
+        Line {
+            listOf(rec.wh1, rec.wh2).forEachIndexed { index, wh ->
+                Column(Modifier.weight(1f)) {
+                    Small("OUT${index+1}")
+                    Reading(
+                        wh.f(3) + " Wh",
+                        full,
+                        MaterialTheme.typography.titleMedium,
+                        ink(index),
+                        TextAlign.Start,
+                    )
+                }
             }
         }
-        if (rec.devices.isEmpty()) Small("No energy attributed yet")
-        Small("Matching USB product IDs share a total across both outputs.")
     }
     if (rec.samples > 1) {
         EnergyBlock("Sampling") {
@@ -563,7 +569,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 rec.signals
                     .asSequence()
                     .filter { it.time >= start }
-                    .map { Point(it.time, it.dbm.toDouble(), null) }
+                    .map { Point(it.time, it.dbm.toDouble(), null, it.interrupted) }
                     .toList()
             else
                 rec.rows

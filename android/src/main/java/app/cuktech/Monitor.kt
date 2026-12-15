@@ -237,6 +237,7 @@ class Monitor : Application() {
         }
 
     fun delete(selected: Set<String>) {
+        if (merging) return
         val failures =
             history()
                 .filter {
@@ -251,22 +252,73 @@ class Monitor : Application() {
         )
     }
 
+    private fun persist(value: Recording) {
+        val file = AtomicFile(File(files, value.id + ".bin"))
+        val stream = file.startWrite()
+        try {
+            val out = DataOutputStream(stream.buffered())
+            value.write(out)
+            out.flush()
+            file.finishWrite(stream)
+        } catch (e: Exception) {
+            file.failWrite(stream)
+            throw e
+        }
+    }
+
+    var merging by mutableStateOf(false)
+        private set
+
+    var mergeMessage by mutableStateOf<String?>(null)
+
+    suspend fun merge(ids: Set<String>): Boolean {
+        if (merging) return false
+        merging = true
+        try {
+            val sources = history().filter { it.nameWithoutExtension in ids }
+            require(
+                sources.size == ids.size &&
+                    ids.none {
+                        it in parts || (it == segment.id && (radio.running || demo || saveError))
+                    }
+            ) {
+                "Select completed recordings only."
+            }
+            withContext(Dispatchers.IO) {
+                var count = 0
+                val inputs =
+                    sources.map {
+                        val part = load(it)
+                        count += part.rows.size + part.signals.size
+                        require(count <= Recording.MAX_MERGED) {
+                            "Merge fewer sessions. The limit is 100,000 power and signal readings combined."
+                        }
+                        part
+                    }
+                val result = Recording.merge(inputs)
+                persist(result)
+            }
+            mergeMessage = "Merged ${ids.size} sessions. Originals kept."
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            mergeMessage =
+                if (e is IllegalArgumentException && e.message != "Failed requirement.") e.message
+                else "Unable to merge recordings. Originals kept."
+            return false
+        } finally {
+            historyVersion++
+            merging = false
+        }
+    }
+
     fun save(): Boolean {
         if (segment.rows.isEmpty() && segment.signals.isEmpty()) return true
-        val file = AtomicFile(File(files, segment.id + ".bin"))
         lastSave = tick()
         return try {
-            val stream = file.startWrite()
-            try {
-                val out = DataOutputStream(stream.buffered())
-                segment.write(out)
-                out.flush()
-                file.finishWrite(stream)
-                historyVersion++
-            } catch (e: Exception) {
-                file.failWrite(stream)
-                throw e
-            }
+            persist(segment)
+            historyVersion++
             if (radio.active || resumeAddress != null) checkpoint(resumeAddress ?: radio.address)
             saveError = false
             true

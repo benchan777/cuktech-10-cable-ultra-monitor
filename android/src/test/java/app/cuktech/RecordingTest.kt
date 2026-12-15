@@ -157,7 +157,8 @@ class RecordingTest {
         }
         assertEquals(reference.samples, app.live.samples)
         assertEquals(reference.input, app.live.input, 1e-8)
-        assertEquals(reference.devices, app.live.devices)
+        assertEquals(reference.wh1, app.live.wh1, 1e-10)
+        assertEquals(reference.wh2, app.live.wh2, 1e-10)
         assertEquals(reference.wh1, app.live.wh1, 1e-8)
         assertEquals(reference.wh2, app.live.wh2, 1e-8)
         assertEquals(100.0, app.live.coverage, 1e-8)
@@ -210,5 +211,47 @@ class RecordingTest {
         assertNull(sample.battery1)
         assertFalse(sample.interrupted)
         assertEquals(10.0, sample.w, 0.0)
+    }
+
+    @Test
+    fun mergedHistory() = runBlocking {
+        fun part(start: Int, end: Int) =
+            Recording().apply {
+                for (i in start..end) add(row(i).copy(tick = (i - start) * 1000L))
+                signal(Signal(row(start).time, -50))
+            }
+        val a = part(0, 2200)
+        val b = part(2200, 3700)
+        val c = part(3701, 3702)
+        val value = Recording.merge(listOf(c, b, a))
+        assertEquals(3703, value.rows.size)
+        assertEquals(a.total + b.total + c.total, value.total, 1e-8)
+        assertEquals(1, value.skipped)
+        assertEquals(3701.0, value.pairedTime, 0.0)
+        assertTrue(value.csv().contains(",excluded,"))
+        assertTrue(runCatching { Recording.merge(listOf(a, part(100, 101))) }.isFailure)
+        for (r in listOf(a, b, c)) {
+            m.segment = r
+            assertTrue(m.save())
+        }
+        m.segment = Recording()
+        val ids = setOf(a.id, b.id, c.id)
+        m.parts.add(a.id)
+        assertFalse(m.merge(ids))
+        m.parts.clear()
+        assertTrue(m.merge(ids))
+        val saved = m.history().map { m.load(it) }
+        assertTrue(saved.map { it.id }.containsAll(ids))
+        val merged = saved.single { it.merged }
+        assertEquals(value.rows, merged.rows)
+        assertEquals(value.signals, merged.signals)
+    }
+
+    @Test
+    fun energyStaysOnEachOutput() {
+        val rec = Recording()
+        for (i in 0..3) rec.add(if (i < 2) row(i) else row(i).copy(id1 = null, id2 = "05AC:7522"))
+        assertEquals(30.0 / 3600, rec.wh1, 1e-10)
+        assertEquals(15.0 / 3600, rec.wh2, 1e-10)
     }
 }
