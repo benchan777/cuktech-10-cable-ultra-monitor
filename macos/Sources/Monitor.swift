@@ -232,7 +232,6 @@ private struct GraphRange: View, Equatable {
 
 struct Curve:View {
   let session:Session
-  var export:(()->Void)? = nil
   var reset:(()->Void)? = nil
   @AppStorage("graphKind") private var kind = GraphKind.power
   @State private var visible = true
@@ -305,10 +304,6 @@ struct Curve:View {
             } message: {
               Text("The current recording will be saved in Recordings. All energy totals, sampling statistics and graphs will start over. The cable stays connected and authenticated.")
             }
-        }
-        if let export {
-          Button("Export CSV",action:export).buttonStyle(.glass).disabled(session.samples.isEmpty)
-            .help("Export electrical readings and accumulated energy")
         }
         GraphRange(seconds:history && showAll ? 0 : seconds,duration:durationLabel,
                    choices:history ? historyRanges(fullSpan) : [60,300,900]) { value in
@@ -422,7 +417,6 @@ struct Monitor: View {
         metric("Session energy",number(session.wattHours,3) + " Wh",Ink.energy)
         if studio.demo {
           Button("Save session") { studio.saveSession(); studio.page = .history }.disabled(last == nil)
-          Button("Export CSV") { studio.export(studio.session) }.disabled(last == nil)
         } else {
           Divider()
           metric("Input", number(radio.input?.watts), Ink.input, watts:true)
@@ -437,7 +431,7 @@ struct Monitor: View {
         PortView(title: "OUT2", color: gold, reading: last?.two, energy: session.twoWh)
       }
       if radio.authorized && !studio.demo {
-        Curve(session:session,export:{ studio.export(session,live:true) },reset:{
+        Curve(session:session,reset:{
           if !radio.resetSession(expected:session.id) && studio.issue == nil {
             studio.issue = "The session could not be saved or the connection changed. No reset was performed."
           }

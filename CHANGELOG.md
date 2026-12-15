@@ -1,5 +1,17 @@
 # macOS release archive
 
+## 0.21.1
+
+- Settings uses compact sections with aligned values, a segmented theme control and a shared Tools section for calibration and diagnostics.
+- Edit any recording value directly with its pencil button or choose Custom… from the presets. The before and after buffers are grouped together.
+- CSV export now lives in Recordings. The live graph retains Reset Session and CSV import is unchanged.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac and cable testing remains pending.
+
+## SHA-256
+
+`e2dab42b268058dc72d344e646436537d9c5ed273a60478de839fdbdb5fb7ae5`
+
 ## 0.21
 
 - Open Settings → Recording activity and choose Custom… in any value menu. Existing presets and saved preferences carry over.

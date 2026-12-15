@@ -235,27 +235,26 @@ struct PreferencesPanel: View {
   @State private var logs = false
   @State private var confirmForget = false
   private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
-    VStack(alignment:.leading,spacing:8) {
-      HStack { Image(systemName:icon).foregroundStyle(aqua); Text(title) }.font(.title3.bold())
-      VStack(alignment:.leading,spacing:11) { content() }.card()
-    }
+    VStack(alignment:.leading,spacing:12) {
+      Label {
+        Text(title).font(.headline)
+      } icon: {
+        Image(systemName:icon).foregroundStyle(aqua).frame(width:18)
+      }
+      Divider()
+      content()
+    }.card()
   }
   var body: some View {
-    VStack(alignment:.leading,spacing:20) {
+    VStack(alignment:.leading,spacing:14) {
       section("Appearance","display") {
-        HStack {
-          ForEach(["System","Light","Dark"],id:\.self) { mode in
-            Button { appearance = mode } label: {
-              VStack(spacing:5) {
-                Image(systemName:mode == "System" ? "circle.lefthalf.filled" : mode == "Light" ? "sun.max.fill" : "moon.fill").font(.title2)
-                Text(mode)
-              }.frame(maxWidth:.infinity).padding(8)
-                .background(appearance == mode ? aqua.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:12))
-                .overlay(RoundedRectangle(cornerRadius:12).stroke(appearance == mode ? aqua : .clear,lineWidth:1.5))
-            }.buttonStyle(.plain).accessibilityAddTraits(appearance == mode ? .isSelected : [])
-          }
+        HStack(spacing:16) {
+          SettingTitle("Theme", "Contrast, transparency and motion follow macOS.")
+          Spacer()
+          Picker("Theme",selection:$appearance) {
+            ForEach(["System","Light","Dark"],id:\.self) { mode in Text(mode).tag(mode) }
+          }.pickerStyle(.segmented).labelsHidden().frame(width:250)
         }
-        Text("Follows macOS settings for contrast, transparency and motion.").font(.callout).foregroundStyle(TileInk.secondary)
       }
       section("Recording activity","waveform") { IdleSettings() }
       section("Connection","antenna.radiowaves.left.and.right") {
@@ -280,14 +279,15 @@ struct PreferencesPanel: View {
 
       }.toggleStyle(.switch)
       devicePanel
-      MeasurementTools().card()
-      DisclosureGroup(isExpanded:$logs) {
-        if logs { diagnosticsBody.padding(.top,10) }
-      } label: {
-        Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
-      }.card()
+      section("Tools","wrench.and.screwdriver") {
+        MeasurementTools()
+        Divider()
+        DisclosureGroup("Diagnostics",isExpanded:$logs) {
+          if logs { diagnosticsBody.padding(.top,10) }
+        }
+      }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.21")
+        LabeledContent("Cuktech for macOS",value:"0.21.1")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -297,7 +297,7 @@ struct PreferencesPanel: View {
         }
         #endif
       }
-    }
+    }.frame(maxWidth:780).frame(maxWidth:.infinity)
   }
   private var devicePanel:some View {
     section("Device","cable.connector") {
@@ -658,6 +658,21 @@ struct MeasurementTools: View {
 }
 
 
+private struct SettingTitle: View {
+  let label:String
+  let detail:String
+  init(_ label:String,_ detail:String) {
+    self.label = label
+    self.detail = detail
+  }
+  var body: some View {
+    VStack(alignment:.leading,spacing:3) {
+      Text(label)
+      Text(detail).font(.callout).foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
+    }.accessibilityElement(children:.combine)
+  }
+}
+
 private struct IdleSettings: View {
   @AppStorage("idleEnabled") private var enabled = true
   @AppStorage("idleDiscard") private var discard = true
@@ -667,26 +682,36 @@ private struct IdleSettings: View {
   @AppStorage("idleBefore") private var before = 5.0
   @AppStorage("idleAfter") private var after = 5.0
   var body:some View {
-    Toggle("Automatic idle detection",isOn:$enabled)
+    Toggle(isOn:$enabled) {
+      SettingTitle("Automatic idle detection",enabled ? "Record charging activity and skip long idle periods." : "Record continuously, including idle periods.")
+    }.toggleStyle(.switch)
+    Divider()
+    ActivityMenu(option:.threshold,value:$threshold,detail:"Either output can start a recording.")
     if enabled {
-      Text("Start when either output stays above the threshold for the confirmation time. Choose 0 s to start immediately.").font(.callout)
+      ActivityMenu(option:.confirmation,value:$confirmation,detail:"How long power must stay above the threshold. Set to zero for an immediate start.")
+      ActivityMenu(option:.timeout,value:$timeout,detail:"Keep short pauses in the same recording.")
     }
-    ActivityMenu(option:.threshold,value:$threshold)
-    ActivityMenu(option:.confirmation,value:$confirmation).disabled(!enabled)
-    ActivityMenu(option:.timeout,value:$timeout).disabled(!enabled)
-    ActivityMenu(option:.before,value:$before)
-    ActivityMenu(option:.after,value:$after)
-    if enabled && after > timeout {
-      Text("Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer.").font(.caption)
+    Divider()
+    HStack {
+      Text("Recording buffers").font(.subheadline.weight(.semibold))
+      Spacer()
+      Text("Also used by Trim idle time").font(.caption).foregroundStyle(TileInk.secondary)
     }
-    Toggle("Discard idle-only recordings",isOn:$discard).disabled(!enabled)
-    Text("Trim idle time uses the same threshold and buffers, even with automatic detection off.").font(.caption)
+    ActivityMenu(option:.before,value:$before,detail:"Keep readings leading up to the first active sample.")
+    ActivityMenu(option:.after,value:$after,detail:enabled && after > timeout
+      ? "Live recording stops at the idle timeout. Trimming uses the full buffer."
+      : "Keep readings after the last active sample.")
+    if enabled {
+      Divider()
+      Toggle("Discard idle-only recordings",isOn:$discard).toggleStyle(.switch)
+    }
   }
 }
 
 private struct ActivityMenu: View {
   let option:ActivitySetting
   @Binding var value:Double
+  let detail:String
   @State private var editing = false
   @State private var draft = ""
   @FocusState private var focused:Bool
@@ -695,9 +720,15 @@ private struct ActivityMenu: View {
     if option == .threshold { return v.formatted(.number.precision(.fractionLength(2...3))) + " W" }
     return option == .timeout || v >= 60 ? recordingTime(v) : String(Int(v)) + " s"
   }
+  private func edit() {
+    draft = option == .threshold ? String(value) : String(Int(value))
+    editing = true
+  }
+
   var body:some View {
-    HStack {
-      Text(option.rawValue)
+    HStack(spacing:12) {
+      SettingTitle(option.rawValue,detail)
+      Spacer(minLength:10)
       Menu {
         ForEach(option.presets,id:\.self) { preset in
           Button { value = preset } label: {
@@ -706,12 +737,12 @@ private struct ActivityMenu: View {
           }
         }
         Divider()
-        Button("Custom…") {
-          draft = option == .threshold ? String(value) : String(Int(value))
-          editing = true
-        }
+        Button("Custom…",action:edit)
       } label: { Text(display(value)).monospacedDigit() }
-      .fixedSize().accessibilityLabel(option.rawValue).accessibilityValue(display(value))
+      .frame(width:114).accessibilityLabel(option.rawValue).accessibilityValue(display(value))
+      Button(action:edit) { Image(systemName:"pencil").frame(width:16,height:16) }
+        .buttonStyle(.glass).help("Edit " + option.rawValue.lowercased())
+        .accessibilityLabel("Edit " + option.rawValue.lowercased())
       .popover(isPresented:$editing) {
         let parsed = option.parse(draft)
         VStack(alignment:.leading,spacing:12) {
