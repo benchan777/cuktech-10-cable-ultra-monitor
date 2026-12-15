@@ -55,6 +55,18 @@ class DrawerTest {
         save("monitor")
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Background recording").assertIsDisplayed()
+        val sections =
+            listOf(
+                "Background recording",
+                "Recording activity",
+                "Appearance",
+                "Connection",
+                "Device",
+                "Diagnostics",
+                "About",
+            )
+        val tops = sections.map { ui.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        Assert.assertTrue(tops.zipWithNext().all { (a, b) -> a < b })
         save("dark")
         ui.onNodeWithText("Light").performScrollTo().performClick()
         ui.onNodeWithText("Recording activity").performScrollTo().performClick()

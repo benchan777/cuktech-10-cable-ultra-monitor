@@ -454,18 +454,27 @@ fun ConnectionMenu() {
                     !fresh -> "Stale"
                     else -> "Connected"
                 }
-            Reading(
-                status,
-                Modifier.width(scaled(80)),
-                MaterialTheme.typography.labelLarge,
-                align = androidx.compose.ui.text.style.TextAlign.Start,
-            )
-            if (!compact)
+            // Reserve the widest state without leaving padding between the two labels.
+            Box(contentAlignment = Alignment.CenterEnd) {
+                val style = MaterialTheme.typography.labelLarge
+                Text(
+                    "Connected",
+                    style = style,
+                    color = Color.Transparent,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    maxLines = 1,
+                )
+                Text(status, style = style, maxLines = 1)
+            }
+            if (!compact) {
+                Spacer(Modifier.width(6.dp))
                 Reading(
                     (r.rssi?.toString() ?: "—") + " dBm",
-                    Modifier.width(scaled(65)),
+                    Modifier.width(scaled(56)),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    align = androidx.compose.ui.text.style.TextAlign.Start,
                 )
+            }
             Icon(Icons.Default.KeyboardArrowDown, "Connection details", Modifier.size(18.dp))
         }
         DropdownMenu(open, { open = false }) {

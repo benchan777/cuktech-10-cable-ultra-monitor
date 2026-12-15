@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.22.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.23.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -37,6 +37,8 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
+Click the pencil next to a completed recording in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names stay on this device and appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+
 In **Recordings**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
 Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. By default, time between recordings counts toward duration and reduces coverage. Enable **Remove gaps** in the merge dialog to skip that time in the graph, duration and coverage. The option starts off for each merge. Both modes preserve pauses inside the original recordings and never add energy at a join.
@@ -64,7 +66,7 @@ On first launch, Cuktech migrates Sessions.json into individual compressed recor
 
 ## Version 0.14
 
-Settings groups appearance, connection, device information, output calibration, diagnostics and app details. Diagnostics starts collapsed. Once authenticated, use the two screen lock checks to read Interface lock or Locked page. The release removes passive capture and raw field inspection. Developers can still run the demo through Settings → About in a Debug build. Previously saved demo recordings remain accessible.
+Settings starts with Recording activity, followed by Appearance, Connection, Device, Diagnostics and About. Diagnostics starts collapsed. Once authenticated, use the two screen lock checks to read Interface lock or Locked page. The release removes passive capture and raw field inspection. Developers can still run the demo through Settings → About in a Debug build. Previously saved demo recordings remain accessible.
 
 ## Protocol status
 
@@ -90,7 +92,7 @@ Open Sampling under Session energy in Monitor or Recordings. Energy integrates a
 
 Energy stays with the output that delivered it, including when the connected device changes ports. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
 
-Settings → Output calibration holds the per-port multipliers. Each cable starts with a multiplier of 1.000 per output. At a steady reference load, divide independently measured watts by uncorrected cable watts and apply the result to the corresponding port. The allowed range is 0.800 to 1.200. Future output watts and Wh reflect this adjustment. Voltage, current and input remain unadjusted. CSV includes factors, elapsed seconds and interval classifications. No protocol detection is performed.
+New readings use the cable’s voltage and current directly. Earlier recordings retain their original wattage and energy values. CSV keeps the original factor columns for compatibility.
 
 ## Version 0.10
 
@@ -114,4 +116,4 @@ The compact toolbar retains the cable model and version beside Cuktech. Connecti
 
 Use the centered title-bar tabs or ⌘1, ⌘2 and ⌘3 to switch pages. Narrow windows show symbols with tooltips. The graph menu remembers Power, Accumulated energy, Voltage, Current or Bluetooth signal across launches. Hover to inspect samples. Energy is cumulative from the start of the live session or saved recording segment, independent of the visible range. CSV exports include output Wh. Bluetooth signal is a single cable reading in dBm collected approximately every five seconds. Signal samples are saved separately in the local session history. Older recordings and demos have no Bluetooth history.
 
-To export CSV, open Recordings and choose CSV beside a recording. On Monitor, choose Reset Session on the live graph and confirm Save and Reset. The current recording is saved before totals and history clear. If the save fails, the recording continues. Calibration, settings and the authenticated connection remain active.
+To export CSV, open Recordings and choose CSV beside a recording. On Monitor, choose Reset Session on the live graph and confirm Save and Reset. The current recording is saved before totals and history clear. If the save fails, the recording continues. Settings and the authenticated connection remain active.

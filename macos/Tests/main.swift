@@ -446,3 +446,21 @@ do {
   precondition(instant.accept(Sample.example(Date(),0),IdlePolicy(confirmation:0)).0 == .start)
   print("PASS • custom duration input, persisted preferences, start, stop and buffer timing")
 }
+
+do {
+  let suite = UUID().uuidString
+  let defaults = UserDefaults(suiteName:suite)!
+  defer { defaults.removePersistentDomain(forName:suite) }
+  let names = RecordingNames(defaults:defaults)
+  let id = UUID()
+  names.set("  Overnight / 1  ",for:id)
+  let restored = RecordingNames(defaults:UserDefaults(suiteName:suite)!)
+  precondition(restored.name(id) == "Overnight / 1" && restored.name(UUID()) == nil)
+  names.set("  ",for:id)
+  precondition(names.name(id) == nil)
+  for (hour,label) in [(0,"12:07 AM"),(12,"12:07 PM"),(23,"11:07 PM")] {
+    let date = Calendar.current.date(from:DateComponents(year:2026,month:1,day:1,hour:hour,minute:7))!
+    precondition(SessionHeader.recordingDate.string(from:date).hasSuffix(label))
+  }
+  print("PASS • saved recording names, reset and 12-hour timestamps")
+}

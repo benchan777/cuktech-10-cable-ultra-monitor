@@ -24,7 +24,7 @@ class UiTest {
         ui.onNodeWithText("Background recording").assertIsDisplayed()
         ui.onNodeWithText("Stopped").assertExists()
         ui.onNodeWithText("Stop recording").assertDoesNotExist()
-        val background = ui.onNodeWithText("Keep recording in background")
+        val background = ui.onNodeWithText("Background recording")
         ui.onNodeWithText("Stop when removed from Recents").assertDoesNotExist()
         background.assertIsOn().performClick().assertIsOff().performClick().assertIsOn()
         ui.runOnIdle {
@@ -39,7 +39,7 @@ class UiTest {
     @Test
     fun diagnosticsAndAbout() {
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Output calibration").assertExists()
+        ui.onNodeWithText("Output calibration").assertDoesNotExist()
         ui.onNodeWithText("Troubleshooting").assertDoesNotExist()
         ui.onNodeWithText("Copy report").assertDoesNotExist()
         ui.runOnIdle {
@@ -104,7 +104,12 @@ class UiTest {
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         expand.performClick()
         ui.onNodeWithText("Export CSV").assertExists()
-        ui.onNodeWithContentDescription("Collapse session").performClick()
+        ui.onNodeWithText("Rename").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction() and hasText("Recording name"))
+            .performTextReplacement("  Overnight test  ")
+        ui.onNodeWithText("Save").performScrollTo().performClick()
+        ui.onAllNodesWithText("Overnight test").assertCountEquals(2)
+        ui.onNodeWithContentDescription("Collapse session").performScrollTo().performClick()
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         Assert.assertEquals(collapsed, expand.fetchSemanticsNode().boundsInRoot.height, 1f)
         ui.onNodeWithText("Select").performClick()

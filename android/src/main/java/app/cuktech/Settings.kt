@@ -23,7 +23,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,8 +111,10 @@ fun History(scroll: LazyListState) {
                 val protected = active || id in m.parts
                 val fallback = remember(file) { file.lastModified() }
                 val time = rec?.rows?.firstOrNull()?.time ?: fallback
-                val timestamp = remember(time) { date(time, "MMM d · HH:mm") }
-                val name =
+                val timestamp = remember(time) { recordingTimeLabel(time) }
+                val custom = model().recordingName(id)
+                var editing by rememberSaveable { mutableStateOf(false) }
+                val automatic =
                     (if (rec?.trimmedCopy == true) "Trimmed · " else "") +
                         (if (rec?.merged == true) "Merged · " else "") +
                         when {
@@ -125,6 +126,7 @@ fun History(scroll: LazyListState) {
                                     .joinToString(" + ") { m.alias(it) }
                                     .ifBlank { "Unidentified device" }
                         }
+                val name = if (rec == null) automatic else custom.ifBlank { automatic }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -174,7 +176,10 @@ fun History(scroll: LazyListState) {
                                             if (selecting)
                                                 chosen =
                                                     if (id in selected) chosen - id else chosen + id
-                                            else open = !open
+                                            else {
+                                                open = !open
+                                                editing = false
+                                            }
                                         },
                                     )
                                     .padding(vertical = 10.dp),
@@ -194,7 +199,7 @@ fun History(scroll: LazyListState) {
                                     val small = MaterialTheme.typography.bodySmall
                                     val title = MaterialTheme.typography.titleMedium
                                     BoxWithConstraints(full) {
-                                        if (maxWidth < scaled(232))
+                                        if (maxWidth < scaled(264))
                                             Column {
                                                 Text(
                                                     name,
@@ -245,7 +250,7 @@ fun History(scroll: LazyListState) {
                                                 Line {
                                                     Reading(
                                                         timestamp,
-                                                        Modifier.weight(1.3f),
+                                                        Modifier.weight(1.6f),
                                                         small,
                                                         muted,
                                                         TextAlign.Start,
@@ -290,8 +295,49 @@ fun History(scroll: LazyListState) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 HorizontalDivider()
-                                Text(name)
-                                Small(date(time))
+                                Line {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name)
+                                        if (custom.isNotBlank()) Small(automatic)
+                                        Small(recordingTimeLabel(time, seconds = true))
+                                    }
+                                    if (!protected && !editing)
+                                        TextButton({ editing = true }, enabled = !m.merging) {
+                                            Text("Rename")
+                                        }
+                                }
+                                if (editing && !protected) {
+                                    var draft by rememberSaveable { mutableStateOf(custom) }
+                                    OutlinedTextField(
+                                        value = draft,
+                                        onValueChange = { draft = it },
+                                        singleLine = true,
+                                        label = { Text("Recording name") },
+                                        placeholder = {
+                                            Text(
+                                                automatic,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        supportingText = {
+                                            Text("Clear the name to restore the automatic title.")
+                                        },
+                                        modifier = full,
+                                    )
+                                    Row(full, horizontalArrangement = Arrangement.End) {
+                                        TextButton({ editing = false }) { Text("Cancel") }
+                                        Button(
+                                            {
+                                                m.renameRecording(id, draft)
+                                                editing = false
+                                            },
+                                            enabled = draft.trim() != custom,
+                                        ) {
+                                            Text("Save")
+                                        }
+                                    }
+                                }
                                 Chart(rec, history = true)
                                 Stats(rec)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -424,55 +470,22 @@ private fun BackgroundRecording() {
     val m = model()
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerHigh,
         modifier = full,
     ) {
-        Column(full.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = colors.primaryContainer,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.settings_auto_record),
-                        null,
-                        modifier = Modifier.padding(10.dp),
-                        tint = colors.onPrimaryContainer,
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Background recording",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        m.recordingStatus(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.primary,
-                    )
-                }
-            }
-            HorizontalDivider()
-            Toggle(
-                "Keep recording in background",
-                m.backgroundEnabled,
-                detail =
-                    if (m.backgroundEnabled)
-                        "Continue with the screen off or after leaving the app."
-                    else "Leaving the app saves the recording and disconnects Bluetooth.",
-            ) {
+        Column(full.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Toggle("Background recording", m.backgroundEnabled, detail = m.recordingStatus()) {
                 m.allowBackground(it)
+            }
+            if (!m.backgroundEnabled) {
+                Small("Leaving the app saves the recording and disconnects Bluetooth.")
             }
             if (m.canStop) {
                 FilledTonalButton(onClick = { m.radio.stop() }, modifier = full) {
                     Text("Stop recording")
                 }
-                Small("Saves the recording and disconnects Bluetooth. Charging continues.")
+                Small("Saves and disconnects. Charging continues.")
             }
             if (m.saveError)
                 Text(
@@ -607,51 +620,6 @@ fun Preferences() {
             r.forget()
         }
     SettingsHeading("Tools and information")
-    PreferenceGroup(
-        "Output calibration",
-        R.drawable.settings_calibration,
-        if (!r.active) "Connect your cable to adjust readings"
-        else "OUT1 ×${m.factor(1).f(3)} · OUT2 ×${m.factor(2).f(3)}",
-    ) {
-        if (!r.active) Small("Authenticate to adjust future power and energy readings.")
-        else {
-            Small(
-                "At steady load, divide reference watts by raw cable watts. Voltage and current remain unchanged."
-            )
-            for (i in 1..2) key(i, r.address) {
-                var draft by remember { mutableIntStateOf((m.factor(i) * 1000).roundToInt()) }
-                Text("OUT$i · ×${(draft/1000.0).f(3)}")
-                Slider(draft.toFloat(), { draft = it.roundToInt() }, valueRange = 800f..1200f)
-                FlowRow(full, horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(
-                        { draft-- },
-                        enabled = draft > 800,
-                        modifier =
-                            Modifier.semantics { contentDescription = "Decrease OUT$i calibration" },
-                    ) {
-                        Text("−")
-                    }
-                    TextButton(
-                        { draft++ },
-                        enabled = draft < 1200,
-                        modifier =
-                            Modifier.semantics { contentDescription = "Increase OUT$i calibration" },
-                    ) {
-                        Text("+")
-                    }
-                    TextButton({
-                        draft = 1000
-                        m.set("factor.${r.address}.$i", "1.0")
-                    }) {
-                        Text("Reset")
-                    }
-                    TextButton({ m.set("factor.${r.address}.$i", (draft / 1000.0).toString()) }) {
-                        Text("Apply")
-                    }
-                }
-            }
-        }
-    }
     PreferenceGroup("Diagnostics", R.drawable.settings_report, "Connection log and reports") {
         Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
         FlowRow(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

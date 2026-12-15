@@ -17,6 +17,8 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
+Expand a completed recording and tap **Rename** in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names stay on this device and appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
 Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. By default, time between recordings counts toward duration and reduces coverage. Enable **Remove gaps** in the merge dialog to skip that time in the graph, duration and coverage. The option starts off for each merge. Both modes preserve pauses inside the original recordings and never add energy at a join.
@@ -37,7 +39,7 @@ Voltage sits on the left and current on the right in all three electrical rows. 
 
 Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. Tap the upper-left menu button (☰) to slide **Settings** in from the left. Swipe left on the drawer, tap outside, use Back or tap × to return to the same tab. Swiping on the monitor still switches tabs or inspects the graph.
 
-The drawer shows background recording status at the top. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
+The drawer starts with a compact Background recording switch and status, followed by Recording activity, Appearance, Connection, Device, Diagnostics and About. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
 
 [Dark theme preview](docs/settings-drawer.png) · [Light theme with recording controls](docs/settings-activity.png)
 
@@ -50,7 +52,7 @@ The drawer shows background recording status at the top. Expand **Recording acti
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.27.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.28.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
@@ -63,8 +65,8 @@ The drawer shows background recording status at the top. Expand **Recording acti
 - **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
 - Tap a session row to expand the chart, statistics and CSV export. Tap **Select** to show checkboxes, select all, merge or delete. Back exits selection mode. A lock marks protected recordings.
 - **Recordings** records locally, saving the first confirmed batch, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from a saved recording. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
-- **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. Calibration applies per cable to future output watts and Wh. Voltage, current and input remain unadjusted.
-- **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, output calibration, diagnostics and version information. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
+- **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. New readings use the cable’s voltage and current directly. Earlier recordings retain their original wattage and energy values.
+- **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, diagnostics and version information. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
 - **Diagnostics** keeps a local event log. Copy or clear it here. When authenticated, you can check Interface lock and Locked page manually. Reports omit the token, Bluetooth addresses, raw telemetry, packet counters and device aliases.
 
 Session files, preferences and keys are local to each installation. An APK signed with a different key cannot update this installation in place. Export important sessions before uninstalling.

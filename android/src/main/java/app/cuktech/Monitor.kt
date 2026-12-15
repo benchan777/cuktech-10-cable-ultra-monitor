@@ -21,6 +21,10 @@ fun now() = System.currentTimeMillis()
 
 fun tick() = SystemClock.elapsedRealtime()
 
+fun recordingTimeLabel(ms: Long, seconds: Boolean = false): String =
+    SimpleDateFormat(if (seconds) "MMM d · h:mm:ss a" else "MMM d · h:mm a", Locale.US)
+        .format(Date(ms))
+
 fun date(ms: Long, pattern: String = "MMM d · HH:mm:ss") =
     SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 
@@ -216,14 +220,22 @@ class Monitor : Application() {
     }
 
     fun set(key: String, value: String) {
-        if (key.startsWith("factor.")) radio.ratioStart = tick()
         prefs.edit().putString(key, value).apply()
         changed()
     }
 
     fun alias(id: String?) = text("alias.$id").ifBlank { deviceName(id) }
 
-    fun factor(port: Int) = text("factor.${radio.address}.$port").toDoubleOrNull() ?: 1.0
+    fun recordingName(id: String) = text("recordingName.$id")
+
+    fun renameRecording(id: String, draft: String) {
+        val name = draft.trim()
+        val key = "recordingName.$id"
+        if (name.isEmpty()) {
+            prefs.edit().remove(key).apply()
+            changed()
+        } else set(key, name)
+    }
 
     fun history() =
         files
@@ -246,7 +258,13 @@ class Monitor : Application() {
                         it.nameWithoutExtension != segment.id &&
                         it.nameWithoutExtension !in parts
                 }
-                .count { !it.delete() }
+                .count { file ->
+                    if (!file.delete()) true
+                    else {
+                        prefs.edit().remove("recordingName.${file.nameWithoutExtension}").apply()
+                        false
+                    }
+                }
         historyVersion++
         record(
             if (failures == 0) "Recordings deleted" else "$failures recordings could not be deleted"

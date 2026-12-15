@@ -524,7 +524,7 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
             "Output totals already include estimates for gaps over 2 seconds and up to 5 seconds."
         )
         if (rec.input < rec.paired)
-            Small("Output exceeds measured input. Check calibration and timing.")
+            Small("Output exceeds measured input. Check the timing of the readings.")
     }
     if (showOutputs)
         EnergyBlock("Energy by output") {

@@ -14,6 +14,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class RecordingTest {
     @Test
+    fun recordingNamesAndTime() {
+        m.segment =
+            Recording().apply {
+                add(row(0))
+                add(row(1))
+            }
+        assertTrue(m.save())
+        val id = m.segment.id
+        m.segment = Recording()
+        val file = m.history().single { it.nameWithoutExtension == id }
+        val original = file.readBytes()
+        m.renameRecording(id, "  Night / 1  ")
+        assertEquals("Night / 1", m.recordingName(m.load(file).id))
+        assertArrayEquals(original, file.readBytes())
+        m.renameRecording(id, "  ")
+        assertEquals("", m.recordingName(id))
+        m.renameRecording(id, "Again")
+        m.delete(setOf(id))
+        assertEquals("", m.recordingName(id))
+        val clock = java.util.Calendar.getInstance()
+        clock.set(2026, 0, 1, 0, 7, 5)
+        assertTrue(recordingTimeLabel(clock.timeInMillis).endsWith("12:07 AM"))
+        clock.add(java.util.Calendar.HOUR_OF_DAY, 12)
+        assertTrue(recordingTimeLabel(clock.timeInMillis, true).endsWith("12:07:05 PM"))
+    }
+
+    @Test
     fun historyWindowOptions() {
         assertEquals(listOf(0), historyRanges(60000))
         assertEquals(listOf(1, 5, 0), historyRanges(301000))

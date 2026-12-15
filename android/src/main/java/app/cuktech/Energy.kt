@@ -7,6 +7,7 @@ import java.util.UUID
 
 fun Double.f(d: Int = 1) = "%.${d}f".format(Locale.US, this)
 
+// Keep the stored multiplier for older recordings. Live ports use 1.0.
 data class Port(val v: Double, val a: Double, val factor: Double = 1.0) {
     val w
         get() = v * a * factor

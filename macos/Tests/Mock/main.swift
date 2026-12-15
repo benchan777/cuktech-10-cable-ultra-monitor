@@ -194,11 +194,6 @@ let ids: Bytes = [39,32,0,0,4,1,2,9,0,28,160] + Array(deviceText.utf8)
 push("001B",0,word(35) + (try PacketCipher(keys.device,keys.deviceIV,35).seal(ids)))
 precondition(!r.report.contains("FE95") && !r.report.contains("Changed offsets"))
 precondition(!r.report.contains("Verified USB reports") && r.report.contains("2.1.1_0016"))
-r.calibrate([1.05,0.99])
-precondition(r.factors == [1.05,0.99])
-r.calibrate([2,1])
-precondition(r.factors == [1.05,0.99])
-r.calibrate([1,1])
 precondition(r.usb[0] == "Google 18D1:1234" && r.usb[1] == "Apple 05AC:5678")
 let levelText = checksum([0,3,0,67,255,78,32,15,160,0])
 try sendPower(34,5,levelText,inline:true)
@@ -221,7 +216,6 @@ precondition(r.live.signals.count == 1 && r.live.signals.first?.dbm == -53)
 let beforeReset = r.live.id
 let firstArchive = r.activeArchive
 let beforeSettings = r.settings
-r.calibrate([1.02,0.99])
 r.saveHistory = { _ in false }
 precondition(!r.resetSession(expected:beforeReset))
 precondition(r.live.id == beforeReset && r.live.samples.count == 3 && r.authorized)
@@ -232,7 +226,7 @@ precondition(savedLive?.samples.count == 3 && savedLive?.signals.first?.dbm == -
 precondition(r.live.id != beforeReset && r.activeArchive != firstArchive)
 precondition(r.authorized && r.connected && r.live.samples.isEmpty && r.live.signals.isEmpty)
 precondition(r.live.wattHours == 0 && r.live.paired == 0 && r.live.oneWh == 0 && r.live.twoWh == 0 && r.powerRatio == nil)
-precondition(r.settings == beforeSettings && r.factors == [1.02,0.99])
+precondition(r.settings == beforeSettings)
 try sendPower(36,5,levelText,inline:true)
 try sendPower(37,12,outputText,inline:true)
 precondition(r.connection == .live && r.authorized && r.live.samples.count == 1 && r.live.wattHours == 0)
@@ -240,7 +234,7 @@ try sendPower(38,12,outputText,inline:true)
 let beforeLoss = r.live.wattHours
 let sessionID = r.live.id
 precondition(beforeLoss > 0 && r.live.samples.last?.battery1 == 67)
-r.calibrate([1,1])
+precondition(r.live.samples.last?.one.factor == nil && r.live.samples.last?.two.factor == nil)
 print("PASS • reset rejected on save failure, archive before reset, signals, retained settings and authenticated updates")
 print("PASS • rejected packet, missing write ACK, power recovery, controls, port isolation and loss")
 r.centralManager(m, didDisconnectPeripheral: p, error: nil)

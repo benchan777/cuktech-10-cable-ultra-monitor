@@ -21,6 +21,11 @@ final class Studio: ObservableObject {
   @Published var profile: Controls?
   @Published var session = Session()
   @Published var history = [SessionHeader]()
+  let recordingNames = RecordingNames(defaults:.standard)
+  func renameRecording(_ id:UUID, to draft:String) {
+    objectWillChange.send()
+    recordingNames.set(draft,for:id)
+  }
   @Published var issue: String?
   private var ticker: Timer?
   private var tick = 0
@@ -154,7 +159,10 @@ final class Studio: ObservableObject {
       for id in ids {
         do {
           try self.store.delete(id)
-          DispatchQueue.main.async { self.history.removeAll { $0.id == id } }
+          DispatchQueue.main.async {
+            self.recordingNames.set("",for:id)
+            self.history.removeAll { $0.id == id }
+          }
         } catch {
           DispatchQueue.main.async { self.issue = error.localizedDescription }
         }

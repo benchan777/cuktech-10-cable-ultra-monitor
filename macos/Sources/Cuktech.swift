@@ -189,7 +189,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.22.0").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.23.0").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)
@@ -253,7 +253,7 @@ struct ConnectionMenu: View {
         }.frame(width:235,alignment:.leading).fixedSize(horizontal:false,vertical:true).padding(16)
       }
     if radio.connected {
-      HStack(spacing:6) {
+      HStack(spacing:4) {
         HStack(alignment:.bottom,spacing:2) {
           ForEach(1...4,id:\.self) { n in
             RoundedRectangle(cornerRadius:1)
@@ -261,7 +261,7 @@ struct ConnectionMenu: View {
               .frame(width:3,height:CGFloat(2*n+2))
           }
         }.accessibilityHidden(true)
-        Text(radio.signal.map { "\($0) dBm" } ?? "— dBm").readingColumn(65)
+        Text(radio.signal.map { "\($0) dBm" } ?? "— dBm").readingColumn(58,alignment:.leading)
       }.foregroundStyle(TileInk.secondary).fixedSize().help("Bluetooth signal strength")
     }
   }

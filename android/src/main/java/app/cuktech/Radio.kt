@@ -688,8 +688,8 @@ class Radio(val m: Monitor) {
                                 Row(
                                     now(),
                                     t,
-                                    a.copy(factor = m.factor(1)),
-                                    b.copy(factor = m.factor(2)),
+                                    a,
+                                    b,
                                     input.takeIf { t - inputTime <= 2000 },
                                     sockets[0].id,
                                     sockets[1].id,

@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.23.0
+
+- Click the pencil in Recordings to name a completed recording. Clear the name and save to restore its automatic title.
+- Recording timestamps now use 12-hour local time with AM or PM.
+- Removed output calibration. New readings use unadjusted cable measurements. Earlier recordings and CSV files retain their values.
+- Moved the dBm reading closer to the Bluetooth signal bars.
+- Recording activity comes first in Settings. The remaining sections follow the same order as Android.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac and cable testing remains pending.
+
 ## 0.22.0
 
 - Select completed recordings and choose Merge. Enable Remove gaps to skip time between recordings. It starts off for each merge.

@@ -175,8 +175,12 @@ struct HistoryRow: View {
   @Binding var selected:Bool
   let remove:()->Void
   @State private var expanded = false
+  @State private var renaming = false
+  @State private var draft = ""
   var body: some View {
-    let title = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
+    let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
+    let custom = studio.recordingNames.name(entry.id)
+    let title = custom ?? automatic
     VStack(alignment:.leading,spacing:12) {
       HStack(spacing:14) {
         if active {
@@ -186,13 +190,21 @@ struct HistoryRow: View {
         }
         VStack(alignment:.leading,spacing:4) {
           Text(title).font(.headline).lineLimit(2).help(title)
-          Text(entry.start?.formatted() ?? "—").font(.callout).foregroundStyle(TileInk.secondary)
+          Text(entry.timestamp).font(.callout).foregroundStyle(TileInk.secondary)
         }
         Spacer()
+        if !active {
+          Button {
+            draft = custom ?? ""
+            renaming = true
+          } label: { Image(systemName:"pencil") }
+            .buttonStyle(.glass).help("Rename recording").accessibilityLabel("Rename recording")
+            .disabled(studio.merging)
+        }
         Sparkline(samples:entry.preview).frame(width:120,height:34)
         Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).readingColumn(104)
         Button {
-          studio.showGraph(entry.id,title:title + " · " + (entry.start?.formatted() ?? "Session"))
+          studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
         } label: { Image(systemName:"chart.xyaxis.line") }
           .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph")
           .disabled(entry.count == 0)
@@ -207,6 +219,7 @@ struct HistoryRow: View {
       DisclosureGroup(isExpanded:$expanded) {
         if expanded {
           VStack(spacing:12) {
+            if custom != nil { Text(automatic).foregroundStyle(TileInk.secondary) }
             if let detail {
               if entry.isLive == true { EnergySummary(session:detail) }
               Curve(session:detail,history:true)
@@ -234,6 +247,23 @@ struct HistoryRow: View {
         }.monospacedDigit()
       }
     }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
+    .sheet(isPresented:$renaming) {
+      VStack(alignment:.leading,spacing:14) {
+        Text("Rename recording").font(.title2.bold())
+        TextField("Recording name",text:$draft,prompt:Text(automatic))
+          .textFieldStyle(.roundedBorder)
+        Text("Clear the name to restore the automatic title.").foregroundStyle(.secondary)
+        HStack {
+          Spacer()
+          Button("Cancel",role:.cancel) { renaming = false }.keyboardShortcut(.cancelAction)
+          Button("Save") {
+            studio.renameRecording(entry.id,to:draft)
+            renaming = false
+          }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
+           .disabled(active || draft.trimmingCharacters(in:.whitespacesAndNewlines) == (custom ?? ""))
+        }
+      }.padding(24).frame(width:420)
+    }
   }
 }
 
@@ -259,6 +289,7 @@ struct PreferencesPanel: View {
   }
   var body: some View {
     VStack(alignment:.leading,spacing:14) {
+      section("Recording activity","waveform") { IdleSettings() }
       section("Appearance","display") {
         HStack(spacing:16) {
           SettingTitle("Theme", "Contrast, transparency and motion follow macOS.")
@@ -268,7 +299,6 @@ struct PreferencesPanel: View {
           }.pickerStyle(.segmented).labelsHidden().frame(width:250)
         }
       }
-      section("Recording activity","waveform") { IdleSettings() }
       section("Connection","antenna.radiowaves.left.and.right") {
         Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
         Divider()
@@ -291,15 +321,13 @@ struct PreferencesPanel: View {
 
       }.toggleStyle(.switch)
       devicePanel
-      section("Tools","wrench.and.screwdriver") {
-        MeasurementTools()
-        Divider()
-        DisclosureGroup("Diagnostics",isExpanded:$logs) {
+      section("Diagnostics","wrench.and.screwdriver") {
+        DisclosureGroup("Connection log and checks",isExpanded:$logs) {
           if logs { diagnosticsBody.padding(.top,10) }
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.22.0")
+        LabeledContent("Cuktech for macOS",value:"0.23.0")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -358,6 +386,18 @@ struct PreferencesPanel: View {
           NSPasteboard.general.setString(radio.report, forType: .string)
         }
       }
+      VStack(alignment: .leading, spacing: 12) {
+        HStack {
+          Text("Connection log · 600 recent events").font(.headline)
+          Spacer()
+          Button("Clear log") { radio.log = []; radio.packetStats = [:] }
+        }
+        ScrollView {
+          Text(radio.log.isEmpty ? "No events" : radio.log.reversed().joined(separator: "\n")).font(
+            .system(.callout, design: .monospaced)
+          ).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+        }.frame(maxHeight:320)
+      }.card()
       if radio.authorized {
         Text("Screen lock checks").font(.headline)
         Text("These checks only read settings. Firmware 2.1.1_0016 may not respond.").foregroundStyle(TileInk.secondary)
@@ -370,16 +410,6 @@ struct PreferencesPanel: View {
           }
         }
       }
-      VStack(alignment: .leading, spacing: 12) {
-        HStack {
-          Text("Connection log · 600 recent events").font(.headline)
-          Spacer()
-          Button("Clear log") { radio.log = []; radio.packetStats = [:] }
-        }
-        Text(radio.log.isEmpty ? "No events" : radio.log.reversed().joined(separator: "\n")).font(
-          .system(.callout, design: .monospaced)
-        ).textSelection(.enabled)
-      }.card()
     }
   }
 }
@@ -586,7 +616,7 @@ struct EnergySummary: View {
         Text("Output totals already include estimates for gaps over 2 seconds and up to 5 seconds.")
           .font(.caption).foregroundStyle(TileInk.secondary)
         if let loss = session.loss, loss < 0 {
-          Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
+          Text("Output exceeds measured input. Check the timing of the readings.").foregroundStyle(gold)
         }
       }
       if !showLive {
@@ -638,37 +668,6 @@ struct SamplingSummary: View {
     }.font(.callout).monospacedDigit()
   }
 }
-
-struct MeasurementTools: View {
-  @EnvironmentObject var radio: Radio
-  @State private var draft = [1.0,1.0]
-  @AppStorage("prefs.calibration") private var calibration = false
-  var body:some View {
-    DisclosureGroup("Output calibration" + (radio.factors == [1,1] ? "" : " · Active"),isExpanded:$calibration) {
-      if radio.authorized {
-        VStack(alignment:.leading,spacing:10) {
-          Text("At a steady load, divide reference watts by uncorrected cable watts. Reset to 1.000 before comparing. Changes affect future power and energy samples for this cable. Voltage and current stay raw.")
-            .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
-          ForEach(0..<2,id: \.self) { i in
-            HStack {
-              Text("OUT" + String(i+1)).foregroundStyle(i == 0 ? aqua : gold)
-              Slider(value:$draft[i],in:0.8...1.2,step:0.001)
-              Text("× " + number(draft[i],3)).monospacedDigit()
-              Stepper("Adjust",value:$draft[i],in:0.8...1.2,step:0.001).labelsHidden()
-            }
-          }
-          HStack {
-            Button("Reset") { draft = [1,1]; radio.calibrate(draft) }
-            Spacer()
-            Button("Apply calibration") { radio.calibrate(draft) }.disabled(draft == radio.factors)
-          }
-        }.padding(.top,8)
-
-      } else { Text("Connect and authorize your cable to calibrate it.").foregroundStyle(TileInk.secondary) }
-    }.onAppear { draft = radio.factors }.onChange(of:radio.factors) { _, f in draft = f }
-  }
-}
-
 
 private struct SettingTitle: View {
   let label:String

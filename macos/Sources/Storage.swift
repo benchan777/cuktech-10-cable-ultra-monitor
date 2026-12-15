@@ -1,6 +1,31 @@
 import Foundation
 import zlib
 
+// Keep labels separate from the immutable measurements and their file dates.
+struct RecordingNames {
+  let defaults:UserDefaults
+  func name(_ id:UUID) -> String? {
+    defaults.string(forKey:"recordingName." + id.uuidString)
+  }
+  func set(_ draft:String, for id:UUID) {
+    let key = "recordingName." + id.uuidString
+    let value = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+    if value.isEmpty { defaults.removeObject(forKey:key) }
+    else { defaults.set(value,forKey:key) }
+  }
+}
+
+extension SessionHeader {
+  static let recordingDate:DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier:"en_US_POSIX")
+    formatter.timeZone = .autoupdatingCurrent
+    formatter.dateFormat = "MMM d, yyyy · h:mm a"
+    return formatter
+  }()
+  var timestamp:String { start.map { Self.recordingDate.string(from:$0) } ?? "—" }
+}
+
 // A compact preview lets the history list read just the header, even on cold launch.
 struct SessionHeader: Codable, Identifiable {
   let id: UUID

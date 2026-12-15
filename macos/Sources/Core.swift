@@ -97,6 +97,7 @@ struct Controls: Codable, Equatable {
 
 struct Port: Codable, Equatable {
   let volts, amps: Double
+  // Historical samples may contain a multiplier. Live readings leave it unset.
   var factor: Double? = nil
   var watts: Double { volts * amps * (factor ?? 1) }
 }

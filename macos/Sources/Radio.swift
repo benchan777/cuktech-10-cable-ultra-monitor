@@ -59,15 +59,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     let d = origin.duration(to: .now).components
     return elapsedBase + Double(d.seconds) + Double(d.attoseconds) / 1e18
   }
-  @Published private(set) var factors = [1.0,1.0]
-  func calibrate(_ values: [Double]) {
-    guard let id = selected?.id, values.count == 2, values.allSatisfy({ (0.8...1.2).contains($0) }) else { return }
-    factors = values
-    UserDefaults.standard.set(values,forKey:"calibration." + id.uuidString)
-    rolling = RollingPower()
-    powerRatio = nil
-    record("Output calibration updated for subsequent samples")
-  }
   private var freshness: Timer?
   func expireReadings(at now: Date) {
     if !waitingTooLong, let loginTime, live.samples.isEmpty, now.timeIntervalSince(loginTime) >= 15 { waitingTooLong = true }
@@ -311,8 +302,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var retrying = false
   func shown(_ key: Property) -> Int? { settings[key] ?? cached[key] }
   private func prepareCache(_ id: UUID) {
-    let savedFactors = UserDefaults.standard.array(forKey:"calibration." + id.uuidString) as? [Double]
-    if let f = savedFactors, f.count == 2, f.allSatisfy({ (0.8...1.2).contains($0) }) { factors = f }
     cacheID = "cableSettings." + id.uuidString + "." + firmware
     for key in Property.settings {
       if let name = cacheID, let value = UserDefaults.standard.object(forKey: name + "." + key.label) as? Int,
@@ -375,7 +364,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.22.0 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.23.0 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -625,7 +614,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     retrying = false
     background?.invalidate()
     cacheID = nil
-    factors = [1,1]
     inputTick = nil
     cached = [:]
     sockets = [Socket(),Socket()]
@@ -1007,10 +995,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       newest[Property(2,12)] = counter
       if let time = inputTick, tick - time <= 2 { sample.input = input }
       let ids = usb
-      var first = sample.one, second = sample.two
-      first.factor = factors[0]
-      second.factor = factors[1]
-      sample = Sample(time:now,one:first,two:second,input:sample.input,elapsed:tick,device1:ids[0],device2:ids[1],battery1:battery[0],battery2:battery[1],interrupted:interrupted ? true : nil)
+      sample = Sample(time:now,one:sample.one,two:sample.two,input:sample.input,elapsed:tick,device1:ids[0],device2:ids[1],battery1:battery[0],battery2:battery[1],interrupted:interrupted ? true : nil)
       if let previous = live.samples.last {
         let dt = sample.interval(after:previous)
         if interrupted { record(String(format:"Recording resumed · %.2f s excluded",dt)) }
