@@ -2,6 +2,19 @@
 
 A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Extended background recording still needs an overnight test on a physical phone.
 
+## Synology File Station connection test
+
+This experimental Android feature checks a single connection when you tap **Test connection**. It does not upload recordings, run a sync schedule, or contact QuickConnect or Synology Drive.
+
+1. In DSM, check **Package Center → Installed → File Station**. It is normally preinstalled. Confirm the package is running and the account has File Station access. Use a dedicated non-administrator account with two-factor authentication and read/write access to one folder. Create that folder in File Station first.
+2. On Android, open **☰ → Recording sync**. Enter the NAS IPv4 address without a protocol or port. Use the DSM HTTPS port (default 5001). Enter an existing File Station path such as `/Cuktech/Recordings`. The first component is the shared folder name. Omit the volume name.
+3. Leave **Certificate SHA-256** empty if Android trusts the certificate for that IP address. If the certificate uses a DNS name or is self-signed, verify the NAS certificate independently first. On a trusted home network, view the certificate assigned to DSM through a trusted connection or use an independently verified copy of its public certificate. Copy the leaf certificate’s SHA-256 fingerprint, 64 hexadecimal digits with or without colons. Do not use a fingerprint obtained solely from an unverified remote connection. Do not share the private key. With a fingerprint supplied, the app trusts only that exact, unexpired certificate for this connection. Verify a new fingerprint after certificate renewal.
+4. Enter the account name, password and a fresh six-digit authenticator code. Push-only approval and hardware keys are not supported by this test. **Remember connection** is off by default. If enabled, a successful test stores the connection details in app-private preferences and encrypts the password using Android Keystore. A saved password can only be used for the same address, port, account, folder and certificate setting. Use **Forget NAS connection** to remove it. One-time codes and session IDs are never persisted.
+5. Tap **Test connection**. The test discovers the available APIs, signs in, lists at most one directory entry, uploads a small randomly named text file, downloads it for byte comparison, deletes the test file and attempts logout. If the test is interrupted or cleanup cannot be confirmed, check the folder for the indicated `cuktech-test-….txt` file. DSM may retain deleted files in its recycle bin.
+6. To test external connectivity, turn off Wi-Fi and use mobile data. A home network may not route its own public IP back to DSM. If the test fails, share only the stage and error code. Keep your address, account, password and one-time code private.
+
+[Android test screen](docs/file-station.png) · [DSM Login API](https://global.synologydownload.com/download/Document/Software/DeveloperGuide/Os/DSM/All/enu/DSM_Login_Web_API_Guide_enu.pdf) · [File Station API](https://global.synologydownload.com/download/Document/Software/DeveloperGuide/Package/FileStation/All/enu/Synology_File_Station_API_Guide.pdf)
+
 ## Automatic recording
 
 Under **Settings → Recording activity**, automatic idle detection starts enabled. While the status reads **Waiting for activity**, the live graph keeps running. By default, either port must exceed 0.10 W continuously for three seconds. The app includes up to five seconds of readings before the first qualifying sample. The threshold applies to each output separately.
@@ -39,7 +52,7 @@ Voltage sits on the left and current on the right in all three electrical rows. 
 
 Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. Tap the upper-left menu button (☰) to slide **Settings** in from the left. Swipe left on the drawer, tap outside, use Back or tap × to return to the same tab. Swiping on the monitor still switches tabs or inspects the graph.
 
-The drawer starts with a compact Background recording switch and status, followed by Recording activity, Appearance, Connection, Device, Diagnostics and About. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
+The drawer starts with a compact Background recording switch and status, followed by Recording activity, Recording sync, Appearance, Connection, Device, Diagnostics and About. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
 
 [Dark theme preview](docs/settings-drawer.png) · [Light theme with recording controls](docs/settings-activity.png)
 
@@ -52,10 +65,10 @@ The drawer starts with a compact Background recording switch and status, followe
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.28.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.29.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
-4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
+4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
 5. After authentication, check that input and output measurements appear. Test each port separately, then swap the devices. Compare displayed voltage, current, watts and any reported battery levels with independent readings.
 6. Try changing brightness, wait for confirmation and restore the initial value. Test charging controls with noncritical loads because changing modes may interrupt power. Lock and page checks may time out on firmware 2.1.1_0016. Only settings confirmed by a live read are writable.
 

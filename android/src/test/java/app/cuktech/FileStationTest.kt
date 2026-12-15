@@ -1,0 +1,136 @@
+package app.cuktech
+
+import javax.net.ssl.SSLHandshakeException
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FileStationTest {
+    private val target = NasTarget("192.0.2.4", "5001", "tester", "/Cuktech/My tests", "")
+    private val calls = mutableListOf<String>()
+    private val password = "mock + & = %"
+
+    private fun probe(fail: String = ""): NasResult {
+        var uploaded: Pair<String, ByteArray>? = null
+        val transport = NasTransport { path, fields, file ->
+            val method = fields.getValue("method")
+            calls.add(method)
+            assertEquals(if (method == "query") "query.cgi" else "entry.cgi", path)
+            if (method !in listOf("query", "login")) {
+                assertEquals("testsid", fields["_sid"])
+                assertEquals("token", fields["SynoToken"])
+                assertFalse("passwd" in fields)
+            }
+            val ok = """{"success":true}""".toByteArray()
+            when (method) {
+                "query" -> {
+                    if (fail == "tls") throw SSLHandshakeException(password)
+                    val apis = JSONObject()
+                    for (api in fields.getValue("query").split(",")) apis.put(
+                        api,
+                        JSONObject()
+                            .put("minVersion", 1)
+                            .put("maxVersion", 7)
+                            .put("path", if (fail == "path") "../auth.cgi" else "entry.cgi"),
+                    )
+                    JSONObject().put("success", true).put("data", apis).toString().toByteArray()
+                }
+                "login" -> {
+                    assertEquals("001234", fields["otp_code"])
+                    assertEquals(password, fields["passwd"])
+                    assertFalse(fields.containsKey("enable_device_token"))
+                    if (fail == "otp") """{"success":false,"error":{"code":404}}""".toByteArray()
+                    else
+                        """{"success":true,"data":{"sid":"testsid","synotoken":"token"}}"""
+                            .toByteArray()
+                }
+                "list" -> {
+                    assertEquals(JSONObject.quote(target.folder), fields["folder_path"])
+                    if (fail == "folder") """{"success":false,"error":{"code":407}}""".toByteArray()
+                    else """{"success":true,"data":{"files":[]}}""".toByteArray()
+                }
+                "upload" -> {
+                    assertEquals(target.folder, fields["path"])
+                    assertFalse(fields.containsKey("overwrite"))
+                    assertEquals("false", fields["create_parents"])
+                    uploaded = file!!
+                    val body = multipart(fields, file, "test").decodeToString()
+                    assertTrue(body.endsWith(file.second.decodeToString() + "\r\n--test--\r\n"))
+                    if (fail == "upload") throw java.io.IOException()
+                    ok
+                }
+                "download",
+                "delete" -> {
+                    assertEquals(
+                        target.folder + "/" + uploaded!!.first,
+                        JSONArray(fields.getValue("path")).getString(0),
+                    )
+                    if (method == "download") {
+                        if (fail == "corrupt") byteArrayOf(3) else uploaded!!.second
+                    } else {
+                        assertEquals("false", fields["recursive"])
+                        if (fail == "delete") throw java.io.IOException()
+                        ok
+                    }
+                }
+                "logout" -> ok
+                else -> error("Unexpected request")
+            }
+        }
+        return FileStation(target, transport).test(password, "001234") {}
+    }
+
+    @Test
+    fun transfer() {
+        assertTrue(probe().success)
+        assertEquals(
+            listOf("query", "login", "list", "upload", "download", "delete", "logout"),
+            calls,
+        )
+        assertEquals("passwd=mock+%2B+%26+%3D+%25", form(mapOf("passwd" to password)))
+    }
+
+    @Test
+    fun failurePaths() {
+        for (failure in listOf("tls", "path", "otp", "folder", "upload", "corrupt", "delete")) {
+            calls.clear()
+            val result = probe(failure)
+            assertFalse(result.success)
+            assertFalse(result.message.contains(password))
+            assertFalse(result.message.contains("001234"))
+            assertEquals(
+                failure in listOf("upload", "delete"),
+                result.message.contains("cuktech-test-"),
+            )
+            assertEquals(failure in listOf("corrupt", "delete"), "delete" in calls)
+            if (failure in listOf("tls", "path")) assertEquals(listOf("query"), calls)
+            else if (failure == "otp") assertEquals(listOf("query", "login"), calls)
+            else assertEquals("logout", calls.last())
+        }
+    }
+
+    @Test
+    fun targetValidation() {
+        assertEquals(target, target.validated())
+        for (invalid in
+            listOf(
+                target.copy(ip = "http://example.com"),
+                target.copy(ip = "192.000.2.4"),
+                target.copy(ip = "999.0.0.0"),
+                target.copy(folder = "/data/../test"),
+                target.copy(folder = "/"),
+                target.copy(port = "65536"),
+                target.copy(pin = "invalid"),
+            )) assertThrows(NasError::class.java) { invalid.validated() }
+        assertEquals(
+            "ab".repeat(32),
+            target.copy(pin = List(32) { "AB" }.joinToString(":")).validated().pin,
+        )
+    }
+}

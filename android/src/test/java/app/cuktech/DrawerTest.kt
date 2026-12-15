@@ -43,6 +43,18 @@ class DrawerTest {
     }
 
     @Test
+    fun nasTestIsOptIn() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Recording sync").performScrollTo().performClick()
+        ui.onNodeWithText("5001").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("/Cuktech/Recordings").assertExists()
+        ui.onNodeWithText("Remember connection").performScrollTo().assertIsOff()
+        ui.onNodeWithText("Test connection").performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText("NAS IPv4 address").performScrollTo().assertIsDisplayed()
+        save("nas")
+    }
+
+    @Test
     fun settingsInBothThemes() {
         ui.runOnIdle {
             ui.activity.m.set("dynamic", false)
@@ -59,6 +71,7 @@ class DrawerTest {
             listOf(
                 "Background recording",
                 "Recording activity",
+                "Recording sync",
                 "Appearance",
                 "Connection",
                 "Device",

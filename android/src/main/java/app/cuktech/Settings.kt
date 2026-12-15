@@ -549,6 +549,15 @@ fun Preferences() {
             "Trim idle time saves a new copy using this threshold and both buffers, even with automatic detection off."
         )
     }
+    val nas = host.nas
+    PreferenceGroup(
+        "Recording sync",
+        R.drawable.settings_nas,
+        if (nas.busy) nas.message
+        else if (nas.hasSaved) "File Station · Saved connection" else "File Station · Experimental",
+    ) {
+        NasSettings(nas)
+    }
     SettingsHeading("Preferences")
     val theme = m.text("theme", "System")
     val dynamic = m.pref("dynamic", true)

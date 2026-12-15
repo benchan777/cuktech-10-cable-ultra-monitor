@@ -37,6 +37,7 @@ import app.cuktech.viewer.*
 import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {
+    internal val nas by viewModels<NasModel>()
     val m
         get() = application as Monitor
 

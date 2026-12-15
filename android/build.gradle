@@ -10,8 +10,8 @@ android {
     defaultConfig {
         minSdk 31
         targetSdk 35
-        versionCode 19
-        versionName '0.28.0-beta1'
+        versionCode 20
+        versionName '0.29.0-beta1'
     }
     buildTypes {
         release {
@@ -45,5 +45,7 @@ dependencies {
 }
 tasks.withType(Test).configureEach {
     systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    // Keep Robolectric's process-wide security providers out of the JVM HTTPS test.
+    forkEvery = 1
     maxHeapSize = "2g"
 }
