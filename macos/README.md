@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.5 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.6 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -36,4 +36,4 @@ Controls loads one setting at a time and checks each change with a targeted read
 
 ## Passive capture
 
-Scan, choose Listen, then mark Idle, OUT1, OUT2 or Both as the load changes. Connect & listen moves from advertisements to GATT, using the same capture. Repeat the load sequence. Only 0005, 001A, 001B, 001C and vendor 5F01 are subscribed. CoreBluetooth configures notification descriptors. The app reads firmware, 0005 and the vendor value, with no device commands or login. A pending read and a notification share a callback on macOS. Sample labels the first value after a read request on a subscribed characteristic. Markers repeat reads when possible. End capture stops and disconnects. CSV retains up to 12,000 recent rows locally in memory until export, replacement or quit. The known MiBeacon hardware address is masked. Review other binary data before sharing.
+Under Diagnostics, scan and choose Listen, then mark Idle, OUT1, OUT2 or Both as the load changes. Connect & listen moves from advertisements to GATT, using the same capture. Repeat the load sequence. Only 0005, 001A, 001B, 001C and vendor 5F01 are subscribed. CoreBluetooth configures notification descriptors. The app reads firmware, 0005 and the vendor value, with no device commands or login. A pending read and a notification share a callback on macOS. Sample labels the first value after a read request on a subscribed characteristic. Markers repeat reads when possible. End capture stops and disconnects. CSV retains up to 12,000 recent rows locally in memory until export, replacement or quit. The known MiBeacon hardware address is masked. Review other binary data before sharing.

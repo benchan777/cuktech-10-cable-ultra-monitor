@@ -79,7 +79,7 @@ struct Dashboard: View {
         ).background(aqua.gradient, in: RoundedRectangle(cornerRadius: 13))
         VStack(alignment: .leading, spacing: 2) {
           Text("Cuktech").font(.title2.bold())
-          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.5").foregroundStyle(.secondary)
+          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.6").foregroundStyle(.secondary)
         }
         Spacer()
         Circle().fill(studio.demo ? gold : (radio.connected ? aqua : Color.gray)).frame(
@@ -94,16 +94,7 @@ struct Dashboard: View {
             Button("Scan") { radio.scan() }.buttonStyle(.borderedProminent)
           }
         }
-        Button(studio.demo ? "Exit demo" : "Demo") {
-          if studio.demo {
-            studio.stopDemo()
-          } else {
-            radio.stop()
-            studio.startDemo()
-            studio.page = .monitor
-          }
-        }.disabled(!studio.demo && radio.selected != nil)
-          .help("Disconnect before entering demo. Live sessions save automatically.")
+        if studio.demo { Button("Exit demo") { studio.stopDemo() } }
       }.padding(.bottom, 18)
       Picker("Section", selection: $studio.page) {
         ForEach(Page.allCases, id: \.self) { page in
@@ -126,10 +117,9 @@ struct Dashboard: View {
                 Spacer()
                 Text("\(device.signal) dBm")
                 if radio.listening == nil {
-                  Button("Listen") {
-                    radio.listen(device)
-                    studio.page = .passive
-                  }.disabled(device.beacon?.matches != true).buttonStyle(.borderedProminent)
+                  if studio.page == .details {
+                    Button("Listen") { radio.listen(device) }.disabled(device.beacon?.matches != true)
+                  }
                   Button("Connect") {
                     radio.connect(device)
                     studio.page = .monitor
@@ -137,7 +127,7 @@ struct Dashboard: View {
                 } else if radio.listening == device.id {
                   Button("Connect & listen") {
                     radio.connect(device)
-                    studio.page = .passive
+                    studio.page = .details
                   }.buttonStyle(.borderedProminent)
                 }
               }.card()
@@ -147,8 +137,8 @@ struct Dashboard: View {
             Label(
               "Demo • Simulated values only. Save samples before exiting.", systemImage: "flask"
             ).foregroundStyle(gold)
-          } else if radio.listening != nil && studio.page != .passive {
-            Button("View passive capture") { studio.page = .passive }
+          } else if radio.listening != nil {
+            if studio.page != .details { Button("View passive capture") { studio.page = .details } }
           } else if studio.page == .monitor {
             if radio.connected {
               AccessPanel().id(radio.selected?.id)
@@ -156,15 +146,13 @@ struct Dashboard: View {
               Label(
                 radio.connected
                   ? "Bluetooth is connected. Live power and settings require Xiaomi authentication."
-                  : "Choose Scan → Connect → Authorize for live power. Listen opens passive diagnostics.",
+                  : "Choose Scan → Connect → Authorize for live power.",
                 systemImage: radio.connected ? "lock" : "info.circle"
               ).foregroundStyle(.secondary)
             }
           }
           switch studio.page {
           case .monitor: Monitor()
-          case .passive:
-            if studio.demo { Text("Exit Demo to use passive capture.") } else { PassivePanel() }
           case .controls: ControlsPanel()
           case .history: SessionsPanel().onAppear { radio.checkpoint() }
           case .details: Diagnostics()

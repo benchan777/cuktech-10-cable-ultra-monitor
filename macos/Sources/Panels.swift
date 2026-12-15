@@ -130,6 +130,8 @@ struct SessionsPanel: View {
   }
 }
 struct Diagnostics: View {
+  @EnvironmentObject var studio: Studio
+  @State private var showTools = false
   @EnvironmentObject var radio: Radio
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -169,6 +171,24 @@ struct Diagnostics: View {
             }
           }
       }.card()
+      if !radio.packetStats.isEmpty {
+        VStack(alignment: .leading, spacing: 8) {
+          Text("Packet summary").font(.headline)
+          ForEach(radio.packetStats.keys.sorted(), id: \.self) { name in
+            LabeledContent(name, value: String(radio.packetStats[name] ?? 0))
+          }
+        }.card()
+      }
+      DisclosureGroup("Troubleshooting tools", isExpanded: $showTools) {
+        VStack(alignment: .leading, spacing: 12) {
+          if !studio.demo {
+            Button("Start demo") { radio.stop(); studio.startDemo(); studio.page = .monitor }
+              .disabled(radio.selected != nil || radio.listening != nil)
+            PassivePanel()
+          } else { Button("Exit demo") { studio.stopDemo() } }
+        }.padding(.top,10)
+      }.card().onAppear { if radio.listening != nil { showTools = true } }
+        .onChange(of: radio.listening) { _, id in if id != nil { showTools = true } }
       if radio.authorized {
         VStack(alignment: .leading, spacing: 10) {
           Text("Power fields  ·  local only").font(.headline)
@@ -193,7 +213,7 @@ struct Diagnostics: View {
         HStack {
           Text("Connection log · 600 recent events").font(.headline)
           Spacer()
-          Button("Clear") { radio.log = [] }
+          Button("Clear") { radio.log = []; radio.packetStats = [:] }
         }
         Text(radio.log.isEmpty ? "No events" : radio.log.reversed().joined(separator: "\n")).font(
           .system(.callout, design: .monospaced)
@@ -433,6 +453,20 @@ struct LiveControls: View {
           toggle("SCP", .scp2)
         }.card()
       }
+      VStack(alignment: .leading, spacing: 10) {
+        Text("Setting checks").font(.headline)
+        ForEach(Property.settings, id: \.self) { key in
+          HStack {
+            Text(key.title)
+            Text(key.label).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text(radio.results[key] ?? "Unchecked")
+              .foregroundStyle(radio.settings[key] == nil || ["Mismatch","Changed"].contains(radio.results[key] ?? "") ? gold : aqua)
+            Button("Retry") { radio.retrySetting(key) }.controlSize(.small)
+          }
+        }
+        Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(.secondary)
+      }.card()
       Text("Changing charging protocols may briefly interrupt power. A dash means the cable has not confirmed that setting.").foregroundStyle(.secondary)
     }.disabled(radio.busy)
       .onAppear { radio.loadSettings() }

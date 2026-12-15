@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.6
+
+Reassemble fragmented reports and verify cable settings.
+
+Download **Cuktech-0.6-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`815ae3510d190b4ac753c6f043151e486c2fe0780be10edf69859876c64827dc`
+
 ## 0.5
 
 Track energy per output and improve connection diagnostics.

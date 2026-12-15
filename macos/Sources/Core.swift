@@ -289,7 +289,7 @@ struct CablePower {
 }
 
 extension Property {
-  static let settings: [Property] = [.brightness,.display,.interval,.lock,.page,.safe1,.safe2,.ufcs1,.ufcs2,.scp2]
+  static let settings: [Property] = [.brightness,.display,.interval,.safe1,.safe2,.ufcs1,.ufcs2,.scp2,.lock,.page]
   var label: String { "\(service).\(id)" }
   func allowed(_ n: Int) -> Bool {
     guard Self.settings.contains(self) else { return false }
@@ -303,5 +303,22 @@ extension SpecFrame.Result {
     guard status == 0, bytes.count == 1, type == 1 || type == 0,
       key.allowed(Int(bytes[0])) else { return nil }
     return Int(bytes[0])
+  }
+}
+extension Property {
+  var title: String {
+    switch self {
+    case .display: return "Screen display"
+    case .brightness: return "Brightness"
+    case .interval: return "Rotation interval"
+    case .lock: return "Interface lock"
+    case .page: return "Locked page"
+    case .safe1: return "OUT1 safe charging"
+    case .safe2: return "OUT2 safe charging"
+    case .ufcs1: return "OUT1 UFCS"
+    case .ufcs2: return "OUT2 UFCS"
+    case .scp2: return "OUT2 SCP"
+    default: return label
+    }
   }
 }

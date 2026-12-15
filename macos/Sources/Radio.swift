@@ -78,6 +78,13 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
           abs(time.timeIntervalSince(output.time)) <= 2, output.total <= input.watts else { return nil }
     return (output.total / input.watts * 100, input.watts - output.total)
   }
+  @Published var results = [Property:String]()
+  @Published var packetStats = [String:Int]()
+  private var retrying = false
+  private var checked = Set<Property>()
+  private func preference(_ key: Property) -> String? {
+    selected.map { "lastConfirmed." + $0.id.uuidString + "." + key.label }
+  }
   private var reads = [Property]()
   private var target: Property?
   private var expected: Int?
@@ -111,12 +118,16 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.5 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.6 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
     for key in services.keys.sorted() { lines += [key] + (services[key] ?? []) }
     lines.append(access)
+    for key in Property.settings {
+      if let status = results[key] { lines.append("Setting " + key.label + " • " + status) }
+    }
+    for name in packetStats.keys.sorted() { lines.append(name + " • " + String(packetStats[name] ?? 0)) }
     return (lines + log).joined(separator: "\n")
   }
   func record(_ text: String) {
@@ -415,6 +426,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     checkpoint()
     archive = Session()
     lastSave = .distantPast
+    results = [:]
+    retrying = false
+    checked = []
     settings = [:]
     target = nil
     expected = nil
@@ -453,7 +467,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   private func watchdog(_ stage: String) {
     deadline?.invalidate()
-    deadline = Timer.scheduledTimer(withTimeInterval: authorized ? 4 : 15, repeats: false) { [weak self] _ in
+    var seconds: Double = authorized ? 4 : 15
+    if pendingOp == 2, let key = target { seconds = key == .lock || key == .page ? 1.1 : 1.8 }
+    deadline = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
       guard let self else { return }
       if self.authorized, self.pendingOp != nil {
         self.requestTimeout()
@@ -468,20 +484,33 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     busy = false
     pendingOp = nil
     wire["001A"] = nil
-    sampling = false
-    poll?.invalidate()
-    settingNote = op == 0 ? "No write confirmation. Check the cable before trying again." : "Read timed out. Last values retained."
+    if target == nil { sampling = false; poll?.invalidate() }
+    settingNote = op == 0 ? "No write confirmation. Check the cable before trying again." : "Read timed out."
     record("#\(tid) " + settingNote + " Listening for telemetry.")
     if let key = target {
       settings[key] = nil
       if key == .brightness { brightness = nil }
       if op == 0 { readSetting(key); return }
+      if retryRead(key, reason: "Timeout") { return }
     }
     nextSetting()
+  }
+  private func retryRead(_ key: Property, reason: String) -> Bool {
+    if !retrying {
+      record("Retry read " + key.label + " • " + reason)
+      readSetting(key, retry: true)
+      return true
+    }
+    results[key] = reason
+    record("Unavailable " + key.label + " • " + reason)
+    return false
   }
   func forget() {
     guard let id = selected?.id else { return }
     if Vault.forget(id) {
+      for key in Property.settings {
+        if let name = preference(key) { UserDefaults.standard.removeObject(forKey: name) }
+      }
       hasKey = false
       reconnectID = nil
       if UserDefaults.standard.string(forKey: targetKey) == id.uuidString { UserDefaults.standard.removeObject(forKey: targetKey) }
@@ -583,6 +612,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     if wanted == p.identifier { drain() }
   }
   private func receive(_ id: String, _ data: Bytes) {
+    var detail = "fragment"
+    if let channel = wire[id], channel.count > 0 {
+      detail = "part \(channel.next)/\(channel.count)"
+    }
     do {
       if var flow = login {
         if id == "0019" {
@@ -622,7 +655,13 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       let output = try channel.receive(data)
       wire[id] = channel
       for part in output.writes { write(id, part) }
-      guard let encrypted = output.message, let frame = try secure?.read(encrypted) else { return }
+      guard let encrypted = output.message else { return }
+      detail += " • assembled \(encrypted.count) B"
+      guard let frame = try secure?.read(encrypted) else { return }
+      if data.count == 5 || data.count == 11 {
+        let name = "Verified \(data.count) B end • assembled \(encrypted.count) B • op \(frame.opcode)"
+        packetStats[name,default:0] += 1
+      }
       if frame.opcode == 4 {
         if frame.version == 2, let fields = frame.properties() { update(fields) }
         return
@@ -650,7 +689,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         readSetting(key)
         return
       }
-      defer { nextSetting() }
+
       guard let props = frame.properties() else {
         if let key = target {
           settings[key] = nil
@@ -658,28 +697,54 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         }
         settingNote = "Unsupported read response."
         record(settingNote)
+        if let key = target, retryRead(key, reason: "Format") { return }
+        nextSetting()
         return
       }
       update(props)
       if let key = target {
         if let value = props.first(where: { $0.key == key })?.settingValue {
+          results[key] = "Available"
+          if let name = preference(key) {
+            if let expected {
+              results[key] = expected == value ? "Confirmed" : "Mismatch"
+              if expected == value { UserDefaults.standard.set(value, forKey: name) }
+              checked.insert(key)
+            } else if !checked.contains(key), let saved = UserDefaults.standard.object(forKey: name) as? Int {
+              results[key] = saved == value ? "Retained" : "Changed"
+              checked.insert(key)
+            }
+          }
           if let expected {
             settingNote = expected == value ? "Change confirmed by cable." : "Cable reported a different value."
           } else { settingNote = "Received \(settings.count) settings." }
-          record("Read \(key.label) = \(value) • " + settingNote)
+          record("Read \(key.label) = \(value) • " + (results[key] ?? settingNote))
         } else {
           settings[key] = nil
           if key == .brightness { brightness = nil }
           settingNote = "Unavailable setting • \(key.label)"
-          record(settingNote)
+          let status = props.first(where: { $0.key == key })?.status
+          if retryRead(key, reason: status.map { $0 == 0 ? "Format" : "Status " + String($0) } ?? "Missing") { return }
         }
       }
+      nextSetting()
     } catch {
       if authorized {
         rejectedPackets += 1
         if id == "001B" { wire[id] = nil }
-        let reason = (error as? SessionError) == .verification ? "verification or sequence check" : "framing or decoding"
-        record("Discarded \(id) packet • \(reason) • bytes \(data.count) • pending \(pendingOp == nil ? "none" : String(tid))")
+        let reason: String
+        switch error as? SessionError {
+        case .duplicate: reason = "duplicate counter"
+        case .older: reason = "older counter"
+        case .shortPacket: reason = "short envelope"
+        case .verification: reason = "authentication tag"
+        case .envelope: reason = "invalid MIoT envelope"
+        case .crypto: reason = "cipher error"
+        default: reason = "fragment order or framing"
+        }
+        packetStats["Discarded " + reason, default: 0] += 1
+        detail += " • " + reason
+        record("Discarded \(id) packet • \(detail) • bytes \(data.count) • pending \(pendingOp == nil ? "none" : String(tid))")
         return
       }
       fail("Login failed. Check the device token and reconnect.")
@@ -749,9 +814,19 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     } catch { fail("Channel busy or counter exhausted. Reconnect.") }
   }
   func readBrightness() { readSetting(.brightness) }
-  private func readSetting(_ key: Property) {
+  func retrySetting(_ key: Property) {
+    guard authorized, !busy, Property.settings.contains(key) else { return }
+    readSetting(key)
+  }
+  private func readSetting(_ key: Property, retry: Bool = false) {
     target = key
-    request(2, [1, UInt8(key.service), UInt8(key.id), 0, 1, 16, 0])
+    retrying = retry
+    results[key] = retry ? "Retrying" : (expected == nil ? "Reading" : "Checking")
+    var body: Bytes = [1, UInt8(key.service), UInt8(key.id), 0]
+    if retry && (key == .lock || key == .page) {
+      record("Compact property read • " + key.label)
+    } else { body += [1,16,0] }
+    request(2, body)
   }
   func loadSettings() {
     guard authorized else { return }
@@ -770,6 +845,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       reads = Property.settings
     }
     if !reads.isEmpty { readSetting(reads.removeFirst()) }
+    else if settings.count > 1 && settingNote.hasPrefix("Received") {
+      settingNote = "Available settings · " + String(settings.count) + " of 10"
+    }
   }
   func refresh() {
     guard !busy else { return }
@@ -782,6 +860,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
           key.allowed(value), key != .brightness || value >= 10 else { return }
     target = key
     expected = value
+    results[key] = "Applying"
     settings[key] = nil
     settingNote = "Waiting for confirmation…"
     record("Apply \(key.label) = \(value)")

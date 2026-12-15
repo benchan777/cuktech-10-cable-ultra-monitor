@@ -40,7 +40,7 @@ func mac256(_ key: Bytes, _ msg: Bytes) -> Bytes {
   #endif
   return result
 }
-enum SessionError: Error { case invalid, crypto, verification, exhausted }
+enum SessionError: Error { case invalid, crypto, verification, exhausted, shortPacket, duplicate, older, envelope }
 struct SessionKeys {
   let device, app, deviceIV, appIV, deviceProof, appProof: Bytes
   init(token: Bytes, local: Bytes, remote: Bytes) throws {
@@ -216,10 +216,12 @@ struct SecureLink {
     return result
   }
   mutating func read(_ bytes: Bytes) throws -> SpecFrame {
-    guard bytes.count >= 11, u16(bytes) > received else { throw SessionError.verification }
+    guard bytes.count >= 11 else { throw SessionError.shortPacket }
+    guard u16(bytes) != received else { throw SessionError.duplicate }
+    guard u16(bytes) > received else { throw SessionError.older }
     let n = u16(bytes)
     let plain = try PacketCipher(keys.device, keys.deviceIV, n).open(Bytes(bytes.dropFirst(2)))
-    guard let frame = SpecFrame(plain) else { throw SessionError.invalid }
+    guard let frame = SpecFrame(plain) else { throw SessionError.envelope }
     received = n
     return frame
   }
