@@ -342,11 +342,24 @@ fun ConnectionMenu() {
                     )
             )
             Spacer(Modifier.width(8.dp))
-            Text(
-                if (!fresh && last != null) "Stale" else "Connected",
-                style = MaterialTheme.typography.labelLarge,
+            val status =
+                when {
+                    last == null -> "Waiting"
+                    !fresh -> "Stale"
+                    else -> "Connected"
+                }
+            Reading(
+                status,
+                Modifier.width(scaled(80)),
+                MaterialTheme.typography.labelLarge,
+                align = androidx.compose.ui.text.style.TextAlign.Start,
             )
-            if (!compact) r.rssi?.let { Small("  $it dBm") }
+            if (!compact)
+                Reading(
+                    (r.rssi?.toString() ?: "—") + " dBm",
+                    Modifier.width(scaled(65)),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             Icon(Icons.Default.KeyboardArrowDown, "Connection details", Modifier.size(18.dp))
         }
         DropdownMenu(open, { open = false }) {

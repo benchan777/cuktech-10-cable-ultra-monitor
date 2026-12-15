@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,28 +17,69 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlin.math.*
+
+// Size numeric slots from scaled text units. Changing the sample never changes the slot.
+@Composable
+fun Reading(
+    value: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    color: Color = LocalContentColor.current,
+    align: TextAlign = TextAlign.End,
+) {
+    BasicText(
+        value,
+        modifier,
+        style = style.copy(color = color, fontFeatureSettings = "tnum", textAlign = align),
+        maxLines = 1,
+        softWrap = false,
+        autoSize =
+            TextAutoSize.StepBased(
+                minFontSize = (style.fontSize.value * 0.72f).sp,
+                maxFontSize = style.fontSize,
+                stepSize = 0.5.sp,
+            ),
+    )
+}
+
+@Composable fun scaled(n: Int) = with(LocalDensity.current) { n.sp.toDp() }
+
+@Composable
+private fun Electrical(port: Port?, digits: Int, style: TextStyle, color: Color) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Reading((port?.v?.f(digits) ?: "—") + " V", Modifier.weight(1f), style, color)
+        Text("·", style = style, color = color)
+        Reading((port?.a?.f(2) ?: "—") + " A", Modifier.weight(1f), style, color)
+    }
+}
 
 @Composable
 private fun Metric(
     label: String,
     value: String,
     detailLabel: String,
-    detail: String,
+    detail: @Composable () -> Unit,
     accent: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Small(label)
-    Text(
+    Reading(
         value,
-        style = MaterialTheme.typography.headlineMedium,
-        color = accent,
-        fontWeight = FontWeight.Bold,
+        Modifier.width(scaled(112)),
+        MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        accent,
     )
     Spacer(Modifier.height(6.dp))
     Small(detailLabel)
-    Text(detail, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    detail()
 }
 
 @Composable
@@ -56,45 +99,64 @@ fun Dashboard() {
     val ratio = if (fresh == null) null else live.rolling(tick(), if (m.demo) 0 else r.ratioStart)
     val input = fresh?.input
     var reset by remember(live.id) { mutableStateOf(false) }
-    if (!m.demo && fresh == null)
-        Small(
-            when {
-                !r.active -> "Last session"
-                last == null -> "Waiting for live readings…"
-                else -> "No recent output · last reading " + date(last.time, "HH:mm:ss")
-            }
-        )
+    if (!m.demo && !r.active) Small("Last session")
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Row(
-            full.height(IntrinsicSize.Min).padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
+        BoxWithConstraints(full.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            val outputMetric: @Composable () -> Unit = {
                 Metric(
                     "Combined output",
                     fresh?.let { it.w.f() + " W" } ?: "—",
                     "Session energy",
-                    live.total.f(3) + " Wh",
+                    {
+                        Reading(
+                            live.total.f(3) + " Wh",
+                            full,
+                            MaterialTheme.typography.titleMedium,
+                            align = TextAlign.Start,
+                        )
+                    },
                     MaterialTheme.colorScheme.primary,
                 )
             }
-            VerticalDivider()
-            Column(Modifier.weight(1.05f)) {
+            val inputMetric: @Composable () -> Unit = {
                 Metric(
                     "Input",
                     input?.let { it.w.f() + " W" } ?: "—",
                     "Voltage / Current",
-                    input?.let { "${it.v.f(2)} V · ${it.a.f(2)} A" } ?: "—",
+                    {
+                        Electrical(
+                            input,
+                            2,
+                            MaterialTheme.typography.titleMedium,
+                            LocalContentColor.current,
+                        )
+                    },
                 )
+            }
+            if (maxWidth < scaled(284)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    outputMetric()
+                    HorizontalDivider()
+                    inputMetric()
+                }
+            } else {
+                Row(
+                    full.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) { outputMetric() }
+                    VerticalDivider()
+                    Column(Modifier.weight(1.05f)) { inputMetric() }
+                }
             }
         }
     }
     BoxWithConstraints {
         if (
-            maxWidth >= 330.dp &&
+            maxWidth >= scaled(320) &&
                 androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.35f
         )
             Row(
@@ -187,16 +249,25 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
                                     .background(c, RoundedCornerShape(2.dp))
                             )
                         }
-                        Small("$level%")
+                        Reading(
+                            "$level%",
+                            Modifier.width(scaled(36)),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
             }
-            Text(
+            Reading(
                 p?.let { it.w.f() + " W" } ?: "—",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                Modifier.width(scaled(96)),
+                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             )
-            Small(p?.let { "${it.v.f()} V · ${it.a.f(2)} A" } ?: "— V · — A")
-            Text(wh.f(3) + " Wh", color = c, style = MaterialTheme.typography.titleMedium)
+            Electrical(
+                p,
+                1,
+                MaterialTheme.typography.bodySmall,
+                MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Reading(wh.f(3) + " Wh", full, MaterialTheme.typography.titleMedium, c, TextAlign.Start)
             Row(full.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (id != null) m.alias(id)
@@ -204,6 +275,8 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
                     else if (s.attached == false || p.w == 0.0) "No device" else "Unidentified",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (id != null) Icon(Icons.Default.Edit, "Rename", Modifier.size(16.dp))
             }
@@ -239,10 +312,13 @@ fun Controls() {
     val r = m.radio
     Group("Cable settings") {
         Line {
-            Small(
+            Text(
                 if (m.demo) "Simulated controls"
                 else r.note.ifBlank { "${r.values.size} of 10 available" },
                 Modifier.weight(1f),
+                minLines = 2,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!m.demo) TextButton({ r.loadSettings() }, enabled = !r.busy) { Text("Refresh") }
         }
@@ -255,12 +331,15 @@ fun Controls() {
             val label = settings.getValue(k)
             val enabled = !r.busy
             when {
-                v == null ->
+                v == null -> {
                     Line {
                         Text(label, Modifier.weight(1f))
                         Small(r.cached(k)?.let { "Last · $it" } ?: "—")
                         TextButton({ r.refresh(k) }, enabled = enabled) { Text("Read") }
                     }
+                    // Match the second row of the brightness and rotation controls.
+                    if (k == 202 || k == 203) Spacer(Modifier.height(48.dp))
+                }
                 k == 202 -> {
                     var draft by remember(v) { mutableFloatStateOf(v.toFloat()) }
                     Line {
@@ -282,7 +361,9 @@ fun Controls() {
                     }
                 }
                 k == 203 -> {
-                    Text(label + if (v == 0) " · Off" else "")
+                    Box(full.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(label + if (v == 0) " · Off" else "")
+                    }
                     val list = listOf(2, 5, 8, 10)
                     Choose(list.map { "$it s" }, list.indexOf(v)) {
                         if (enabled) r.change(k, list[it])
@@ -337,8 +418,7 @@ fun Stats(rec: Recording) {
             Title(rec.coverage.f() + "%")
         }
     }
-    if (rec.input < rec.paired)
-        Small("Output exceeds measured input. Check calibration and timing.")
+
     HorizontalDivider()
     Title("Device energy")
     rec.devices.forEach { (id, wh) ->
@@ -350,16 +430,26 @@ fun Stats(rec: Recording) {
     if (rec.devices.isEmpty()) Small("No energy attributed yet")
     Small("Matching USB product IDs share a total across both outputs.")
     if (rec.samples > 1) {
-        Small("${rec.samples} samples · ${rec.seconds.f()} s · paired ${rec.pairedTime.f()} s")
-        Small(
-            "Interval · avg ${(rec.seconds/(rec.samples-1)).f(3)} s · min ${rec.min.f(3)} s · max ${rec.max.f(3)} s"
-        )
-        Small(
-            "${rec.gaps} estimated intervals · ${rec.estimated.f(3)} Wh included\n${rec.skipped} excluded intervals · ${rec.excluded.f()} s skipped"
-        )
+        StatLine("Samples", rec.samples.toString())
+        StatLine("Duration", rec.seconds.f() + " s")
+        StatLine("Paired time", rec.pairedTime.f() + " s")
+        StatLine("Average interval", (rec.seconds / (rec.samples - 1)).f(3) + " s")
+        StatLine("Min / max interval", rec.min.f(3) + " / " + rec.max.f(3) + " s")
+        StatLine("Estimated intervals", "${rec.gaps} · ${rec.estimated.f(3)} Wh")
+        StatLine("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s")
         Small(
             "Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded."
         )
+    }
+    if (rec.input < rec.paired)
+        Small("Output exceeds measured input. Check calibration and timing.")
+}
+
+@Composable
+private fun StatLine(label: String, value: String) {
+    Line {
+        Small(label, Modifier.weight(1f))
+        Reading(value, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -507,19 +597,22 @@ fun Chart(
         }
         Row(full, verticalAlignment = Alignment.CenterVertically) {
             if (selected != null) {
-                val labels =
-                    @Composable {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val stacked = narrow || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp
+                    val labels: @Composable (Modifier) -> Unit = { slot ->
                         Legend(
                             a,
                             if (kind == 4) "Signal" else "OUT1",
                             selected.a.f(places) + " $unit",
+                            slot,
                         )
-                        selected.b?.let { Legend(b, "OUT2", it.f(places) + " $unit") }
+                        selected.b?.let { Legend(b, "OUT2", it.f(places) + " $unit", slot) }
                     }
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    if (narrow || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp)
-                        Column { labels() }
-                    else Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { labels() }
+                    if (stacked) Column { labels(full) }
+                    else
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            labels(Modifier.weight(1f))
+                        }
                 }
             } else
                 Small(
@@ -552,7 +645,12 @@ fun Chart(
                 }
         }
     }
-    if (selected == null) return
+    val height = if (mini) 42.dp else 126.dp
+    val footerHeight = maxOf(52.dp, scaled(36))
+    if (selected == null) {
+        Spacer(full.height(if (mini) height else height + 20.dp + footerHeight))
+        return
+    }
     val max = rows.maxOf { maxOf(it.a, it.b ?: it.a) }
     val hi = if (kind == 4) ceil(max / 5) * 5 else maxOf(if (kind == 1) 0.001 else 1.0, max * 1.12)
     val lo = if (kind == 4) floor(rows.minOf { it.a } / 5) * 5 - 5 else 0.0
@@ -594,15 +692,20 @@ fun Chart(
                         cursor = (change.position.x / size.width).coerceIn(0f, 1f)
                     }
                 }
-    val height = if (mini) 42.dp else 126.dp
     Row(full, verticalAlignment = Alignment.CenterVertically) {
         if (!mini)
             Column(
-                Modifier.height(height + 16.dp).padding(end = 9.dp),
+                Modifier.width(scaled(if (kind == 1) 90 else 68))
+                    .height(height + 16.dp)
+                    .padding(end = 9.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 val digits = if (kind == 1) 3 else if (kind == 4) 0 else 1
-                for (v in listOf(hi, (hi + lo) / 2, lo)) Small(v.f(digits) + " $unit")
+                for (v in listOf(hi, (hi + lo) / 2, lo)) Reading(
+                    v.f(digits) + " $unit",
+                    full,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         Canvas(
             Modifier.weight(1f).height(height).then(inspect).semantics {
@@ -675,7 +778,7 @@ fun Chart(
     }
     if (!mini) {
         Row(
-            full.padding(bottom = 4.dp),
+            full.padding(bottom = 4.dp).height(footerHeight),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -692,12 +795,19 @@ fun Chart(
 }
 
 @Composable
-private fun Legend(color: Color, name: String, value: String) {
+private fun Legend(color: Color, name: String, value: String, slot: Modifier) {
     Row(
+        slot,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(9.dp).background(color, CircleShape))
-        Text("$name  $value", style = MaterialTheme.typography.labelMedium)
+        Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Reading(
+            value,
+            Modifier.weight(1f),
+            MaterialTheme.typography.labelMedium,
+            align = TextAlign.Start,
+        )
     }
 }

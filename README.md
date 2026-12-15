@@ -6,7 +6,7 @@ This independent project targets the C2C615U. The native Android client is in be
 
 ## Android
 
-See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android beta](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.18.0-beta1) runs on Android 12 or newer.
+See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android beta](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.19.0-beta1) runs on Android 12 or newer.
 
 ## macOS
 

@@ -28,8 +28,7 @@ fun History(scroll: LazyListState) {
     val selected = chosen.intersect(eligible)
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         Title("Sessions · ${files.size}")
-        if (files.isEmpty())
-            Small("Cable sessions save automatically.")
+        if (files.isEmpty()) Small("Cable sessions save automatically.")
         else
             Line {
                 TextButton(
@@ -95,10 +94,38 @@ fun History(scroll: LazyListState) {
                         Text(
                             rec.devices.keys
                                 .joinToString(" + ") { m.alias(it) }
-                                .ifBlank { "Unidentified device" }
+                                .ifBlank { "Unidentified device" },
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
-                        Title("${rec.total.f(3)} Wh · ${(rec.seconds/60).f()} min")
-                        Text("OUT1  ${rec.wh1.f(3)} Wh     OUT2  ${rec.wh2.f(3)} Wh")
+                        Line {
+                            Reading(
+                                rec.total.f(3) + " Wh",
+                                Modifier.weight(1f),
+                                MaterialTheme.typography.titleMedium,
+                                align = androidx.compose.ui.text.style.TextAlign.Start,
+                            )
+                            Reading(
+                                (rec.seconds / 60).f() + " min",
+                                Modifier.weight(1f),
+                                MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Line {
+                            Reading(
+                                "OUT1  " + rec.wh1.f(3) + " Wh",
+                                Modifier.weight(1f),
+                                MaterialTheme.typography.bodyMedium,
+                                ink(0),
+                                androidx.compose.ui.text.style.TextAlign.Start,
+                            )
+                            Reading(
+                                "OUT2  " + rec.wh2.f(3) + " Wh",
+                                Modifier.weight(1f),
+                                MaterialTheme.typography.bodyMedium,
+                                ink(1),
+                            )
+                        }
                         Chart(rec, true, !open)
                         if (open) {
                             Stats(rec)

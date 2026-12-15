@@ -84,6 +84,41 @@ class UiTest {
     }
 
     @Test
+    fun liveReadingsKeepGraphAndControlsInPlace() {
+        ui.onNodeWithText("Explore demo").performClick()
+        fun sample(port: Port, alias: String) {
+            ui.runOnIdle {
+                val m = ui.activity.m
+                m.foreground = false
+                m.set("alias.05AC:7522", alias)
+                val last = m.live.rows.last()
+                m.live.rows.clear()
+                m.live.add(last.copy(one = port, two = Port(0.0, 0.0), input = port))
+                m.changed()
+            }
+        }
+        fun bounds() =
+            listOf(
+                    ui.onNode(hasContentDescription("Power ·", substring = true)),
+                    ui.onAllNodesWithText("OUT2", useUnmergedTree = true)[1],
+                    ui.onNodeWithText("Cable settings"),
+                )
+                .map { it.fetchSemanticsNode().boundsInRoot }
+        sample(Port(5.0, 1.0), "Phone")
+        val before = bounds()
+        Assert.assertTrue(before.first().width > 0f)
+        sample(Port(20.0, 5.0), "A very long device name across the card")
+        ui.onNode(hasContentDescription("Power · 100.00 W", substring = true)).assertExists()
+        Assert.assertEquals(before, bounds())
+        ui.onNode(hasContentDescription("Power ·", substring = true)).performTouchInput {
+            click(center)
+        }
+        ui.mainClock.advanceTimeBy(500) // Single tap waits for the double-tap window.
+        ui.onNodeWithText("Latest").assertExists()
+        Assert.assertEquals(before, bounds())
+    }
+
+    @Test
     fun pinchLiveChart() {
         ui.onNodeWithText("Explore demo").performClick()
         val graph = ui.onNode(hasContentDescription("Power ·", substring = true))
