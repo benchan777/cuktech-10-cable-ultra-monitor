@@ -4,12 +4,14 @@ A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C61
 
 ## Automatic recording
 
-Under **Settings → Recording activity**, automatic idle detection starts enabled. While the status reads **Waiting for activity**, the live graph keeps running. Either port must exceed 0.10 W continuously for three seconds. The app includes up to five seconds of readings before the first qualifying sample. The threshold applies to each output separately.
+Under **Settings → Recording activity**, automatic idle detection starts enabled. While the status reads **Waiting for activity**, the live graph keeps running. By default, either port must exceed 0.10 W continuously for three seconds. The app includes up to five seconds of readings before the first qualifying sample. The threshold applies to each output separately.
 
-When both outputs are at or below the threshold, the idle countdown starts. If charging resumes within two minutes, the pause stays in the same recording. Otherwise the app saves through five seconds after the last active reading and waits for the next device. A lost connection or sample interval over two seconds restarts the confirmation timer. The app keeps the uncertain tail in memory, so a process interruption can lose that unconfirmed portion.
+When both outputs are at or below the threshold, the idle countdown starts. With the default timeout, if charging resumes within two minutes, the pause stays in the same recording. Otherwise the app saves through five seconds after the last active reading and waits for the next device. A lost connection or sample interval over two seconds restarts the confirmation timer. The app keeps the uncertain tail in memory, so a process interruption can lose that unconfirmed portion.
 
 - For a low-power accessory, reduce the threshold to 0.01 W or 0 W. Turn off automatic detection to record continuously.
-- Choose a timeout from 30 seconds to 10 minutes. Set the before and after buffers separately from 0 to 15 seconds.
+- Choose **Custom…** from any recording value menu. Enter whole seconds or minutes and seconds (`95` or `1:35`), then choose **Save**. You can return to any preset. Existing preferences carry over.
+- Start confirmation accepts 0–300 seconds. Zero starts recording on the first qualifying reading. Idle timeout accepts 1–3,600 seconds. The before and after buffers each accept 0–600 seconds. The activity threshold accepts 0–140 W with up to three decimal places.
+- Live recording ends at the timeout even if the requested after-activity buffer is longer. Manual trimming uses the full buffer. Timing depends on when the cable reports a reading.
 - Idle-only recordings are discarded by default. Turn that option off to save standby periods separately.
 - Expand a completed recording and choose **Trim idle time**. This saves a **Trimmed** copy with the current threshold and buffers. It keeps internal pauses, recalculates statistics and leaves the original untouched. A recording with no qualifying readings or no removable time stays as it is. For a long recording split into segments, merge the parts first to trim only the outer edges.
 
@@ -21,7 +23,7 @@ Recordings are ordered by time. A shared reading at an automatic segment boundar
 
 Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
-## Monitor in 0.24.0 beta 1
+## Monitor in 0.25.0 beta 1
 
 The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Touch or drag across the graph for exact readings.
 
@@ -35,14 +37,14 @@ Tap or swipe between **Monitor** and **Recordings** below the header. Drag insid
 
 - Tap **Connected** for authentication status, signal, last reading, **Refresh power** and **Disconnect**. A stale label appears after 15 seconds without a fresh output sample.
 - The summary highlights combined watts and session Wh alongside input watts, volts and amps. Tap a recognized device card to rename the USB product.
-- Change the graph type and time range above the plot. The three-dot **Graph actions** menu contains **Export CSV** and **Reset session**. Reset still requires confirmation.
+- Change the graph type and time range above the plot. Tap **Reset session** on the graph and confirm to save and restart. For CSV export, expand the recording in **Recordings**.
 - Expand **Session energy** to see five-second efficiency and loss alongside the separate session totals. Each section remembers its last state.
 
 <img src="docs/monitor-demo.png" width="320" alt="Android monitor in demo mode with two outputs, energy and a live power graph">
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.24.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.25.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
@@ -54,7 +56,7 @@ Tap or swipe between **Monitor** and **Recordings** below the header. Drag insid
 - **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
 - **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
 - Tap a session row to expand the chart, statistics and CSV export. Tap **Select** to show checkboxes, select all, merge or delete. Back exits selection mode. A lock marks protected recordings.
-- **Recordings** records locally, saving the first confirmed batch, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
+- **Recordings** records locally, saving the first confirmed batch, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from a saved recording. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
 - **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. Calibration applies per cable to future output watts and Wh. Voltage, current and input remain unadjusted.
 - **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, output calibration, diagnostics and version information. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
 - **Diagnostics** keeps a local event log. Copy or clear it here. When authenticated, you can check Interface lock and Locked page manually. Reports omit the token, Bluetooth addresses, raw telemetry, packet counters and device aliases.

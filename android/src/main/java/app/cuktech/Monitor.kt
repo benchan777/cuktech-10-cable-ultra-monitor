@@ -337,14 +337,17 @@ class Monitor : Application() {
     val recordingActive
         get() = gate.active
 
+    internal fun setting(option: ActivitySetting) = text(option.key, option.initial)
+
     fun policy() =
         IdlePolicy(
-            pref("idleEnabled", true),
-            pref("idleDiscard", true),
-            text("idleThreshold", "0.1").toDouble(),
-            text("idleTimeout", "120").toLong() * 1000,
-            text("idleBefore", "5").toLong() * 1000,
-            text("idleAfter", "5").toLong() * 1000,
+            enabled = pref("idleEnabled", true),
+            discard = pref("idleDiscard", true),
+            threshold = setting(ActivitySetting.Threshold).toDouble(),
+            timeout = setting(ActivitySetting.Timeout).toLong() * 1000,
+            before = setting(ActivitySetting.Before).toLong() * 1000,
+            after = setting(ActivitySetting.After).toLong() * 1000,
+            confirmation = setting(ActivitySetting.Confirmation).toLong() * 1000,
         )
 
     suspend fun trim(rec: Recording) {

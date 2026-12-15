@@ -326,4 +326,34 @@ class RecordingTest {
         assertTrue(m.finishTail())
         assertEquals(13, m.load(m.history().single()).samples)
     }
+
+    @Test
+    fun customRecordingValues() {
+        val timeout = ActivitySetting.Timeout
+        assertEquals("95", timeout.parse("1:35"))
+        assertEquals("1 min 35 s", timeout.display("95"))
+        for (bad in listOf("0", "1:60", "-2", "3.5", "3601", "1:3", "", "999999999999")) assertNull(
+            timeout.parse(bad)
+        )
+        assertEquals("0.075", ActivitySetting.Threshold.parse("0,075"))
+        assertNull(ActivitySetting.Threshold.parse("NaN"))
+        m.set("idleConfirmation", "7")
+        m.set("idleTimeout", "19")
+        m.set("idleBefore", "8")
+        m.set("idleAfter", "6")
+        val off = Port(0.0, 0.0)
+        for (i in 0..50) {
+            m.add(if (i in 12..25) row(i) else row(i).copy(one = off, two = off))
+            if (i == 18) assertFalse(m.recordingActive)
+            if (i == 19 || i == 44) assertTrue(m.recordingActive)
+            if (i == 45) assertFalse(m.recordingActive)
+        }
+        val saved = m.load(m.history().single())
+        assertEquals(4000L, saved.rows.first().tick)
+        assertEquals(31000L, saved.rows.last().tick)
+        assertEquals(
+            IdleGate.Event.START,
+            IdleGate().accept(row(0), IdlePolicy(confirmation = 0)).first,
+        )
+    }
 }

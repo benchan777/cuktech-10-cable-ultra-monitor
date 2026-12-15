@@ -87,8 +87,8 @@ class UiTest {
         ui.onNodeWithText("5m").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("Power").performScrollTo().performClick()
         ui.onNodeWithText("Accumulated energy").performClick()
-        ui.onNodeWithContentDescription("Graph actions").performClick()
-        ui.onNodeWithText("Export CSV").assertExists()
+        ui.onNodeWithContentDescription("Graph actions").assertDoesNotExist()
+        ui.onNodeWithText("Export CSV").assertDoesNotExist()
         ui.onNodeWithText("Reset session").performClick()
         ui.onNodeWithText("Save and reset").performClick()
         ui.onNodeWithText("Recordings").performClick()
@@ -349,5 +349,24 @@ class UiTest {
         }
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithText("Recordings · 3").assertExists()
+    }
+
+    @Test
+    fun customTimeoutEditor() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Recording activity").performScrollTo().performClick()
+        val option = ui.onNodeWithContentDescription("Idle timeout options")
+        option.performScrollTo().performClick()
+        ui.onNodeWithText("Custom…").performClick()
+        ui.onNode(hasSetTextAction() and hasText("Idle timeout (seconds)"))
+            .performTextReplacement("0")
+        ui.onNodeWithText("Save").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction() and hasText("Idle timeout (seconds)"))
+            .performTextReplacement("95")
+        ui.onNodeWithText("Save").performScrollTo().performClick()
+        ui.runOnIdle { Assert.assertEquals(95000L, ui.activity.m.policy().timeout) }
+        option.performScrollTo().performClick()
+        ui.onNodeWithText("2 min").performClick()
+        ui.runOnIdle { Assert.assertEquals(120000L, ui.activity.m.policy().timeout) }
     }
 }

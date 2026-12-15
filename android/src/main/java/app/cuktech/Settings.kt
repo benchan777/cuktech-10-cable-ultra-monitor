@@ -6,13 +6,17 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -358,26 +362,21 @@ fun Preferences() {
     Group("Recording activity") {
         val enabled = m.pref("idleEnabled", true)
         Toggle("Automatic idle detection", enabled) { m.set("idleEnabled", it) }
-        Small(
-            "Start after either output exceeds the threshold for 3 seconds. Short pauses stay in the recording."
-        )
-        IdleOption(
-            "Activity threshold",
-            "idleThreshold",
-            "0.1",
-            listOf("0", "0.01", "0.05", "0.1", "0.2", "0.5", "1"),
-            "W",
-        )
         if (enabled)
-            IdleOption(
-                "Idle timeout",
-                "idleTimeout",
-                "120",
-                listOf("30", "60", "120", "300", "600"),
-                "s",
+            Small(
+                "Start when either output stays above the threshold for the confirmation time. Choose 0 s to start immediately."
             )
-        IdleOption("Before activity", "idleBefore", "5", listOf("0", "2", "5", "10", "15"), "s")
-        IdleOption("After activity", "idleAfter", "5", listOf("0", "2", "5", "10", "15"), "s")
+        IdleOption(ActivitySetting.Threshold)
+        if (enabled) {
+            IdleOption(ActivitySetting.Confirmation)
+            IdleOption(ActivitySetting.Timeout)
+        }
+        IdleOption(ActivitySetting.Before)
+        IdleOption(ActivitySetting.After)
+        if (enabled && m.policy().after > m.policy().timeout)
+            Small(
+                "Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer."
+            )
         if (enabled)
             Toggle("Discard idle-only recordings", m.pref("idleDiscard", true)) {
                 m.set("idleDiscard", it)
@@ -405,7 +404,7 @@ fun Preferences() {
         Small("Saves the session and disconnects Bluetooth. Charging continues.")
         if (m.saveError)
             Text(
-                "Could not save the session. Export CSV before closing the app.",
+                "Could not save the session. Free up space and retry before closing the app.",
                 color = MaterialTheme.colorScheme.error,
             )
     }
@@ -514,34 +513,84 @@ fun Preferences() {
 }
 
 @Composable
-private fun IdleOption(
-    label: String,
-    key: String,
-    default: String,
-    options: List<String>,
-    unit: String,
-) {
+private fun IdleOption(option: ActivitySetting) {
     val m = model()
     var open by remember { mutableStateOf(false) }
-    fun display(v: String) =
-        if (key == "idleTimeout" && v.toInt() >= 60) "${v.toInt()/60} min" else "$v $unit"
+    var draft by rememberSaveable(option.key) { mutableStateOf<String?>(null) }
+    val current = m.setting(option)
+    val raw = draft
+    if (raw != null) {
+        val parsed = option.parse(raw)
+        val watts = option == ActivitySetting.Threshold
+        androidx.activity.compose.BackHandler { draft = null }
+        Column(full) {
+            OutlinedTextField(
+                modifier = full,
+                value = raw,
+                onValueChange = { draft = it },
+                singleLine = true,
+                label = { Text(option.label + if (watts) " (W)" else " (seconds)") },
+                keyboardOptions =
+                    KeyboardOptions(
+                        keyboardType = if (watts) KeyboardType.Decimal else KeyboardType.Number
+                    ),
+                isError = parsed == null,
+                supportingText = {
+                    Text(
+                        if (parsed != null && !watts && parsed.toInt() >= 60) option.display(parsed)
+                        else option.hint
+                    )
+                },
+            )
+            Row(full, horizontalArrangement = Arrangement.End) {
+                TextButton({ draft = null }) { Text("Cancel") }
+                FilledTonalButton(
+                    {
+                        if (parsed != null) {
+                            m.set(option.key, parsed)
+                            draft = null
+                        }
+                    },
+                    enabled = parsed != null,
+                ) {
+                    Text("Save")
+                }
+            }
+        }
+        return
+    }
     Line {
-        Text(label, Modifier.weight(1f))
+        Text(option.label, Modifier.weight(1f))
         Box {
-            TextButton({ open = true }) {
-                Text(display(m.text(key, default)))
+            TextButton(
+                { open = true },
+                Modifier.semantics { contentDescription = option.label + " options" },
+            ) {
+                Text(option.display(current))
                 Icon(Icons.Default.ArrowDropDown, null)
             }
             DropdownMenu(open, { open = false }) {
-                options.forEach { v ->
+                option.presets.forEach { v ->
                     DropdownMenuItem(
-                        text = { Text(display(v)) },
+                        text = { Text(option.display(v)) },
                         onClick = {
-                            m.set(key, v)
+                            m.set(option.key, v)
                             open = false
                         },
+                        trailingIcon = { if (current == v) Icon(Icons.Default.Check, "Selected") },
                     )
                 }
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Custom…") },
+                    onClick = {
+                        open = false
+                        draft = current
+                    },
+                    trailingIcon = {
+                        if (current !in option.presets) Icon(Icons.Default.Check, "Selected")
+                    },
+                )
             }
         }
     }

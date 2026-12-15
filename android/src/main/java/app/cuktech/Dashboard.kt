@@ -699,8 +699,6 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
             ?: rows.lastOrNull()
     val grid = MaterialTheme.colorScheme.outlineVariant
     run {
-        val host = LocalHost.current
-        var actions by remember { mutableStateOf(false) }
         val narrow = LocalDensity.current.fontScale > 1.15f
         val selector: @Composable () -> Unit = {
             Box {
@@ -845,28 +843,13 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                     Modifier.weight(1f),
                 )
             if (onReset != null)
-                Box {
-                    IconButton({ actions = true }) { Icon(Icons.Default.MoreVert, "Graph actions") }
-                    DropdownMenu(actions, { actions = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Export CSV") },
-                            enabled = rec.rows.isNotEmpty(),
-                            onClick = {
-                                actions = false
-                                host.export(rec.csv())
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Reset session") },
-                            enabled =
-                                (m.radio.active || m.demo) &&
-                                    (rec.rows.isNotEmpty() || rec.signals.isNotEmpty()),
-                            onClick = {
-                                actions = false
-                                onReset()
-                            },
-                        )
-                    }
+                TextButton(
+                    onClick = onReset,
+                    enabled =
+                        (m.radio.active || m.demo) &&
+                            (rec.rows.isNotEmpty() || rec.signals.isNotEmpty()),
+                ) {
+                    Text("Reset session")
                 }
         }
     }
