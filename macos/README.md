@@ -1,10 +1,10 @@
 # Current for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.1 is a read-only Bluetooth diagnostic app with a separate interactive demo. Requires Apple silicon and macOS 27.3 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.1 is a read-only Bluetooth diagnostic app with a separate interactive demo. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
-1. Install and launch Xcode 27.3 or newer, including the macOS SDK.
+1. Install and launch Xcode 27.2.1 or newer, including the macOS SDK.
 2. Open Current.xcodeproj, select Current and My Mac, then press Command-R. The project uses local signing. Alternatively, in this folder run the commands below.
 
 ```sh
