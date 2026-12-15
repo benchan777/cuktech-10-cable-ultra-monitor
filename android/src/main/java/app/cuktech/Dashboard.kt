@@ -493,14 +493,9 @@ private data class Point(
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
 
 @Composable
-fun Chart(
-    rec: Recording,
-    history: Boolean = false,
-    mini: Boolean = false,
-    onReset: (() -> Unit)? = null,
-) {
+fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = null) {
     val m = model()
-    val kind = if (mini) 0 else plots.indexOf(m.text("chart")).coerceAtLeast(0)
+    val kind = plots.indexOf(m.text("chart")).coerceAtLeast(0)
     val unit = listOf("W", "Wh", "V", "A", "dBm")[kind]
     val places = if (kind == 1) 3 else if (kind == 4) 0 else 2
     var menu by remember { mutableStateOf(false) }
@@ -511,31 +506,40 @@ fun Chart(
         if (seconds % 60 == 0) "${seconds/60} min"
         else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
     val last = if (kind == 4) rec.signals.lastOrNull()?.time else rec.rows.lastOrNull()?.time
-    val start = if (history || mini) 0L else (last ?: 0L) - seconds * 1000L
+    val start = if (history) 0L else (last ?: 0L) - seconds * 1000L
+    // Cursor motion and unrelated UI updates can reuse the same time window.
     val rows =
-        if (kind == 4)
-            rec.signals.filter { it.time >= start }.map { Point(it.time, it.dbm.toDouble(), null) }
-        else
-            rec.rows
-                .filter { it.time >= start }
-                .map {
-                    when (kind) {
-                        1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
-                        2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
-                        3 -> Point(it.time, it.one.a, it.two.a, it.interrupted)
-                        else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
+        remember(rec, kind, start, last, rec.samples, rec.signals.size) {
+            if (kind == 4)
+                rec.signals
+                    .asSequence()
+                    .filter { it.time >= start }
+                    .map { Point(it.time, it.dbm.toDouble(), null) }
+                    .toList()
+            else
+                rec.rows
+                    .asSequence()
+                    .filter { it.time >= start }
+                    .map {
+                        when (kind) {
+                            1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
+                            2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
+                            3 -> Point(it.time, it.one.a, it.two.a, it.interrupted)
+                            else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
+                        }
                     }
-                }
+                    .toList()
+        }
     val a = ink(0)
     val b = ink(1)
     var cursor by remember(rec.id, kind, range) { mutableStateOf<Float?>(null) }
-    val first = if (!history && !mini && last != null) start else rows.firstOrNull()?.time ?: 0L
+    val first = if (!history && last != null) start else rows.firstOrNull()?.time ?: 0L
     val duration = ((rows.lastOrNull()?.time ?: first) - first).coerceAtLeast(1L)
     val selected =
         cursor?.let { x -> rows.minByOrNull { abs(it.time - first - duration * x.toDouble()) } }
             ?: rows.lastOrNull()
     val grid = MaterialTheme.colorScheme.outlineVariant
-    if (!mini) {
+    run {
         val host = LocalHost.current
         var actions by remember { mutableStateOf(false) }
         val narrow = LocalDensity.current.fontScale > 1.15f
@@ -675,87 +679,81 @@ fun Chart(
                 }
         }
     }
-    val height = if (mini) 42.dp else 126.dp
+    val height = 126.dp
     val footerHeight = maxOf(52.dp, scaled(36))
     if (selected == null) {
-        Spacer(full.height(if (mini) height else height + 20.dp + footerHeight))
+        Spacer(full.height(height + 20.dp + footerHeight))
         return
     }
-    val max = rows.maxOf { maxOf(it.a, it.b ?: it.a) }
+    val max = remember(rows) { rows.maxOf { maxOf(it.a, it.b ?: it.a) } }
     val hi = if (kind == 4) ceil(max / 5) * 5 else maxOf(if (kind == 1) 0.001 else 1.0, max * 1.12)
     val lo = if (kind == 4) floor(rows.minOf { it.a } / 5) * 5 - 5 else 0.0
     val description =
         "${plots[kind]} · ${selected.a.f(places)} $unit" +
             (selected.b?.let { " · ${it.f(places)} $unit" } ?: "")
     val inspect =
-        if (mini) Modifier
-        else
-            Modifier.pointerInput(rec.id, history, range) {
-                    if (!history)
-                        awaitEachGesture {
-                            awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial,
-                            )
-                            var pinching = false
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.count { it.pressed } >= 2) {
-                                    pinching = true
-                                    cursor = null
-                                    val zoom = event.calculateZoom()
-                                    if (zoom.isFinite() && zoom > 0)
-                                        span = (span / zoom).coerceIn(10.0, 3600.0)
-                                }
-                                if (pinching) event.changes.forEach { it.consume() }
-                            } while (event.changes.any { it.pressed })
-                        }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { cursor = it.x / size.width },
-                        onDoubleTap = { cursor = null },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures { change, _ ->
-                        cursor = (change.position.x / size.width).coerceIn(0f, 1f)
+        Modifier.pointerInput(rec.id, history, range) {
+                if (!history)
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var pinching = false
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } >= 2) {
+                                pinching = true
+                                cursor = null
+                                val zoom = event.calculateZoom()
+                                if (zoom.isFinite() && zoom > 0)
+                                    span = (span / zoom).coerceIn(10.0, 3600.0)
+                            }
+                            if (pinching) event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
                     }
-                }
-    Row(full, verticalAlignment = Alignment.CenterVertically) {
-        if (!mini)
-            Column(
-                Modifier.width(scaled(if (kind == 1) 90 else 68))
-                    .height(height + 16.dp)
-                    .padding(end = 9.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val digits = if (kind == 1) 3 else if (kind == 4) 0 else 1
-                for (v in listOf(hi, (hi + lo) / 2, lo)) Reading(
-                    v.f(digits) + " $unit",
-                    full,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { cursor = it.x / size.width },
+                    onDoubleTap = { cursor = null },
                 )
             }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    cursor = (change.position.x / size.width).coerceIn(0f, 1f)
+                }
+            }
+    Row(full, verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.width(scaled(if (kind == 1) 90 else 68))
+                .height(height + 16.dp)
+                .padding(end = 9.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val digits = if (kind == 1) 3 else if (kind == 4) 0 else 1
+            for (v in listOf(hi, (hi + lo) / 2, lo)) Reading(
+                v.f(digits) + " $unit",
+                full,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Canvas(
             Modifier.weight(1f).height(height).then(inspect).semantics {
                 contentDescription = description
-                if (!history && !mini) stateDescription = scale
+                if (!history) stateDescription = scale
             }
         ) {
             fun x(p: Point) = size.width * ((p.time - first).toDouble() / duration).toFloat()
             fun y(value: Double) = size.height * ((hi - value) / (hi - lo)).toFloat()
-            if (!mini)
-                for (i in 0..2) {
-                    val height = size.height * i / 2
-                    drawLine(
-                        grid,
-                        Offset(0f, height),
-                        Offset(size.width, height),
-                        1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
-                    )
-                }
+
+            for (i in 0..2) {
+                val height = size.height * i / 2
+                drawLine(
+                    grid,
+                    Offset(0f, height),
+                    Offset(size.width, height),
+                    1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
+                )
+            }
             for (i in 0..if (kind == 4) 0 else 1) {
                 val color = if (i == 0) a else b
                 fun value(p: Point) = if (i == 0) p.a else p.b!!
@@ -780,17 +778,16 @@ fun Chart(
                     ) {
                         area.lineTo(x(p), size.height)
                         area.close()
-                        if (!mini && x(p) == left)
-                            drawCircle(color, 2.dp.toPx(), Offset(x(p), y(value(p))))
+                        if (x(p) == left) drawCircle(color, 2.dp.toPx(), Offset(x(p), y(value(p))))
                     }
                 }
-                if (!mini)
-                    drawPath(
-                        area,
-                        Brush.verticalGradient(
-                            listOf(color.copy(alpha = .22f), color.copy(alpha = .015f))
-                        ),
-                    )
+
+                drawPath(
+                    area,
+                    Brush.verticalGradient(
+                        listOf(color.copy(alpha = .22f), color.copy(alpha = .015f))
+                    ),
+                )
                 drawPath(
                     path,
                     color,
@@ -800,13 +797,13 @@ fun Chart(
                             cap = StrokeCap.Round,
                         ),
                 )
-                if (!mini) drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
+                drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
             }
             if (cursor != null)
                 drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
         }
     }
-    if (!mini) {
+    run {
         Row(
             full.padding(bottom = 4.dp).height(footerHeight),
             horizontalArrangement = Arrangement.SpaceBetween,

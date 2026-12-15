@@ -78,6 +78,9 @@ class Monitor : Application() {
     val handler = Handler(Looper.getMainLooper())
     val files by lazy { File(filesDir, "history").apply { mkdirs() } }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
+    var historyVersion by mutableIntStateOf(0)
+        private set
+
     var revision by mutableIntStateOf(0)
     var monitorRequest by mutableIntStateOf(0)
     var live = Recording()
@@ -242,6 +245,7 @@ class Monitor : Application() {
                         it.nameWithoutExtension !in parts
                 }
                 .count { !it.delete() }
+        historyVersion++
         record(
             if (failures == 0) "Recordings deleted" else "$failures recordings could not be deleted"
         )
@@ -258,6 +262,7 @@ class Monitor : Application() {
                 segment.write(out)
                 out.flush()
                 file.finishWrite(stream)
+                historyVersion++
             } catch (e: Exception) {
                 file.failWrite(stream)
                 throw e
@@ -338,7 +343,7 @@ class Monitor : Application() {
                     if (radio.running) {
                         radio.pulse()
                         service?.syncPower()
-                        if (service != null) notices.notify(1, notification())
+                        service?.refreshNotification()
                         changed()
                     }
                     handler.postDelayed(this, 1000)
@@ -347,7 +352,7 @@ class Monitor : Application() {
         )
     }
 
-    fun notification(loss: Boolean = false): Notification {
+    fun notificationText(loss: Boolean = false): Pair<String, String> {
         val r = live.rows.lastOrNull()?.takeIf { radio.active && tick() - it.tick < 15000 }
         val msg =
             if (loss) "Bluetooth connection lost"
@@ -355,6 +360,14 @@ class Monitor : Application() {
                 "Waiting for fresh readings"
             else if (r == null) radio.state
             else "OUT1 ${r.one.w.f()} W   •   OUT2 ${r.two.w.f()} W   •   ${live.total.f(3)} Wh"
+        return (if (r == null || loss) "Cuktech" else "Cuktech · ${r.w.f()} W") to msg
+    }
+
+    fun notification(
+        loss: Boolean = false,
+        content: Pair<String, String> = notificationText(loss),
+    ): Notification {
+        val (title, msg) = content
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val view =
             Intent(this, MainActivity::class.java)
@@ -363,7 +376,7 @@ class Monitor : Application() {
         val stop = Intent(this, CableService::class.java).setAction("stop")
         return Notification.Builder(this, if (loss) "loss" else "live")
             .setSmallIcon(R.drawable.bolt)
-            .setContentTitle(if (r == null || loss) "Cuktech" else "Cuktech · ${r.w.f()} W")
+            .setContentTitle(title)
             .setContentText(msg)
             .setOnlyAlertOnce(!loss)
             .setOngoing(!loss)
@@ -398,6 +411,16 @@ class CableService : Service() {
     var recovering by mutableStateOf(false)
         private set
 
+    private var lastNotification: Pair<String, String>? = null
+
+    fun refreshNotification(): Boolean {
+        val text = m.notificationText()
+        if (text == lastNotification) return false
+        m.notices.notify(1, m.notification(content = text))
+        lastNotification = text
+        return true
+    }
+
     private var renew = 0L
 
     fun syncPower() {
@@ -428,7 +451,9 @@ class CableService : Service() {
             return START_NOT_STICKY
         }
         try {
-            startForeground(1, m.notification())
+            val text = m.notificationText()
+            startForeground(1, m.notification(content = text))
+            lastNotification = text
         } catch (e: SecurityException) {
             m.radio.stop("Check Nearby devices permission")
             stopSelf()

@@ -48,6 +48,20 @@ class RecordingTest {
     }
 
     @Test
+    fun notificationOnlyUpdatesForVisibleChanges() {
+        val app = m
+        val controller = startRecording()
+        val service = controller.get()
+        assertFalse(service.refreshNotification())
+        val last = app.live.rows.last()
+        app.add(last.copy(time = last.time + 1000, tick = last.tick + 1000, one = Port(10.0, 2.0)))
+        assertTrue(service.refreshNotification())
+        assertFalse(service.refreshNotification())
+        app.radio.stop()
+        controller.destroy()
+    }
+
+    @Test
     fun foregroundOnly() {
         val app = m
         val controller = startRecording()

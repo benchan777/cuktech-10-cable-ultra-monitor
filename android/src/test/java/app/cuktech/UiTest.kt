@@ -78,6 +78,17 @@ class UiTest {
         ui.onNodeWithText("Reset session").performClick()
         ui.onNodeWithText("Save and reset").performClick()
         ui.onNodeWithText("Sessions").performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val expand = ui.onNodeWithContentDescription("Expand session")
+        val collapsed = expand.fetchSemanticsNode().boundsInRoot.height
+        ui.onNodeWithText("Export CSV").assertDoesNotExist()
+        expand.performClick()
+        ui.onNodeWithText("Export CSV").assertExists()
+        ui.onNodeWithContentDescription("Collapse session").performClick()
+        ui.onNodeWithText("Export CSV").assertDoesNotExist()
+        Assert.assertEquals(collapsed, expand.fetchSemanticsNode().boundsInRoot.height, 1f)
         ui.onNodeWithText("Select all").performClick()
         ui.onNodeWithText("Delete selected (1)").performClick()
         ui.onNodeWithText("Delete").performClick()

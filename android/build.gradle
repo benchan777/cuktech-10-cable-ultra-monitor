@@ -10,8 +10,15 @@ android {
     defaultConfig {
         minSdk 31
         targetSdk 35
-        versionCode 8
-        versionName '0.19.1-beta1'
+        versionCode 9
+        versionName '0.20.0-beta1'
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
     }
     buildFeatures { compose true; buildConfig true }
     compileOptions {

@@ -4,12 +4,17 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -19,10 +24,12 @@ import kotlinx.coroutines.withContext
 fun History(scroll: LazyListState) {
     val m = model()
     val host = LocalHost.current
-    val files = m.history()
+    val files = remember(m.historyVersion) { m.history() }
     val locked = if (m.radio.running || m.demo || m.saveError) m.segment.id else null
     val eligible =
-        files.map { it.nameWithoutExtension }.filter { it != locked && it !in m.parts }.toSet()
+        remember(files, locked, m.parts.toSet()) {
+            files.map { it.nameWithoutExtension }.filter { it != locked && it !in m.parts }.toSet()
+        }
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
     val selected = chosen.intersect(eligible)
@@ -48,7 +55,7 @@ fun History(scroll: LazyListState) {
             }
         LazyColumn(
             state = scroll,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             items(files, key = { it.name }) { file ->
@@ -67,70 +74,173 @@ fun History(scroll: LazyListState) {
                         }
                     }
                 val rec = if (active) model().segment else stored
-                Panel {
-                    Line {
-                        Checkbox(
-                            id in selected,
-                            { chosen = if (it) chosen + id else chosen - id },
-                            enabled = !active && id !in m.parts,
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Title(date(rec?.rows?.firstOrNull()?.time ?: file.lastModified()))
-                            Small(
-                                when {
-                                    active -> "Active · locked"
-                                    id in m.parts -> "Earlier segment · locked"
-                                    failed -> "Unable to read session"
-                                    rec == null -> "Loading recording"
-                                    rec.demo -> "Demo"
-                                    else -> "Cable"
-                                }
-                            )
-                        }
-                        if (rec != null)
-                            TextButton({ open = !open }) { Text(if (open) "Close" else "Details") }
-                    }
-                    if (rec != null) {
-                        Text(
+                val protected = active || id in m.parts
+                val fallback = remember(file) { file.lastModified() }
+                val time = rec?.rows?.firstOrNull()?.time ?: fallback
+                val timestamp = remember(time) { date(time, "MMM d · HH:mm") }
+                val name =
+                    when {
+                        failed -> "Unable to read session"
+                        rec == null -> "Loading recording"
+                        rec.demo -> "Demo"
+                        else ->
                             rec.devices.keys
                                 .joinToString(" + ") { m.alias(it) }
-                                .ifBlank { "Unidentified device" },
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        Line {
-                            Reading(
-                                rec.total.f(3) + " Wh",
-                                Modifier.weight(1f),
-                                MaterialTheme.typography.titleMedium,
-                                align = androidx.compose.ui.text.style.TextAlign.Start,
-                            )
-                            Reading(
-                                (rec.seconds / 60).f() + " min",
-                                Modifier.weight(1f),
-                                MaterialTheme.typography.titleMedium,
-                            )
+                                .ifBlank { "Unidentified device" }
+                    }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Column {
+                        Row(
+                            full.padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (protected)
+                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        if (active) "Active · locked"
+                                        else "Earlier segment · locked",
+                                        Modifier.size(18.dp),
+                                        tint =
+                                            if (active) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            else
+                                Checkbox(
+                                    id in selected,
+                                    { chosen = if (it) chosen + id else chosen - id },
+                                )
+                            Row(
+                                Modifier.weight(1f)
+                                    .clickable(
+                                        enabled = rec != null,
+                                        onClickLabel =
+                                            if (open) "Collapse session" else "Expand session",
+                                    ) {
+                                        open = !open
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    val total = rec?.let { it.total.f(3) + " Wh" } ?: "—"
+                                    val duration =
+                                        rec?.let { (it.seconds / 60).f() + " min" } ?: "—"
+                                    val first = "OUT1  " + (rec?.let { it.wh1.f(3) + " Wh" } ?: "—")
+                                    val second =
+                                        "OUT2  " + (rec?.let { it.wh2.f(3) + " Wh" } ?: "—")
+                                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                                    val small = MaterialTheme.typography.bodySmall
+                                    val title = MaterialTheme.typography.titleMedium
+                                    BoxWithConstraints(full) {
+                                        if (maxWidth < scaled(232))
+                                            Column {
+                                                Text(
+                                                    name,
+                                                    style = title,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Small(timestamp)
+                                                Line {
+                                                    Reading(
+                                                        total,
+                                                        Modifier.weight(1f),
+                                                        title,
+                                                        align = TextAlign.Start,
+                                                    )
+                                                    Reading(
+                                                        duration,
+                                                        Modifier.weight(1f),
+                                                        small,
+                                                        muted,
+                                                    )
+                                                }
+                                                Reading(first, full, small, ink(0), TextAlign.Start)
+                                                Reading(
+                                                    second,
+                                                    full,
+                                                    small,
+                                                    ink(1),
+                                                    TextAlign.Start,
+                                                )
+                                            }
+                                        else
+                                            Column {
+                                                Line {
+                                                    Text(
+                                                        name,
+                                                        Modifier.weight(1f),
+                                                        style = title,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Reading(
+                                                        total,
+                                                        Modifier.width(scaled(100)),
+                                                        title,
+                                                    )
+                                                }
+                                                Line {
+                                                    Reading(
+                                                        timestamp,
+                                                        Modifier.weight(1.3f),
+                                                        small,
+                                                        muted,
+                                                        TextAlign.Start,
+                                                    )
+                                                    Reading(
+                                                        duration,
+                                                        Modifier.weight(1f),
+                                                        small,
+                                                        muted,
+                                                    )
+                                                }
+                                                Line {
+                                                    Reading(
+                                                        first,
+                                                        Modifier.weight(1f),
+                                                        small,
+                                                        ink(0),
+                                                        TextAlign.Start,
+                                                    )
+                                                    Reading(
+                                                        second,
+                                                        Modifier.weight(1f),
+                                                        small,
+                                                        ink(1),
+                                                    )
+                                                }
+                                            }
+                                    }
+                                }
+                                Icon(
+                                    if (open) Icons.Default.KeyboardArrowUp
+                                    else Icons.Default.KeyboardArrowDown,
+                                    if (open) "Collapse session" else "Expand session",
+                                    Modifier.width(32.dp),
+                                )
+                            }
                         }
-                        Line {
-                            Reading(
-                                "OUT1  " + rec.wh1.f(3) + " Wh",
-                                Modifier.weight(1f),
-                                MaterialTheme.typography.bodyMedium,
-                                ink(0),
-                                androidx.compose.ui.text.style.TextAlign.Start,
-                            )
-                            Reading(
-                                "OUT2  " + rec.wh2.f(3) + " Wh",
-                                Modifier.weight(1f),
-                                MaterialTheme.typography.bodyMedium,
-                                ink(1),
-                            )
-                        }
-                        Chart(rec, true, !open)
-                        if (open) {
-                            Stats(rec)
-                            FilledTonalButton({ host.export(rec.csv()) }) { Text("Export CSV") }
-                        }
+                        if (open && rec != null)
+                            Column(
+                                full.padding(horizontal = 14.dp).padding(bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HorizontalDivider()
+                                Text(name)
+                                Small(date(time))
+                                Chart(rec, history = true)
+                                Stats(rec)
+                                FilledTonalButton({ host.export(rec.csv()) }) { Text("Export CSV") }
+                            }
                     }
                 }
             }
