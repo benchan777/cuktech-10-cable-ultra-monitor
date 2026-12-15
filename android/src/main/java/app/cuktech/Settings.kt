@@ -154,6 +154,31 @@ fun Preferences() {
         Choose(options, options.indexOf(m.text("theme", "System"))) { m.set("theme", options[it]) }
         Toggle("Use wallpaper colors", m.pref("dynamic", true)) { m.set("dynamic", it) }
     }
+    Group("Background recording", true) {
+        Line {
+            Text("Service", Modifier.weight(1f))
+            Text(m.recordingStatus(), color = MaterialTheme.colorScheme.primary)
+        }
+        Toggle("Keep recording in background", m.backgroundEnabled) { m.allowBackground(it) }
+        Small(
+            if (m.backgroundEnabled) "Recording continues when you switch apps or lock your phone."
+            else
+                "Leaving the app or locking your phone saves the session and disconnects Bluetooth."
+        )
+        Toggle("Stop when removed from Recents", m.stopOnRemoval, enabled = m.backgroundEnabled) {
+            m.set("stopOnRemoval", it)
+        }
+        HorizontalDivider()
+        FilledTonalButton(onClick = { r.stop() }, enabled = m.canStop, modifier = full) {
+            Text("Stop recording")
+        }
+        Small("Saves the session and disconnects Bluetooth. Charging continues.")
+        if (m.saveError)
+            Text(
+                "Could not save the session. Export CSV before closing the app.",
+                color = MaterialTheme.colorScheme.error,
+            )
+    }
     Group("Connection", true) {
         Toggle("Connect on launch", m.pref("launch", true)) { m.set("launch", it) }
         Toggle("Automatically reconnect", m.pref("reconnect", true)) {
@@ -272,5 +297,5 @@ fun Preferences() {
         }
         Small("Demo data is simulated. Exiting discards the unsaved segment.")
     }
-    Small("Cuktech for Android · 0.15.0 beta 1")
+    Small("Cuktech for Android · 0.16.0 beta 1")
 }

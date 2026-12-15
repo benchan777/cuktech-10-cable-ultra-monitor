@@ -2,7 +2,7 @@
 
 A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Extended background recording still needs an overnight test on a physical phone.
 
-## Monitor in 0.15.0 beta 1
+## Monitor in 0.16.0 beta 1
 
 Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside the graph to inspect a reading. The gear opens **Settings**. Back returns to the previous page.
 
@@ -15,7 +15,7 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.15.0-beta1) on Android 12 or later. Use **Explore demo** to try the UI without Bluetooth permissions.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.16.0-beta1) on Android 12 or later. Use **Explore demo** to try the UI without Bluetooth permissions.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
@@ -34,6 +34,11 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 Session files, preferences and keys are local to each installation. An APK signed with a different key cannot update this installation in place. Export important sessions before uninstalling.
 
 ## Background recording
+
+Open **Settings → Background recording** to check service status or tap **Stop recording**. Stopping saves the current session, disconnects Bluetooth and leaves the app open. Charging continues. To start another session, return to Monitor and scan again.
+
+- **Keep recording in background** is on by default. Turn it off to save and disconnect when the app leaves the screen, including when you lock the phone. Rotating the screen keeps the session running.
+- **Stop when removed from Recents** is off by default. Turn it on to keep recording when you switch apps or lock the phone and stop when you swipe Cuktech away in Recents. This preference is remembered while background recording is disabled.
 
 Connect and wait for live power before locking your phone or switching apps. Allow notifications to see both outputs and total energy, reopen Monitor or tap **Disconnect**. Denying notification permission hides these controls from the notification drawer. Connection loss alerts are optional.
 

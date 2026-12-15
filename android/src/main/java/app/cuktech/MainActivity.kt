@@ -163,8 +163,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        m.foreground = false
-        if (m.radio.active) m.save()
+        m.leaveScreen(isChangingConfigurations)
         super.onStop()
     }
 }
@@ -232,7 +231,12 @@ fun Line(content: @Composable RowScope.() -> Unit) =
 fun Toggle(label: String, on: Boolean, enabled: Boolean = true, action: (Boolean) -> Unit) {
     Row(full.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(on, action, enabled = enabled)
+        Switch(
+            on,
+            action,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
     }
 }
 

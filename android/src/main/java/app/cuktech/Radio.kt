@@ -231,7 +231,7 @@ class Radio(val m: Monitor) {
     }
 
     fun report() = buildString {
-        appendLine("Cuktech Android 0.15.0 beta 1 · C2C615U · $state")
+        appendLine("Cuktech Android 0.16.0 beta 1 · C2C615U · $state")
         appendLine("Firmware $firmware · ${target?.info.orEmpty()}\n$info")
         previous.forEach { (k, data) ->
             appendLine(

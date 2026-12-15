@@ -27,8 +27,8 @@ class RecordingTest {
             battery1 = 65,
         )
 
-    @Test
-    fun backgroundService() {
+    private fun startRecording():
+        org.robolectric.android.controller.ServiceController<CableService> {
         val app = m
         val controller = org.robolectric.Robolectric.buildService(CableService::class.java).create()
         val service = controller.get()
@@ -43,6 +43,52 @@ class RecordingTest {
         val intent = android.content.Intent(app, CableService::class.java)
         assertEquals(android.app.Service.START_STICKY, service.onStartCommand(intent, 0, 1))
         assertEquals("Disconnect", app.notification().actions.single().title)
+        assertEquals("Recording", app.recordingStatus())
+        return controller
+    }
+
+    @Test
+    fun foregroundOnly() {
+        val app = m
+        val controller = startRecording()
+        app.allowBackground(false)
+        assertTrue(app.radio.running)
+        app.leaveScreen(true)
+        assertTrue(app.radio.running)
+        app.leaveScreen(false)
+        assertFalse(app.radio.running)
+        assertNull(app.recoveryAddress())
+        assertEquals(1, app.load(app.history().single()).samples)
+        controller.destroy()
+        assertEquals("Stopped", app.recordingStatus())
+    }
+
+    @Test
+    fun removalPolicy() {
+        val app = m
+        val controller = startRecording()
+        assertTrue(app.backgroundEnabled)
+        assertFalse(app.stopOnRemoval)
+        app.leaveScreen(false)
+        controller.get().onTaskRemoved(null)
+        assertTrue(app.radio.running)
+        app.foreground = true
+        app.set("stopOnRemoval", true)
+        app.leaveScreen(false)
+        assertTrue(app.radio.running)
+        controller.get().onTaskRemoved(null)
+        assertFalse(app.radio.running)
+        assertFalse(org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock().isHeld)
+        assertEquals(1, app.load(app.history().single()).samples)
+        controller.destroy()
+    }
+
+    @Test
+    fun backgroundService() {
+        val app = m
+        val controller = startRecording()
+        val service = controller.get()
+        val intent = android.content.Intent(app, CableService::class.java)
         app.foreground = false
         val lock = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()
         assertTrue(lock.isHeld)

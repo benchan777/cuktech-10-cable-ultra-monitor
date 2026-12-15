@@ -13,6 +13,28 @@ class UiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun recordingSettings() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Background recording").assertIsDisplayed()
+        ui.onNodeWithText("Stopped").assertExists()
+        ui.onNodeWithText("Stop recording").assertIsNotEnabled()
+        val background = ui.onNodeWithContentDescription("Keep recording in background")
+        val removal = ui.onNodeWithContentDescription("Stop when removed from Recents")
+        removal.assertIsOff().performClick()
+        background.assertIsOn().performClick()
+        removal.assertIsNotEnabled()
+        background.performClick()
+        removal.assertIsEnabled().assertIsOn()
+        ui.runOnIdle {
+            ui.activity.m.radio.running = true
+            ui.activity.m.changed()
+        }
+        ui.onNodeWithText("Stop recording").performScrollTo().assertIsEnabled().performClick()
+        ui.onNodeWithText("Stopped").assertExists()
+        ui.onNodeWithText("Stop recording").assertIsNotEnabled()
+    }
+
+    @Test
     fun demoFlow() {
         ui.onNodeWithText("Explore demo").performClick()
         ui.onNodeWithText("65%").assertExists()

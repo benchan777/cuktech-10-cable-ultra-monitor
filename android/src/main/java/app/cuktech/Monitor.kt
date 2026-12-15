@@ -110,12 +110,13 @@ class Monitor : Application() {
     fun checkpoint(address: String) {
         if (segment.rows.isEmpty() || demo) return
         parts.add(segment.id)
-        if (pref("reconnect", true) && prefs.contains("key.$address"))
+        if (backgroundEnabled && pref("reconnect", true) && prefs.contains("key.$address"))
             prefs.edit().putString("resume", "$boot|$address|" + parts.joinToString(",")).apply()
         else clearCheckpoint()
     }
 
     fun recoveryAddress(): String? {
+        if (!backgroundEnabled) return null
         val fields = text("resume").split('|')
         if (
             fields.size != 3 || boot < 0 || fields[0] != boot.toString() || !pref("reconnect", true)
@@ -157,7 +158,41 @@ class Monitor : Application() {
         return true
     }
 
-    var service: CableService? = null
+    var service by mutableStateOf<CableService?>(null)
+    val backgroundEnabled
+        get() = pref("backgroundRecording", true)
+
+    val stopOnRemoval
+        get() = pref("stopOnRemoval")
+
+    val canStop
+        get() = radio.running || service?.recovering == true
+
+    fun allowBackground(enabled: Boolean) {
+        set("backgroundRecording", enabled)
+        if (!enabled) {
+            clearCheckpoint()
+            if (service?.recovering == true || !foreground && radio.running) radio.stop()
+        } else if (radio.active) save()
+    }
+
+    fun leaveScreen(changingConfiguration: Boolean) {
+        if (changingConfiguration) return
+        if (!backgroundEnabled && canStop) radio.stop() else if (radio.active) save()
+        foreground = false
+    }
+
+    fun recordingStatus(): String =
+        when {
+            service?.recovering == true -> "Restoring session"
+            !radio.running -> if (service == null) "Stopped" else "Stopping"
+            service == null -> "Starting"
+            !radio.active -> radio.state
+            live.rows.lastOrNull()?.let { tick() - it.tick < 15000 } == true &&
+                resumeAddress == null -> "Recording"
+            else -> "Waiting for readings"
+        }
+
     val log = ArrayDeque<String>()
 
     fun record(msg: String) {
@@ -363,11 +398,20 @@ class CableService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Cuktech:Recording")
             .apply { setReferenceCounted(false) }
     }
+    var recovering by mutableStateOf(false)
+        private set
+
     private var renew = 0L
 
     fun syncPower() {
         val last = m.live.rows.lastOrNull()
-        if (!m.foreground && m.radio.active && last != null && tick() - last.tick < 15000) {
+        if (
+            m.backgroundEnabled &&
+                !m.foreground &&
+                m.radio.active &&
+                last != null &&
+                tick() - last.tick < 15000
+        ) {
             if (tick() >= renew || !cpu.isHeld) {
                 cpu.acquire(60000L)
                 renew = tick() + 30000L
@@ -394,15 +438,23 @@ class CableService : Service() {
             return START_NOT_STICKY
         }
         m.service = this
-        if (resume != null)
+        if (resume != null) {
+            recovering = true
             scope.launch {
                 if (m.restore(resume)) m.radio.scan(resume) else if (!m.radio.running) stopSelf()
+                recovering = false
             }
+        }
         return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (m.radio.active) m.save()
+        if (m.stopOnRemoval || !m.backgroundEnabled) {
+            scope.cancel()
+            recovering = false
+            m.radio.stop()
+            stopSelf()
+        } else if (m.radio.active) m.save()
         super.onTaskRemoved(rootIntent)
     }
 
