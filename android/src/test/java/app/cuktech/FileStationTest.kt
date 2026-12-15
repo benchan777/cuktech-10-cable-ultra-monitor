@@ -149,4 +149,55 @@ class FileStationTest {
             target.copy(pin = List(32) { "AB" }.joinToString(":")).validated().pin,
         )
     }
+
+    @Test
+    fun syncUsesTrustedDeviceAndPaginates() {
+        for (device in listOf(null, "mock-device")) {
+            val transport = NasTransport { _, fields, _ ->
+                val data = JSONObject()
+                when (fields["method"]) {
+                    "query" ->
+                        for (api in fields.getValue("query").split(",")) data.put(
+                            api,
+                            JSONObject("""{"minVersion":1,"maxVersion":7,"path":"entry.cgi"}"""),
+                        )
+                    "login" -> {
+                        assertEquals("Cuktech Android", fields["device_name"])
+                        if (device == null) {
+                            assertEquals("yes", fields["enable_device_token"])
+                            assertEquals("001234", fields["otp_code"])
+                            data.put("did", "mock-device")
+                        } else {
+                            assertFalse("otp_code" in fields)
+                            assertEquals(device, fields["device_id"])
+                        }
+                        data.put("sid", "sid")
+                    }
+                    "list" -> {
+                        val n = fields.getValue("offset").toInt()
+                        assertTrue(n in 0..1)
+                        data
+                            .put("total", 2)
+                            .put("offset", n)
+                            .put(
+                                "files",
+                                JSONArray()
+                                    .put(JSONObject().put("name", "file$n").put("isdir", false)),
+                            )
+                    }
+                    "logout" -> assertEquals("sid", fields["_sid"])
+                    else -> error("unexpected")
+                }
+                JSONObject().put("success", true).put("data", data).toString().toByteArray()
+            }
+            FileStation(target, transport).synchronize(
+                password,
+                if (device == null) "001234" else "",
+                device,
+                { assertEquals(if (device == null) "mock-device" else null, it) },
+            ) {
+                assertEquals(setOf("file0", "file1"), it.names())
+            }
+        }
+    }
 }

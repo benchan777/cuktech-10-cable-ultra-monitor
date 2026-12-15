@@ -13,7 +13,7 @@ import javax.net.ssl.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class NasError(val detail: String) : Exception(detail)
+internal class NasError(val detail: String, val authFailure: Boolean = false) : Exception(detail)
 
 internal data class NasTarget(
     val ip: String,
@@ -217,8 +217,11 @@ internal class NasHttps(private val target: NasTarget) : NasTransport {
                 while (true) {
                     val n = stream.read(buffer)
                     if (n < 0) break
-                    if (output.size() + n > 262144)
-                        throw NasError("Unexpectedly large test response.")
+                    if (
+                        output.size() + n >
+                            (if (fields["method"] == "download") MAX_SYNC_BYTES else 262144)
+                    )
+                        throw NasError("Response exceeds the transfer limit.")
                     output.write(buffer, 0, n)
                 }
                 output.toByteArray()
@@ -231,7 +234,8 @@ internal class NasHttps(private val target: NasTarget) : NasTransport {
 
 internal class NasResult(val success: Boolean, val message: String)
 
-internal class FileStation(private val target: NasTarget, private val http: NasTransport) {
+internal class FileStation(private val target: NasTarget, private val http: NasTransport) :
+    SyncFolder {
     private val auth = "SYNO.API.Auth"
     private val list = "SYNO.FileStation.List"
     private val upload = "SYNO.FileStation.Upload"
@@ -264,7 +268,8 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
                     code in listOf(105, 407) ->
                         "Check File Station and folder permissions (code $code)."
                     else -> "File Station error $code."
-                }
+                },
+                login,
             )
         }
         return reply.optJSONObject("data") ?: JSONObject()
@@ -284,6 +289,157 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
             file,
         )
 
+    private fun open(
+        password: String,
+        otp: String,
+        device: String?,
+        enroll: Boolean,
+        progress: (String) -> Unit,
+    ): String? {
+        val info =
+            parse(
+                http.send(
+                    "query.cgi",
+                    mapOf(
+                        "api" to "SYNO.API.Info",
+                        "version" to "1",
+                        "method" to "query",
+                        "query" to apis.joinToString(","),
+                    ),
+                    null,
+                )
+            )
+        for (api in apis) {
+            val description =
+                info.optJSONObject(api) ?: throw NasError("DSM did not advertise $api.")
+            val version = if (api == auth) 6 else 2
+            val endpoint = description.getString("path")
+            if (
+                version !in description.getInt("minVersion")..description.getInt("maxVersion") ||
+                    !endpoint.matches(Regex("[A-Za-z0-9_-]+[.]cgi"))
+            )
+                throw NasError("Unsupported $api endpoint or version.")
+            paths[api] = endpoint
+        }
+        progress("DSM sign-in")
+        val login =
+            parse(
+                request(
+                    auth,
+                    "login",
+                    mapOf(
+                        "account" to target.user,
+                        "passwd" to password,
+                        "session" to "FileStation",
+                        "format" to "sid",
+                        "enable_syno_token" to "yes",
+                    ) +
+                        when {
+                            device != null ->
+                                mapOf("device_name" to "Cuktech Android", "device_id" to device)
+                            enroll ->
+                                mapOf(
+                                    "otp_code" to otp,
+                                    "enable_device_token" to "yes",
+                                    "device_name" to "Cuktech Android",
+                                )
+                            else -> mapOf("otp_code" to otp)
+                        },
+                ),
+                true,
+            )
+        val sid = login.getString("sid")
+        if (sid.isBlank()) throw NasError("DSM returned an empty session.")
+        session = mapOf("_sid" to sid)
+        login
+            .optString("synotoken")
+            .takeIf { it.isNotBlank() }
+            ?.let { session += "SynoToken" to it }
+
+        return login.optString("did").takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    fun synchronize(
+        password: String,
+        otp: String,
+        device: String?,
+        enrolled: (String?) -> Unit,
+        run: (SyncFolder) -> Unit,
+    ) {
+        try {
+            val did = open(password, otp, device, device == null) {}
+            enrolled(did)
+            run(this)
+        } finally {
+            if (session.isNotEmpty()) {
+                try {
+                    parse(request(auth, "logout", mapOf("session" to "FileStation")))
+                } finally {
+                    session = emptyMap()
+                }
+            }
+        }
+    }
+
+    override fun names(): Set<String> {
+        val result = mutableSetOf<String>()
+        var offset = 0
+        do {
+            val data =
+                parse(
+                    request(
+                        list,
+                        "list",
+                        mapOf(
+                            "folder_path" to JSONObject.quote(target.folder),
+                            "limit" to "100",
+                            "offset" to offset.toString(),
+                            "sort_by" to "name",
+                            "sort_direction" to "asc",
+                        ),
+                    )
+                )
+            val items = data.getJSONArray("files")
+            val total = data.getInt("total")
+            require(total in 0..100000 && data.optInt("offset", offset) == offset)
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                if (!item.getBoolean("isdir")) result.add(item.getString("name"))
+            }
+            offset += items.length()
+            if (offset >= total) break
+            require(items.length() > 0)
+        } while (true)
+        return result
+    }
+
+    private fun remotePath(name: String) = JSONArray().put(target.folder + "/" + name).toString()
+
+    override fun fetch(name: String): ByteArray {
+        val bytes =
+            request(download, "download", mapOf("path" to remotePath(name), "mode" to "download"))
+        if (bytes.firstOrNull() == 123.toByte() && bytes.size < 4096) {
+            val error = runCatching { JSONObject(bytes.decodeToString()) }.getOrNull()
+            if (error?.opt("success") == false) parse(bytes)
+        }
+        return bytes
+    }
+
+    override fun put(name: String, bytes: ByteArray) {
+        parse(
+            request(
+                upload,
+                "upload",
+                mapOf("path" to target.folder, "create_parents" to "false"),
+                name to bytes,
+            )
+        )
+    }
+
+    override fun remove(name: String) {
+        parse(request(delete, "delete", mapOf("path" to remotePath(name), "recursive" to "false")))
+    }
+
     fun test(password: String, otp: String, progress: (String) -> Unit): NasResult {
         var stage = "HTTPS and API discovery"
         val file = "cuktech-test-${UUID.randomUUID()}.txt"
@@ -294,57 +450,7 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
         var logoutError = ""
         try {
             progress(stage)
-            val info =
-                parse(
-                    http.send(
-                        "query.cgi",
-                        mapOf(
-                            "api" to "SYNO.API.Info",
-                            "version" to "1",
-                            "method" to "query",
-                            "query" to apis.joinToString(","),
-                        ),
-                        null,
-                    )
-                )
-            for (api in apis) {
-                val description =
-                    info.optJSONObject(api) ?: throw NasError("DSM did not advertise $api.")
-                val version = if (api == auth) 6 else 2
-                val endpoint = description.getString("path")
-                if (
-                    version !in
-                        description.getInt("minVersion")..description.getInt("maxVersion") ||
-                        !endpoint.matches(Regex("[A-Za-z0-9_-]+[.]cgi"))
-                )
-                    throw NasError("Unsupported $api endpoint or version.")
-                paths[api] = endpoint
-            }
-            stage = "DSM sign-in"
-            progress(stage)
-            val login =
-                parse(
-                    request(
-                        auth,
-                        "login",
-                        mapOf(
-                            "account" to target.user,
-                            "passwd" to password,
-                            "session" to "FileStation",
-                            "format" to "sid",
-                            "enable_syno_token" to "yes",
-                            "otp_code" to otp,
-                        ),
-                    ),
-                    true,
-                )
-            val sid = login.getString("sid")
-            if (sid.isBlank()) throw NasError("DSM returned an empty session.")
-            session = mapOf("_sid" to sid)
-            login
-                .optString("synotoken")
-                .takeIf { it.isNotBlank() }
-                ?.let { session += "SynoToken" to it }
+            open(password, otp, null, false, progress)
             stage = "Folder access"
             progress(stage)
             val listing =

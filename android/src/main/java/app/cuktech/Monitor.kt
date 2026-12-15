@@ -77,6 +77,13 @@ class Vault(private val prefs: SharedPreferences) {
 
 class Monitor : Application() {
     val prefs by lazy { getSharedPreferences("local", MODE_PRIVATE) }
+    internal val sync by lazy { SyncController(this) }
+
+    fun historyChanged() {
+        historyVersion++
+        changed()
+    }
+
     val vault by lazy { Vault(prefs) }
     val radio by lazy { Radio(this) }
     val handler = Handler(Looper.getMainLooper())
@@ -112,6 +119,7 @@ class Monitor : Application() {
         clearCheckpoint()
         parts.clear()
         resumeAddress = null
+        handler.post { sync.changed() }
     }
 
     fun checkpoint(address: String) {
@@ -235,6 +243,8 @@ class Monitor : Application() {
             prefs.edit().remove(key).apply()
             changed()
         } else set(key, name)
+        sync.library?.rename(id)
+        sync.changed()
     }
 
     fun history() =
@@ -259,13 +269,15 @@ class Monitor : Application() {
                         it.nameWithoutExtension !in parts
                 }
                 .count { file ->
-                    if (!file.delete()) true
+                    if (!(sync.library?.deleteLocal(file.nameWithoutExtension) ?: file.delete()))
+                        true
                     else {
                         prefs.edit().remove("recordingName.${file.nameWithoutExtension}").apply()
                         false
                     }
                 }
         historyVersion++
+        sync.changed()
         record(
             if (failures == 0) "Recordings deleted" else "$failures recordings could not be deleted"
         )
@@ -329,6 +341,7 @@ class Monitor : Application() {
         } finally {
             historyVersion++
             merging = false
+            sync.changed()
         }
     }
 
@@ -382,6 +395,7 @@ class Monitor : Application() {
         } finally {
             historyVersion++
             merging = false
+            sync.changed()
         }
     }
 
@@ -502,6 +516,7 @@ class Monitor : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        handler.post { sync.ensureSchedule() }
         notices.createNotificationChannel(
             NotificationChannel("live", "Power monitor", NotificationManager.IMPORTANCE_LOW)
         )

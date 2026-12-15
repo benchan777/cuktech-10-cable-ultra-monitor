@@ -66,23 +66,44 @@ internal class NasStore(private val prefs: SharedPreferences) {
         check(
             prefs
                 .edit()
+                .remove("device")
                 .putString("target", encoded)
                 .putString("secret", Base64.encodeToString(payload, Base64.NO_WRAP))
                 .commit()
         )
     }
 
-    fun password(target: NasTarget): String {
+    private fun decrypt(target: NasTarget, field: String): String {
         check(target == target())
-        val bytes = Base64.decode(prefs.getString("secret", null)!!, Base64.NO_WRAP)
+        val bytes = Base64.decode(prefs.getString(field, null)!!, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(
             Cipher.DECRYPT_MODE,
             keys().getKey(alias, null),
             GCMParameterSpec(128, bytes, 0, 12),
         )
-        cipher.updateAAD(target.encode().toByteArray())
+        cipher.updateAAD((target.encode() + if (field == "device") "/device" else "").toByteArray())
         return cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString()
+    }
+
+    fun password(target: NasTarget) = decrypt(target, "secret")
+
+    fun device(target: NasTarget) =
+        if (prefs.contains("device")) decrypt(target, "device") else null
+
+    fun rememberDevice(target: NasTarget, did: String?) {
+        check(target == target())
+        if (did == null) {
+            check(prefs.edit().remove("device").commit())
+            return
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, keys().getKey(alias, null))
+        cipher.updateAAD((target.encode() + "/device").toByteArray())
+        val bytes = cipher.iv + cipher.doFinal(did.toByteArray())
+        check(
+            prefs.edit().putString("device", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit()
+        )
     }
 
     fun clear() {
@@ -92,6 +113,7 @@ internal class NasStore(private val prefs: SharedPreferences) {
 }
 
 internal class NasModel(app: Application) : AndroidViewModel(app) {
+    val sync = (app as Monitor).sync
     private val store = NasStore(app.getSharedPreferences("fileStation", 0))
     private var saved by mutableStateOf(runCatching { store.target() }.getOrNull())
     var target by mutableStateOf(saved ?: initialNas)
@@ -158,7 +180,8 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun forget() {
-        if (busy) return
+        if (busy || sync.busy) return
+        sync.disconnect()
         busy = true
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { store.clear() }.isSuccess }
@@ -173,7 +196,7 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun runTest(password: String, otp: String, rememberPassword: Boolean) {
-        if (busy) return
+        if (busy || sync.busy || sync.enabled) return
         val dest =
             try {
                 target.validated()
@@ -236,7 +259,8 @@ internal fun NasSettings(vm: NasModel) {
     var password by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
     var save by remember { mutableStateOf(false) }
-    val enabled = !vm.busy
+    val sync = vm.sync
+    val enabled = !vm.busy && !sync.busy
     fun edit(dest: NasTarget) {
         if (dest != target) {
             password = ""
@@ -245,9 +269,12 @@ internal fun NasSettings(vm: NasModel) {
             vm.edit(dest)
         }
     }
-    Small(
-        "Connection test only. Recordings stay on this phone. Use a dedicated DSM account with access to one folder."
-    )
+    if (vm.hasSaved && (vm.matches || sync.enabled)) {
+        SyncControls(sync, vm, enabled)
+        if (sync.enabled) return
+        HorizontalDivider()
+    }
+    Small("Use a dedicated DSM account. Save a successful connection to enable recording sync.")
     NasField("NAS IPv4 address", target.ip, enabled) { edit(target.copy(ip = it)) }
     NasField("HTTPS port", target.port, enabled, KeyboardType.Number) {
         edit(target.copy(port = it))
@@ -375,4 +402,64 @@ private fun NasField(
             if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         singleLine = true,
     )
+}
+
+@Composable
+private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
+    var code by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf(false) }
+    Text(
+        if (sync.enabled) "Two-way recording sync" else "Sync saved recordings",
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Small(vm.target.folder)
+    if (sync.enabled) {
+        if (sync.status.isNotEmpty()) Text(sync.status, style = MaterialTheme.typography.bodyMedium)
+        if (sync.busy) LinearProgressIndicator(modifier = full)
+        Small(
+            "Last successful sync · " +
+                if (sync.last > 0) date(sync.last, "MMM d, yyyy · h:mm a") else "Never"
+        )
+        Small("Pending local changes · ${sync.pending}")
+        Toggle(
+            "Automatic sync",
+            sync.auto && sync.trusted,
+            enabled && sync.trusted,
+            "Sync after saving and roughly every 15 minutes when online. Deletions sync across devices.",
+        ) {
+            sync.automatic(it)
+        }
+    } else
+        Small(
+            "Upload completed recordings and download recordings from other devices. Deleting in Cuktech also deletes on the NAS and other synced devices."
+        )
+    if (!sync.trusted) {
+        Small(
+            "Enter a fresh code to request trusted sign-in for this phone. If DSM requires a code each time, use manual sync."
+        )
+        NasField("Sync verification code", code, enabled, KeyboardType.NumberPassword) { code = it }
+    }
+    Button(
+        {
+            sync.manual(code)
+            code = ""
+        },
+        enabled = enabled && (sync.trusted || code.matches(Regex("[0-9]{6}"))),
+        modifier = full,
+    ) {
+        Text(if (sync.enabled) "Sync now" else "Enable two-way sync")
+    }
+    if (sync.enabled) {
+        TextButton({ confirm = true }, enabled = enabled) { Text("Turn off sync") }
+        if (confirm)
+            Confirm(
+                "Turn off sync?",
+                "Keep recordings on both sides and stop all transfers. Pending deletions resume when you enable sync for this destination again.",
+                "Turn off",
+                { confirm = false },
+            ) {
+                sync.disconnect()
+                confirm = false
+            }
+    }
 }

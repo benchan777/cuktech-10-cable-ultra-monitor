@@ -4,7 +4,7 @@ A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C61
 
 ## Synology File Station connection test
 
-This experimental Android feature checks a single connection when you tap **Test connection**. It does not upload recordings, run a sync schedule, or contact QuickConnect or Synology Drive.
+Use **Test connection** to verify the folder before enabling [two-way NAS sync](#two-way-nas-sync). The test only transfers a temporary file.
 
 1. In DSM, check **Package Center → Installed → File Station**. It is normally preinstalled. Confirm the package is running and the account has File Station access. Use a dedicated non-administrator account with two-factor authentication and read/write access to one folder. Create that folder in File Station first.
 2. On Android, open **☰ → Recording sync**. Enter the NAS IPv4 address without a protocol or port. Use the DSM HTTPS port (default 5001). Enter an existing File Station path such as `/Cuktech/Recordings`. The first component is the shared folder name. Omit the volume name.
@@ -16,6 +16,36 @@ This experimental Android feature checks a single connection when you tap **Test
 DSM **106** means timeout, **107** means another login interrupted the session, **119** means DSM did not recognize the session ID, and **150** means the client IP changed. These codes alone do not indicate an incorrect authenticator code. The test passes the session ID in a request-scoped DSM cookie, including for multipart uploads. It never automatically retries a login or upload.
 
 [Android test screen](docs/file-station.png) · [DSM Login API](https://global.synologydownload.com/download/Document/Software/DeveloperGuide/Os/DSM/All/enu/DSM_Login_Web_API_Guide_enu.pdf) · [File Station API](https://global.synologydownload.com/download/Document/Software/DeveloperGuide/Package/FileStation/All/enu/Synology_File_Station_API_Guide.pdf)
+
+## Two-way NAS sync
+
+Android sync is opt-in. After a successful File Station test with **Remember connection**, open **☰ → Recording sync**, enter a fresh six-digit authenticator code and tap **Enable two-way sync**. A connection saved in 0.29 works without another test. The first sync exchanges all completed recordings in both directions, including merged and trimmed copies. Live recordings and their recovery segments wait until the recording finishes. Only use a folder whose writers you trust.
+
+**Delete in Cuktech to delete everywhere.** Deleting a synced recording queues deletion from the NAS and other devices using the same folder. Other devices apply the deletion on their next sync. This includes devices that were offline. Back up important recordings separately before testing. The NAS recycle bin may retain removed files. A missing file alone never tells Cuktech to delete local data. Manually removing a file in File Station can cause it to be uploaded again.
+
+- **Sync now** starts a transfer on demand. The panel shows the last successful time, local changes waiting for transfer, and any error. The local count excludes changes on other devices until the next check.
+- **Automatic sync** requests a network-connected Android job after a local change and a periodic check about every 15 minutes. Android decides the exact timing and may defer work during battery saving. Jobs can use mobile data. They persist through a reboot and swiping away the app. Force-stopping the app pauses work until you reopen it. No always-running sync service is needed.
+- Turn **Automatic sync** off for manual transfers only. Deletions still apply on the next manual sync. **Turn off sync** stops transfers and clears this phone's local trusted-device credential. Pending deletions resume if you enable sync for the same address, port, account and folder again. Turn sync off before changing the connection or using **Forget NAS connection**. To revoke trust on DSM, remove Cuktech Android from the account's trusted devices.
+- When DSM grants device trust, the app encrypts the returned device ID using Android Keystore, separately from the password. If DSM omits the ID or rejects a trusted sign-in, enter a fresh code for manual sync. Automatic sign-in pauses after an authentication rejection. One-time codes are never stored.
+- A network interruption keeps local files and queued deletions for the next run. If the first enrollment cannot reach DSM, reconnect and enter a new code. A renewed certificate requires independent verification again if you pinned the old certificate.
+
+### Files in the NAS folder
+
+Cuktech uses UUIDs to identify recordings and SHA-256 to check transferred files. It reads its own versioned files directly in the selected folder. Keep these files together. Arbitrary CSV exports and other files are ignored. Transport uses HTTPS. The recording data on the NAS is readable by accounts with folder access.
+
+| File | Purpose |
+|---|---|
+| `cuktech-v1-<uuid>-<sha256>.bin` | Original Android recording, including output readings, battery and signal history. Maximum 16 MiB per file. |
+| `cuktech-v1-<uuid>-<revision>-<sha256>.name` | UTF-8 title prefixed with `title:`. The highest revision wins and the hash breaks ties. Old versions may remain until deletion. |
+| `cuktech-v1-<uuid>.deleted` | Permanent marker containing `Cuktech deletion v1 <uuid>`. Keep it so an offline device cannot restore a deleted recording. |
+
+Two devices with different content for the same recording UUID trigger a conflict. The app preserves both copies and reports an error. A verified deletion marker takes precedence over an older recording or rename.
+
+### First verification
+
+1. Use a short disposable recording and check that **Sync now** reports success. Check the selected folder for a new recording.
+2. On a second Android installation with the same folder, sync and compare the graph and recording title. Repeat sync to check that a duplicate does not appear.
+3. Delete only the disposable recording while offline. Reconnect and sync both devices. Confirm the recording disappears from both lists, its data is removed from the NAS and the deletion marker remains.
 
 ## Automatic recording
 
@@ -32,7 +62,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
-Expand a completed recording and tap **Rename** in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names stay on this device and appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+Expand a completed recording and tap **Rename** in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
@@ -67,7 +97,7 @@ The drawer starts with a compact Background recording switch and status, followe
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.29.0-beta2) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

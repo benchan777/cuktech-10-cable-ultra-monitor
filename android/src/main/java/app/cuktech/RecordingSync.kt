@@ -1,0 +1,467 @@
+package app.cuktech
+
+import android.app.job.*
+import android.content.*
+import android.util.AtomicFile
+import androidx.compose.runtime.*
+import java.io.*
+import java.security.MessageDigest
+import kotlinx.coroutines.*
+
+internal const val MAX_SYNC_BYTES = 16 * 1024 * 1024
+
+internal interface SyncFolder {
+    fun names(): Set<String>
+
+    fun fetch(name: String): ByteArray
+
+    fun put(name: String, bytes: ByteArray)
+
+    fun remove(name: String)
+}
+
+internal fun ByteArray.digest() =
+    MessageDigest.getInstance("SHA-256").digest(this).hex().lowercase()
+
+private const val PREFIX = "cuktech-v1-"
+private const val UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+private val managed =
+    Regex("$PREFIX($UUID_PATTERN)(?:-[0-9a-f]{64}[.]bin|-[0-9]{15}-[0-9a-f]{64}[.]name|[.]deleted)")
+
+private fun String.hashPart() = substringAfterLast('-').substringBefore('.')
+
+private fun marker(id: String) = "Cuktech deletion v1 $id".toByteArray()
+
+private fun verify(ok: Boolean) {
+    if (!ok) throw NasError("Recording verification failed. Check the NAS files and retry.")
+}
+
+// Immutable, content-addressed recordings. Titles change independently. An explicit marker
+// always wins over a concurrent upload. Missing files alone never mean deletion.
+internal class RecordingSync(private val app: Monitor, private val ledger: SharedPreferences) {
+    private fun file(id: String) = File(app.files, "$id.bin")
+
+    private fun deleted(id: String) = ledger.contains("delete.$id")
+
+    private fun locked(id: String) =
+        app.merging ||
+            id == app.segment.id ||
+            id in app.parts ||
+            (app.recoveryAddress() != null &&
+                id in app.text("resume").substringAfterLast('|').split(','))
+
+    private val validId = Regex(UUID_PATTERN)
+
+    private fun complete() =
+        app.history().map { it.nameWithoutExtension }.filter { !locked(it) && it.matches(validId) }
+
+    fun pending(): Int =
+        complete().count { !ledger.contains("data.$it") || ledger.contains("dirty.$it") } +
+            ledger.all.count { it.key.startsWith("delete.") && it.value == false }
+
+    fun rename(id: String) {
+        val previous =
+            ledger
+                .getString("name.$id", "")
+                .orEmpty()
+                .substringAfter("$PREFIX$id-")
+                .substringBefore('-')
+                .toLongOrNull() ?: 0
+        ledger
+            .edit()
+            .putLong("dirty.$id", maxOf(now(), previous + 1, ledger.getLong("dirty.$id", 0) + 1))
+            .apply()
+    }
+
+    fun deleteLocal(id: String): Boolean {
+        // Record intent before unlink, including an upload currently in flight.
+        if (!ledger.edit().putBoolean("delete.$id", false).commit()) return false
+        if (file(id).delete()) return true
+        ledger.edit().remove("delete.$id").commit()
+        return false
+    }
+
+    private fun <T> main(block: () -> T) = runBlocking(Dispatchers.Main.immediate) { block() }
+
+    private fun SyncFolder.checked(name: String): ByteArray =
+        fetch(name).also {
+            verify(
+                if (name.endsWith(".deleted"))
+                    it.contentEquals(marker(name.removePrefix(PREFIX).removeSuffix(".deleted")))
+                else it.digest() == name.hashPart()
+            )
+        }
+
+    private fun SyncFolder.publish(name: String, bytes: ByteArray) {
+        require(bytes.size <= MAX_SYNC_BYTES)
+        put(name, bytes)
+        verify(fetch(name).contentEquals(bytes))
+    }
+
+    fun run(remote: SyncFolder, checkActive: () -> Unit = {}) {
+        val groups =
+            remote
+                .names()
+                .mapNotNull { n -> managed.matchEntire(n)?.let { it.groupValues[1] to n } }
+                .groupBy({ it.first }, { it.second })
+        val deletes =
+            ledger.all.keys.filter { it.startsWith("delete.") }.map { it.substringAfter('.') }
+        val local = main { complete() }
+        for (id in (deletes + groups.keys + local).distinct()) {
+            checkActive()
+            if (main { locked(id) }) continue
+            val names = groups[id].orEmpty()
+            val tomb = "$PREFIX$id.deleted"
+            if (
+                tomb in names &&
+                    names.size == 1 &&
+                    ledger.getBoolean("delete.$id", false) &&
+                    !file(id).exists()
+            )
+                continue
+            if (tomb in names || deleted(id)) {
+                if (tomb in names) {
+                    if (
+                        !ledger.getBoolean("delete.$id", false) ||
+                            names.size > 1 ||
+                            file(id).exists()
+                    )
+                        remote.checked(tomb)
+                } else remote.publish(tomb, marker(id))
+                checkActive()
+                main {
+                    if (!locked(id)) {
+                        if (file(id).exists() && !file(id).delete())
+                            throw NasError("Could not remove a deleted recording from the phone.")
+                        app.prefs.edit().remove("recordingName.$id").apply()
+                        ledger
+                            .edit()
+                            .putBoolean("delete.$id", false)
+                            .remove("data.$id")
+                            .remove("dirty.$id")
+                            .remove("name.$id")
+                            .apply()
+                        if (id in local) app.historyChanged()
+                    }
+                }
+                for (n in names.filter { it != tomb }) {
+                    checkActive()
+                    remote.checked(n)
+                    remote.remove(n)
+                }
+                ledger.edit().putBoolean("delete.$id", true).apply()
+                continue
+            }
+            val recordings = names.filter { it.endsWith(".bin") }
+            if (recordings.size > 1)
+                throw NasError("Conflicting copies of one recording. Both preserved.")
+            val remoteData = recordings.singleOrNull()
+            val f = file(id)
+            if (f.exists()) {
+                if (remoteData == null || ledger.getString("data.$id", null) != remoteData) {
+                    if (f.length() > MAX_SYNC_BYTES)
+                        throw NasError("A recording exceeds the 16 MiB sync limit.")
+                    val bytes = f.readBytes()
+                    val key = "$PREFIX$id-${bytes.digest()}.bin"
+                    if (remoteData != null) {
+                        verify(key == remoteData)
+                        remote.checked(key)
+                    } else if (!deleted(id)) remote.publish(key, bytes)
+                    if (!deleted(id)) ledger.edit().putString("data.$id", key).apply()
+                }
+            } else if (remoteData != null) {
+                val bytes = remote.checked(remoteData)
+                val src = DataInputStream(bytes.inputStream())
+                val recording = Recording.read(id, src)
+                verify(
+                    src.available() == 0 &&
+                        (recording.rows.isNotEmpty() || recording.signals.isNotEmpty())
+                )
+                checkActive()
+                val temp = AtomicFile(f)
+                val stream = temp.startWrite()
+                try {
+                    stream.write(bytes)
+                    val allowed = main { !locked(id) && !deleted(id) && !f.exists() }
+                    if (!allowed) {
+                        temp.failWrite(stream)
+                        continue
+                    }
+                    temp.finishWrite(stream)
+                    check(f.exists())
+                    f.setLastModified(
+                        recording.rows.lastOrNull()?.time ?: recording.signals.last().time
+                    )
+                    ledger.edit().putString("data.$id", remoteData).apply()
+                    main { app.historyChanged() }
+                } catch (e: Exception) {
+                    temp.failWrite(stream)
+                    throw e
+                }
+            } else continue
+            if (deleted(id)) continue
+            checkActive()
+            val title = names.filter { it.endsWith(".name") }.maxOrNull()
+            val known = ledger.getString("name.$id", null)
+            val (text, dirty) = main { app.recordingName(id) to ledger.getLong("dirty.$id", 0) }
+            if (dirty > 0 || title == null && text.isNotEmpty()) {
+                val bytes = ("title:" + text).toByteArray()
+                if (bytes.size > 4096) throw NasError("Shorten the recording name to sync it.")
+                val revision =
+                    maxOf(
+                        dirty,
+                        known?.substringAfter("$PREFIX$id-")?.substringBefore('-')?.toLongOrNull()
+                            ?: 0,
+                        1L,
+                    )
+                val next =
+                    "$PREFIX$id-${revision.toString().padStart(15,'0')}-${bytes.digest()}.name"
+                if (title == null || next > title) {
+                    remote.publish(next, bytes)
+                    main {
+                        if (ledger.getLong("dirty.$id", 0) == dirty)
+                            ledger.edit().putString("name.$id", next).remove("dirty.$id").apply()
+                    }
+                    continue
+                }
+            }
+            if (title != null && (known != title || dirty > 0)) {
+                val bytes = remote.checked(title)
+                verify(bytes.size <= 4096)
+                val raw = bytes.decodeToString(throwOnInvalidSequence = true)
+                verify(raw.startsWith("title:"))
+                val newName = raw.removePrefix("title:")
+                main {
+                    if (!deleted(id) && !locked(id) && ledger.getLong("dirty.$id", 0) == dirty) {
+                        app.prefs.edit().putString("recordingName.$id", newName).apply()
+                        ledger.edit().putString("name.$id", title).remove("dirty.$id").apply()
+                        app.historyChanged()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val REGULAR = 3030
+private const val SOON = 3031
+
+internal class SyncController(private val app: Monitor) {
+    private val prefs = app.getSharedPreferences("fileStation", 0)
+    private val store = NasStore(prefs)
+    private val scheduler by lazy { app.getSystemService(JobScheduler::class.java) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var enabled by mutableStateOf(prefs.getBoolean("sync", false))
+        private set
+
+    var auto by mutableStateOf(prefs.getBoolean("auto", true))
+        private set
+
+    var trusted by mutableStateOf(prefs.contains("device") && !prefs.getBoolean("blocked", false))
+        private set
+
+    var busy by mutableStateOf(false)
+        private set
+
+    var status by mutableStateOf(prefs.getString("status", "").orEmpty())
+        private set
+
+    var last by mutableLongStateOf(prefs.getLong("lastSync", 0))
+        private set
+
+    var pending by mutableIntStateOf(0)
+        private set
+
+    private fun libraryFor(dest: NasTarget): RecordingSync {
+        val key =
+            listOf(dest.ip, dest.port, dest.user, dest.folder)
+                .joinToString("\u0000")
+                .toByteArray()
+                .digest()
+        return RecordingSync(app, app.getSharedPreferences("sync-$key", 0))
+    }
+
+    var library =
+        if (enabled) runCatching { store.target()?.let(::libraryFor) }.getOrNull() else null
+        private set
+
+    private val scheduled
+        get() = enabled && auto && trusted
+
+    private fun schedule(id: Int) {
+        val job =
+            JobInfo.Builder(id, ComponentName(app, RecordingSyncJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+        if (id == REGULAR) job.setPeriodic(15 * 60_000L)
+        else
+            job.setMinimumLatency(3000L)
+                .setBackoffCriteria(30000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+        if (scheduler.schedule(job.build()) != JobScheduler.RESULT_SUCCESS)
+            report("Could not schedule background sync. Use Sync now.")
+    }
+
+    private fun report(text: String) {
+        status = text
+        prefs.edit().putString("status", text).apply()
+    }
+
+    fun ensureSchedule() {
+        pending = library?.pending() ?: 0
+        if (scheduled) {
+            if (scheduler.getPendingJob(REGULAR) == null) schedule(REGULAR)
+            if (pending > 0 && scheduler.getPendingJob(SOON) == null) schedule(SOON)
+        } else if (enabled || prefs.contains("auto")) {
+            scheduler.cancel(REGULAR)
+            scheduler.cancel(SOON)
+        }
+    }
+
+    fun changed() {
+        if (!enabled) return
+        pending = library?.pending() ?: 0
+        if (scheduled && pending > 0 && !busy && scheduler.getPendingJob(SOON) == null)
+            schedule(SOON)
+    }
+
+    fun automatic(value: Boolean) {
+        auto = value
+        prefs.edit().putBoolean("auto", value).apply()
+        ensureSchedule()
+    }
+
+    fun disconnect() {
+        check(!busy)
+        enabled = false
+        library = null
+        trusted = false
+        last = 0
+        pending = 0
+        scheduler.cancel(SOON)
+        scheduler.cancel(REGULAR)
+        prefs
+            .edit()
+            .remove("device")
+            .remove("blocked")
+            .remove("sync")
+            .remove("lastSync")
+            .remove("status")
+            .remove("auto")
+            .apply()
+        status = ""
+        auto = true
+    }
+
+    fun manual(otp: String) {
+        if (busy || (!trusted && !otp.matches(Regex("[0-9]{6}")))) return
+        val target =
+            runCatching { store.target() }.getOrNull()
+                ?: return report("Check your saved NAS connection.")
+        if (!enabled) {
+            enabled = true
+            library = libraryFor(target)
+            prefs.edit().putBoolean("sync", true).apply()
+        }
+        scope.launch { perform(otp) }
+    }
+
+    suspend fun background(): Boolean {
+        if (!scheduled) return false
+        if (busy) return true
+        return perform("")
+    }
+
+    private suspend fun perform(otp: String): Boolean {
+        val lib = library ?: return false
+        pending = lib.pending()
+        busy = true
+        status = "Connecting to DSM…"
+        var retry = false
+        try {
+            withContext(Dispatchers.IO) {
+                val dest = store.target() ?: throw NasError("Save the NAS connection again.", true)
+                val device =
+                    if (otp.isBlank())
+                        store.device(dest)
+                            ?: throw NasError("A new verification code is needed.", true)
+                    else null
+                val context = currentCoroutineContext()
+                FileStation(dest, NasHttps(dest)).synchronize(
+                    store.password(dest),
+                    otp,
+                    device,
+                    { did ->
+                        if (device == null || did != null) store.rememberDevice(dest, did)
+                        prefs.edit().remove("blocked").apply()
+                        app.handler.post { status = "Syncing recordings…" }
+                    },
+                ) { folder ->
+                    lib.run(folder) { context.ensureActive() }
+                }
+            }
+            last = now()
+            prefs.edit().putLong("lastSync", last).apply()
+            report("Sync complete")
+        } catch (e: CancellationException) {
+            report("Sync interrupted. Changes kept for retry.")
+            throw e
+        } catch (e: Exception) {
+            if (e is NasError && e.authFailure) {
+                prefs.edit().putBoolean("blocked", true).apply()
+                report(e.detail + " Automatic sign-in paused.")
+            } else {
+                retry = e is IOException && e !is javax.net.ssl.SSLException
+                report(
+                    when (e) {
+                        is NasError -> e.detail
+                        is javax.net.ssl.SSLException ->
+                            "TLS verification failed. Check the NAS certificate."
+                        is IOException -> "Transfer interrupted. Changes kept for retry."
+                        else -> "Could not sync. Check saved credentials and recording files."
+                    }
+                )
+            }
+        } finally {
+            trusted = prefs.contains("device") && !prefs.getBoolean("blocked", false)
+            busy = false
+            pending = lib.pending()
+            if (scheduled) {
+                if (scheduler.getPendingJob(REGULAR) == null) schedule(REGULAR)
+                if (
+                    (retry || (pending > 0 && status == "Sync complete")) &&
+                        scheduler.getPendingJob(SOON) == null
+                )
+                    schedule(SOON)
+            } else {
+                scheduler.cancel(REGULAR)
+                scheduler.cancel(SOON)
+            }
+        }
+        return retry && scheduled
+    }
+}
+
+class RecordingSyncJob : JobService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val jobs = mutableMapOf<Int, Job>()
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        jobs[params.jobId] =
+            scope.launch {
+                val retry = (application as Monitor).sync.background()
+                jobs.remove(params.jobId)
+                jobFinished(params, retry)
+            }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        jobs.remove(params.jobId)?.cancel()
+        return true
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+}

@@ -398,7 +398,9 @@ fun History(scroll: LazyListState) {
     if (confirm)
         Confirm(
             "Delete ${selected.size} recordings?",
-            "This permanently removes the selected sessions from this phone.",
+            if (m.sync.enabled)
+                "Delete from this phone, the NAS and all synced devices? Offline devices apply the deletion when they sync."
+            else "This permanently removes the selected recordings from this phone.",
             "Delete",
             { confirm = false },
         ) {
@@ -553,7 +555,8 @@ fun Preferences() {
     PreferenceGroup(
         "Recording sync",
         R.drawable.settings_nas,
-        if (nas.busy) nas.message
+        if (nas.sync.enabled) nas.sync.status.ifEmpty { "Sync enabled" }
+        else if (nas.busy) nas.message
         else if (nas.hasSaved) "File Station · Saved connection" else "File Station · Experimental",
     ) {
         NasSettings(nas)
