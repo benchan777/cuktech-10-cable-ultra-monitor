@@ -107,6 +107,60 @@ class DrawerTest {
     }
 
     @Test
+    fun recordingCardMargins() {
+        ui.runOnIdle {
+            val m = ui.activity.m
+            m.set("theme", "Dark")
+            m.set("dynamic", false)
+            for ((i, title) in
+                listOf(
+                        "Prime power bank full charge",
+                        "iPad Mini A20 Pro",
+                        "Google Pixel charging test",
+                    )
+                    .withIndex()) {
+                val part = Recording()
+                val start = 1700000000000L + i * 200000L
+                for (t in 0L..120L) part.add(
+                    Row(start + t * 1000, t * 1000, Port(5.0, 1.0), Port(9.0, 2.0), null)
+                )
+                m.segment = part
+                m.renameRecording(part.id, title)
+                Assert.assertTrue(m.save())
+            }
+            m.parts.add(m.segment.id)
+            m.segment = Recording()
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        ui.waitUntil(15000) {
+            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
+                .fetchSemanticsNodes()
+                .size == 3
+        }
+        val title = ui.onNodeWithText("Prime power bank full charge", useUnmergedTree = true)
+        val locked = ui.onNodeWithText("Google Pixel charging test", useUnmergedTree = true)
+        val left = title.fetchSemanticsNode().boundsInRoot.left
+        Assert.assertEquals(left, locked.fetchSemanticsNode().boundsInRoot.left, 1f)
+        Assert.assertEquals(
+            left,
+            ui.onAllNodesWithText("OUT1  ", substring = true, useUnmergedTree = true)[0]
+                .fetchSemanticsNode()
+                .boundsInRoot
+                .left,
+            1f,
+        )
+        save("cards")
+        ui.onNodeWithText("Prime power bank full charge").performTouchInput { longClick() }
+        ui.onNodeWithContentDescription("Rename").assertIsDisplayed()
+        Assert.assertEquals(
+            title.fetchSemanticsNode().boundsInRoot.left,
+            locked.fetchSemanticsNode().boundsInRoot.left,
+            1f,
+        )
+        save("cards-selected")
+    }
+
+    @Test
     fun settingsInBothThemes() {
         ui.runOnIdle {
             ui.activity.m.set("dynamic", false)

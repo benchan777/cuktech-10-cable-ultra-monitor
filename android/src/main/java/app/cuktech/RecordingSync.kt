@@ -149,6 +149,164 @@ internal class RecordingSync(
         }
     }
 
+    // Expose stable content keys to the sync engine even while two physical names
+    // coexist after an interrupted rename. Only a verified reference binds a suffix.
+    private inner class NamedFolder(val store: SyncFolder, val active: () -> Unit) : SyncFolder {
+        val paths = mutableMapOf<String, MutableSet<String>>()
+        val present = mutableSetOf<String>()
+        val tags = mutableMapOf<String, String>()
+        val pattern =
+            Regex(
+                "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2} UTC · [^/\\\\\\x00-\\x1f]+ · ([0-9a-f]{12})[.]bin"
+            )
+        val date =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm", java.util.Locale.ROOT)
+                .withZone(java.time.ZoneOffset.UTC)
+
+        fun data(key: String) = key.endsWith(".bin") && managed.matches(key)
+
+        fun id(key: String) = managed.matchEntire(key)!!.groupValues[1]
+
+        fun tag(key: String) = key.toByteArray().digest().take(12)
+
+        fun ref(key: String) = key.removeSuffix(".bin") + ".ref"
+
+        fun bind(key: String) {
+            active()
+            verify(tags.getOrPut(tag(key)) { key } == key)
+            val name = ref(key)
+            val cache = "ref." + id(key)
+            if (name !in present) {
+                store.publish(name, key.toByteArray())
+                present.add(name)
+            } else if (ledger.getString(cache, null) == key) return
+            else verify(store.fetch(name).contentEquals(key.toByteArray()))
+            ledger.edit().putString(cache, key).apply()
+        }
+
+        override fun names(): Set<String> {
+            val snapshot = store.names().toSet()
+            present.addAll(snapshot)
+            for (n in snapshot) {
+                if (data(n)) paths.getOrPut(n) { mutableSetOf() }.add(n)
+                if (n.endsWith(".ref")) {
+                    val key = n.removeSuffix(".ref") + ".bin"
+                    if (data(key)) bind(key)
+                }
+            }
+            for (n in snapshot) {
+                val key = tags[pattern.matchEntire(n)?.groupValues?.get(1) ?: continue] ?: continue
+                paths.getOrPut(key) { mutableSetOf() }.add(n)
+            }
+            return snapshot + paths.keys
+        }
+
+        fun preferred(key: String): String {
+            val uuid = id(key)
+            val cache = "base." + key
+            val base =
+                ledger.getString(cache, null)
+                    ?: run {
+                        val r = app.load(file(uuid))
+                        val time = r.rows.firstOrNull()?.time ?: r.signals.first().time
+                        val label =
+                            r.productLabels
+                                .map { deviceName(it) }
+                                .distinct()
+                                .sorted()
+                                .joinToString(" + ")
+                                .ifBlank { "Recording" }
+                        (date.format(java.time.Instant.ofEpochMilli(time)) + " UTC · " + label)
+                            .also { ledger.edit().putString(cache, it).apply() }
+                    }
+            val raw = app.recordingName(uuid).ifBlank { base.substringAfter(" · ") }
+            val title =
+                raw.map {
+                        if (
+                            it.isISOControl() ||
+                                it in "<>:\"/\\|?*," ||
+                                Character.getType(it) == Character.FORMAT.toInt()
+                        )
+                            ' '
+                        else it
+                    }
+                    .joinToString("")
+                    .replace(Regex("\\s+"), " ")
+                    .trim(' ', '.')
+                    .take(60)
+                    .trimEnd { it.isHighSurrogate() || it == ' ' || it == '.' }
+                    .ifBlank { "Recording" }
+            return base.substringBefore(" · ") + " · " + title + " · " + tag(key) + ".bin"
+        }
+
+        override fun fetch(name: String) = store.fetch(paths[name]?.firstOrNull() ?: name)
+
+        override fun put(name: String, bytes: ByteArray) {
+            if (!data(name)) return store.put(name, bytes)
+            val target = preferred(name)
+            verify(target !in present)
+            bind(name)
+            store.put(target, bytes)
+            present.add(target)
+            paths[name] = mutableSetOf(target)
+        }
+
+        fun checkedBytes(key: String, n: String) =
+            store.fetch(n).also { verify(it.digest() == key.hashPart()) }
+
+        override fun remove(name: String) {
+            val copies = paths.remove(name) ?: return store.remove(name)
+            for (n in copies) {
+                active()
+                checkedBytes(name, n)
+                store.remove(n)
+            }
+        }
+
+        fun finish() {
+            for ((key, copies) in paths) {
+                active()
+                val uuid = id(key)
+                if (
+                    deleted(uuid) ||
+                        !file(uuid).exists() ||
+                        ledger.getString("data." + uuid, null) != key
+                )
+                    continue
+                val target = preferred(key)
+                val old = copies - target
+                if (old.isEmpty()) continue
+                if (target !in copies) {
+                    verify(target !in present)
+                    val bytes = checkedBytes(key, old.first())
+                    bind(key)
+                    store.put(target, bytes)
+                    present.add(target)
+                }
+                checkedBytes(key, target)
+                for (n in old) {
+                    active()
+                    checkedBytes(key, n)
+                    store.remove(n)
+                }
+            }
+            for (key in tags.values) {
+                if (key !in paths && deleted(id(key))) {
+                    active()
+                    verify(store.fetch(ref(key)).contentEquals(key.toByteArray()))
+                    store.remove(ref(key))
+                    ledger.edit().remove("base." + key).remove("ref." + id(key)).apply()
+                }
+            }
+        }
+    }
+
+    fun runNamed(remote: SyncFolder, checkActive: () -> Unit = {}) {
+        val named = NamedFolder(remote, checkActive)
+        run(named, checkActive)
+        named.finish()
+    }
+
     fun run(remote: SyncFolder, checkActive: () -> Unit = {}) {
         val snapshot = remote.names()
         val indexes = snapshot.filter { indexName.matches(it) }
@@ -471,7 +629,7 @@ internal class SyncController(private val app: Monitor) {
                         app.handler.post { status = "Syncing recordings…" }
                     },
                 ) { folder ->
-                    lib.run(folder) { context.ensureActive() }
+                    lib.runNamed(folder) { context.ensureActive() }
                 }
             }
             last = now()

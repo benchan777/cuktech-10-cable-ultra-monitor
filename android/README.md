@@ -31,11 +31,16 @@ Android sync is opt-in. After a successful File Station test with **Remember con
 
 ### Files in the NAS folder
 
+**Update all syncing devices before migration.** Older versions cannot read the new filenames and may upload duplicate copies. On the first sync, Android migrates existing UUID-based recordings automatically. Use Wi-Fi for large libraries. A migration or rename transfers the data again, verifies the replacement against the original checksum and then removes the old copy. An interruption may leave both names until the next successful sync.
+
+Rename recordings in Cuktech. The filename uses the UTC start time, a shortened filesystem-safe title (falling back to device names or “Recording”) and a stable suffix. The full title stays in the title metadata. People with access to the folder can see the names. Leave the companion files in place.
+
 Cuktech uses UUIDs to identify recordings and SHA-256 to check transferred files. It reads its own versioned files directly in the selected folder. Keep these files together. Arbitrary CSV exports and other files are ignored. Transport uses HTTPS. The recording data on the NAS is readable by accounts with folder access.
 
 | File | Purpose |
 |---|---|
-| `cuktech-v1-<uuid>-<sha256>.bin` | Original Android recording, including output readings, battery and signal history. Maximum 16 MiB per file. |
+| `2026-12-15 14-19 UTC · Prime power bank · a1b2c3d4e5f6.bin` | Original Android recording, including output readings, battery and signal history. Maximum 16 MiB per file. |
+| `cuktech-v1-<uuid>-<sha256>.ref` | Links the readable filename to its stable identity. Contains the original UTF-8 key `cuktech-v1-<uuid>-<sha256>.bin`. The suffix is the first 12 lowercase hex digits of SHA-256 of that key. |
 | `cuktech-v1-<uuid>-<revision>-<sha256>.name` | UTF-8 title prefixed with `title:`. The highest revision wins and the hash breaks ties. Old versions may remain until deletion. |
 | `cuktech-v1-<uuid>.deleted` | Temporary marker containing `Cuktech deletion v1 <uuid>`. Cuktech handles cleanup automatically. |
 | `cuktech-deletions-v1-<sha256>.idx` | Combined history of deleted UUIDs. Keep this file to protect devices returning after a long absence. |
@@ -69,7 +74,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
-In **Recordings**, long-press one completed recording and tap the pencil to rename it. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. The trash icon still opens a delete confirmation. On narrow screens, the overflow menu holds Select all and Merge. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+In **Recordings**, long-press one completed recording and tap the pencil to rename it. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. The trash icon still opens a delete confirmation. On narrow screens, the overflow menu holds Select all and Merge. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer. With two-way NAS sync enabled, the next successful sync writes the new title to a versioned `.name` file and updates the readable `.bin` filename. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
@@ -106,7 +111,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta3) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta4) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

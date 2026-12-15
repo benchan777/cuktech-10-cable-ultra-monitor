@@ -30,6 +30,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
+private fun RecordingLock(active: Boolean) {
+    Icon(
+        Icons.Default.Lock,
+        if (active) "Active · locked" else "Earlier segment · locked",
+        Modifier.size(18.dp),
+        tint =
+            if (active) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: () -> Unit) {
     val m = model()
     val original = m.recordingName(id)
@@ -229,21 +241,13 @@ fun History(scroll: LazyListState) {
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column {
-                        Row(
-                            full.padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (protected)
-                                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.Lock,
-                                        if (active) "Active · locked"
-                                        else "Earlier segment · locked",
-                                        Modifier.size(18.dp),
-                                        tint =
-                                            if (active) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                        Row(full, verticalAlignment = Alignment.CenterVertically) {
+                            if (protected && selecting)
+                                Box(
+                                    Modifier.padding(start = 6.dp).size(48.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    RecordingLock(active)
                                 }
                             else if (selecting)
                                 Checkbox(
@@ -253,6 +257,7 @@ fun History(scroll: LazyListState) {
                                         chosen = if (it) chosen + id else chosen - id
                                     },
                                     enabled = !m.merging,
+                                    modifier = Modifier.padding(start = 6.dp),
                                 )
                             Row(
                                 Modifier.weight(1f)
@@ -284,7 +289,12 @@ fun History(scroll: LazyListState) {
                                             }
                                         },
                                     )
-                                    .padding(vertical = 10.dp),
+                                    .padding(
+                                        start = if (selecting) 4.dp else 16.dp,
+                                        end = 16.dp,
+                                        top = 10.dp,
+                                        bottom = 10.dp,
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(
@@ -301,29 +311,62 @@ fun History(scroll: LazyListState) {
                                     val small = MaterialTheme.typography.bodySmall
                                     val title = MaterialTheme.typography.titleMedium
                                     BoxWithConstraints(full) {
-                                        if (maxWidth < scaled(264))
-                                            Column {
-                                                Text(
-                                                    name,
-                                                    style = title,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Small(timestamp)
-                                                Line {
+                                        val narrow = maxWidth < scaled(260)
+                                        val stackOutputs = maxWidth < scaled(216)
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Line {
+                                                Row(
+                                                    Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement =
+                                                        Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Text(
+                                                        name,
+                                                        Modifier.weight(1f, fill = false),
+                                                        style = title,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (!selecting) {
+                                                        if (protected) RecordingLock(active)
+                                                        Icon(
+                                                            if (open) Icons.Default.KeyboardArrowUp
+                                                            else Icons.Default.KeyboardArrowDown,
+                                                            if (open) "Collapse session"
+                                                            else "Expand session",
+                                                            Modifier.size(18.dp),
+                                                            tint = muted,
+                                                        )
+                                                    }
+                                                }
+                                                if (!narrow)
+                                                    Reading(
+                                                        total,
+                                                        Modifier.width(scaled(94)),
+                                                        title,
+                                                    )
+                                            }
+                                            if (narrow) Small(timestamp)
+                                            Line {
+                                                if (narrow)
                                                     Reading(
                                                         total,
                                                         Modifier.weight(1f),
                                                         title,
                                                         align = TextAlign.Start,
                                                     )
+                                                else
                                                     Reading(
-                                                        duration,
-                                                        Modifier.weight(1f),
+                                                        timestamp,
+                                                        Modifier.weight(1.6f),
                                                         small,
                                                         muted,
+                                                        TextAlign.Start,
                                                     )
-                                                }
+                                                Reading(duration, Modifier.weight(1f), small, muted)
+                                            }
+                                            if (stackOutputs) {
                                                 Reading(first, full, small, ink(0), TextAlign.Start)
                                                 Reading(
                                                     second,
@@ -332,38 +375,7 @@ fun History(scroll: LazyListState) {
                                                     ink(1),
                                                     TextAlign.Start,
                                                 )
-                                            }
-                                        else
-                                            Column {
-                                                Line {
-                                                    Text(
-                                                        name,
-                                                        Modifier.weight(1f),
-                                                        style = title,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Reading(
-                                                        total,
-                                                        Modifier.width(scaled(100)),
-                                                        title,
-                                                    )
-                                                }
-                                                Line {
-                                                    Reading(
-                                                        timestamp,
-                                                        Modifier.weight(1.6f),
-                                                        small,
-                                                        muted,
-                                                        TextAlign.Start,
-                                                    )
-                                                    Reading(
-                                                        duration,
-                                                        Modifier.weight(1f),
-                                                        small,
-                                                        muted,
-                                                    )
-                                                }
+                                            } else
                                                 Line {
                                                     Reading(
                                                         first,
@@ -379,21 +391,14 @@ fun History(scroll: LazyListState) {
                                                         ink(1),
                                                     )
                                                 }
-                                            }
+                                        }
                                     }
                                 }
-                                if (!selecting)
-                                    Icon(
-                                        if (open) Icons.Default.KeyboardArrowUp
-                                        else Icons.Default.KeyboardArrowDown,
-                                        if (open) "Collapse session" else "Expand session",
-                                        Modifier.width(32.dp),
-                                    )
                             }
                         }
                         if (!selecting && open && rec != null)
                             Column(
-                                full.padding(horizontal = 14.dp).padding(bottom = 12.dp),
+                                full.padding(horizontal = 16.dp).padding(bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 HorizontalDivider()

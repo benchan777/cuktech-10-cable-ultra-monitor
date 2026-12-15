@@ -217,4 +217,68 @@ class RecordingSyncTest {
         assertArrayEquals(byteArrayOf(9), remote.fetch(unrelated))
         for (id in ids) assertTrue(remote.fetch(idx).decodeToString().contains(id))
     }
+
+    @Test
+    fun readableMigrationRenameRestoreDelete() {
+        val a = library()
+        val id = record()
+        val f = File(app.files, "$id.bin")
+        val original = f.readBytes()
+        a.run(remote)
+        val legacy = remote.names().single()
+        a.runNamed(remote)
+        assertFalse(legacy in remote.data)
+        val before = remote.names().single { it.endsWith(".bin") }
+        assertTrue(before.startsWith("2023-11-14 22-13 UTC · Recording · "))
+        app.renameRecording(id, "Pixel / dock")
+        a.rename(id)
+        a.runNamed(remote)
+        val after = remote.names().single { it.endsWith(".bin") }
+        assertEquals(before.replace("Recording", "Pixel dock"), after)
+        assertArrayEquals(original, remote.fetch(after))
+        val writes = remote.writes
+        a.runNamed(remote)
+        assertEquals(writes, remote.writes)
+        f.delete()
+        app.renameRecording(id, "")
+        val b = library("second")
+        b.runNamed(remote)
+        assertArrayEquals(original, f.readBytes())
+        assertEquals("Pixel / dock", app.recordingName(id))
+        remote.data["unrelated.bin"] = byteArrayOf(9)
+        assertTrue(b.deleteLocal(id))
+        b.runNamed(remote)
+        assertEquals(setOf("unrelated.bin", "cuktech-v1-$id.deleted"), remote.names())
+    }
+
+    @Test
+    fun interruptedRenameKeepsOldUntilVerified() {
+        val a = library()
+        val id = record()
+        a.runNamed(remote)
+        val old = remote.names().single { it.endsWith(".bin") }
+        app.renameRecording(id, "Tablet")
+        a.rename(id)
+        val bad =
+            object : SyncFolder by remote {
+                override fun fetch(name: String) =
+                    if (name.contains("Tablet")) byteArrayOf(0) else remote.fetch(name)
+            }
+        assertThrows(NasError::class.java) { a.runNamed(bad) }
+        assertTrue(old in remote.data)
+        a.runNamed(remote)
+        assertEquals(
+            old.replace("Recording", "Tablet"),
+            remote.names().single { it.endsWith(".bin") },
+        )
+    }
+
+    @Test
+    fun duplicateSanitizedNamesStayDistinct() {
+        repeat(2) { app.renameRecording(record(), "USB: / ? * " + "測".repeat(100)) }
+        library().runNamed(remote)
+        val bins = remote.names().filter { it.endsWith(".bin") }
+        assertEquals(2, bins.size)
+        assertTrue(bins.all { it.contains("USB 測") && it.toByteArray().size <= 255 })
+    }
 }
