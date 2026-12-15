@@ -1,14 +1,51 @@
-import Charts
+import AppKit
 import SwiftUI
+import Charts
 
-let aqua = Color(red: 0.23, green: 0.84, blue: 0.87)
-let gold = Color(red: 1, green: 0.76, blue: 0.29)
-extension View {
-  func card() -> some View {
-    padding(20).frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.white.opacity(0.048), in: RoundedRectangle(cornerRadius: 20))
-      .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.08)))
+func adaptive(_ dark:Color, _ red:Double,_ green:Double,_ blue:Double) -> Color {
+  let night = NSColor(dark)
+  let day = NSColor(srgbRed:red,green:green,blue:blue,alpha:1)
+  return Color(nsColor:NSColor(name:nil) { look in
+    let isDark = look.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+    let color = isDark ? night : day
+    if look.name == .accessibilityHighContrastAqua || look.name == .accessibilityHighContrastDarkAqua {
+      return color.blended(withFraction:0.22,of:isDark ? .white : .black) ?? color
+    }
+    return color
+  })
+}
+let aqua = adaptive(Color(red:0.23,green:0.84,blue:0.87),0,0.41,0.44)
+let gold = adaptive(Color(red:1,green:0.76,blue:0.29),0.53,0.34,0)
+struct CardSurface: ViewModifier {
+  @Environment(\.colorSchemeContrast) var contrast
+  @Environment(\.accessibilityReduceTransparency) var opaque
+  @Environment(\.colorScheme) var scheme
+  let tint: Color
+  func body(content:Content) -> some View {
+    let shape = RoundedRectangle(cornerRadius:20,style:.continuous)
+    let strong = contrast == .increased
+    let base = scheme == .dark ? Color(red:0.105,green:0.122,blue:0.14) : Color.white
+    content.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+      .background {
+        shape.fill(base.opacity(opaque || strong ? 1 : 0.96))
+          .overlay(shape.fill(LinearGradient(colors:[tint.opacity(0.09),.clear],startPoint:.topLeading,endPoint:.bottomTrailing)))
+          .overlay(shape.strokeBorder(Color.primary.opacity(strong ? 0.5 : 0.085),lineWidth:strong ? 1.5 : 1))
+      }
   }
+}
+struct CapsuleSurface: ViewModifier {
+  @Environment(\.accessibilityReduceTransparency) var opaque
+  @Environment(\.colorSchemeContrast) var contrast
+  func body(content:Content) -> some View {
+    if opaque || contrast == .increased {
+      content.background(Color(nsColor:.controlBackgroundColor),in:Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.55)))
+    } else { content.glassEffect(.regular,in:.capsule) }
+  }
+}
+extension View {
+  func card(tint:Color = .clear) -> some View { modifier(CardSurface(tint:tint)) }
+  func glassCapsule() -> some View { modifier(CapsuleSurface()) }
 }
 func number(_ x: Double?, _ places: Int = 1) -> String {
   guard let x else { return "—" }
@@ -41,63 +78,103 @@ struct PortView: View {
         Text(number(reading?.volts) + " V   ·   " + number(reading?.amps,2) + " A")
           .font(.title3).foregroundStyle(.secondary)
       }.monospacedDigit().lineLimit(1)
-    }.padding(.vertical,-4).card()
-      .background(
-        LinearGradient(
-          colors: [color.opacity(0.1), .clear], startPoint: .topLeading, endPoint: .bottomTrailing),
-        in: RoundedRectangle(cornerRadius: 20))
+    }.padding(.vertical,-4).card(tint:color)
   }
 }
-struct Curve: View {
-  let samples: [Sample]
-  var export: (() -> Void)? = nil
-  @State private var seconds = 60
+struct Sparkline:View {
+  let samples:[Sample]
   var body: some View {
+    Canvas { context,size in
+      guard samples.count > 1 else { return }
+      let peak = PlotScale.ceiling(samples.map { max($0.one.watts,$0.two.watts) }.max() ?? 0)
+      for first in [true,false] {
+        var line = Path()
+        for (i,s) in samples.enumerated() {
+          let watts = first ? s.one.watts : s.two.watts
+          let p = CGPoint(x:Double(i)*size.width/Double(samples.count-1),y:(1-watts/peak)*(size.height-2))
+          if i == 0 || s.interval(after:samples[i-1]) > 5 { line.move(to:p) }
+          else { line.addLine(to:p) }
+        }
+        context.stroke(line,with:.color(first ? aqua : gold),lineWidth:1.5)
+      }
+    }.accessibilityHidden(true)
+  }
+}
+
+struct Curve: View {
+  let samples:[Sample]
+  var export:(()->Void)? = nil
+  @State private var seconds = 60
+  @State private var pointer:Date?
+  @Environment(\.accessibilityReduceMotion) var reduce
+  @Environment(\.colorSchemeContrast) var contrast
+  var body:some View {
     let end = samples.last?.time ?? Date()
     let start = end.addingTimeInterval(-Double(seconds))
-    let visible = samples.filter { $0.time >= start }
-    VStack(spacing: 18) {
-      HStack {
-        Text("Power over time").font(.headline)
-        Label("OUT1", systemImage: "circle.fill").foregroundStyle(aqua).font(.caption)
-        Label("OUT2", systemImage: "circle.fill").foregroundStyle(gold).font(.caption)
+    let rows = samples.filter { $0.time >= start && $0.time <= end }
+    let top = PlotScale.ceiling(rows.map { max($0.one.watts,$0.two.watts) }.max() ?? 0)
+    let points = PlotPoint.points(rows)
+    let focus = pointer.flatMap { PlotScale.nearest(rows,$0) }
+    VStack(spacing:12) {
+      HStack(spacing:12) {
+        Text("Power over time").font(.title3.bold())
+        Label("OUT1",systemImage:"circle.fill").foregroundStyle(aqua).font(.callout)
+        Label("OUT2",systemImage:"circle.fill").foregroundStyle(gold).font(.callout)
         Spacer()
-        if let export { Button("Export CSV", action: export).disabled(samples.isEmpty) }
-        Picker("Range", selection: $seconds) {
-          Text("1 min").tag(60)
-          Text("5 min").tag(300)
-          Text("15 min").tag(900)
-        }.labelsHidden().pickerStyle(.segmented).frame(width: 190)
+        if let export {
+          Button(action:export) { Label("Export CSV",systemImage:"square.and.arrow.up") }.buttonStyle(.glass).disabled(samples.isEmpty)
+        }
+        Picker("Range",selection:$seconds) {
+          ForEach([60,300,900],id:\.self) { t in Text("\(t/60) min").tag(t) }
+        }.labelsHidden().pickerStyle(.segmented).frame(width:190).padding(3).glassCapsule()
       }
-      Chart(visible) { s in
-        LineMark(
-          x: .value("Time", s.time), y: .value("Watts", s.one.watts), series: .value("Port", "OUT1")
-        )
-        .foregroundStyle(aqua)
-        LineMark(
-          x: .value("Time", s.time), y: .value("Watts", s.two.watts), series: .value("Port", "OUT2")
-        )
-        .foregroundStyle(gold)
-      }.chartYScale(domain: 0.0...140.0).chartXScale(domain: start...end)
-        .chartYAxis {
-          AxisMarks(position: .leading, values: [0.0, 35.0, 70.0, 105.0, 140.0]) {
-            AxisGridLine(stroke: StrokeStyle(dash: [4, 4]))
-            AxisValueLabel()
+      Chart {
+        trace(points,first:true)
+        trace(points,first:false)
+        if let focus {
+          RuleMark(x:.value("Time",focus.time)).foregroundStyle(.secondary)
+            .annotation(position:.top,alignment:.center,spacing:3,overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) {
+              VStack(alignment:.leading,spacing:3) {
+                Text(focus.time.formatted(date:.omitted,time:.standard))
+                Text("OUT1   " + number(focus.one.watts,2) + " W").foregroundStyle(aqua)
+                Text("OUT2   " + number(focus.two.watts,2) + " W").foregroundStyle(gold)
+              }.monospacedDigit().font(.callout).padding(9).background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:10))
+            }
+          PointMark(x:.value("Time",focus.time),y:.value("Watts",focus.one.watts)).foregroundStyle(aqua)
+          PointMark(x:.value("Time",focus.time),y:.value("Watts",focus.two.watts)).foregroundStyle(gold)
+        }
+      }
+      .chartYScale(domain:0...top).chartXScale(domain:start...end)
+      .chartYAxis {
+        AxisMarks(position:.leading,values:.automatic(desiredCount:5)) {
+          AxisGridLine(stroke:StrokeStyle(dash:[3,4])).foregroundStyle(Color.primary.opacity(contrast == .increased ? 0.5 : 0.14))
+          AxisValueLabel()
+        }
+      }.chartXAxis { AxisMarks(values:.automatic(desiredCount:5)) { AxisValueLabel(format:.dateTime.hour().minute().second()) } }
+      .chartOverlay { proxy in
+        GeometryReader { geo in
+          Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
+            guard case .active(let point) = phase,let anchor = proxy.plotFrame,geo[anchor].contains(point) else { pointer = nil; return }
+            pointer = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self)
           }
         }
-        .chartXAxis {
-          AxisMarks(values: .automatic(desiredCount: 5)) {
-            AxisValueLabel(format: .dateTime.minute().second())
-          }
-        }
-        .frame(height: 190)
-        .overlay {
-          if samples.isEmpty {
-            Text("No power samples").foregroundStyle(.secondary).padding(8).background(
-              .regularMaterial, in: Capsule())
-          }
-        }
+      }.frame(height:190)
+        .animation(reduce || pointer != nil ? nil : .easeOut(duration:0.2),value:end)
+        .overlay { if rows.isEmpty { Text("No power samples").foregroundStyle(.secondary) } }
     }.card()
+  }
+  @ChartContentBuilder func trace(_ rows:[PlotPoint],first:Bool) -> some ChartContent {
+    let color = first ? aqua : gold
+    let port = first ? "OUT1" : "OUT2"
+    ForEach(rows) { point in
+      let row = point.reading
+      let series = port + String(point.segment)
+      let watts = first ? row.one.watts : row.two.watts
+      AreaMark(x:.value("Time",row.time),yStart:.value("Watts",0.0),yEnd:.value("Watts",watts),series:.value("Output",series))
+        .foregroundStyle(LinearGradient(colors:[color.opacity(0.19),color.opacity(0.01)],startPoint:.top,endPoint:.bottom))
+      LineMark(x:.value("Time",row.time),y:.value("Watts",watts),series:.value("Output",series))
+        .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth:contrast == .increased ? 3 : 2,dash:!first && contrast == .increased ? [6,3] : []))
+    }
   }
 }
 struct Monitor: View {
@@ -145,10 +222,10 @@ struct Monitor: View {
 }
 
 enum Ink {
-  static let output = Color(red:0.28, green:0.87, blue:0.90)
-  static let input = Color(red:0.58, green:0.71, blue:1)
-  static let efficiency = Color(red:0.40, green:0.90, blue:0.68)
-  static let loss = Color(red:1, green:0.75, blue:0.38)
+  static let output = adaptive(Color(red:0.28, green:0.87, blue:0.90),0,0.41,0.47)
+  static let input = adaptive(Color(red:0.58, green:0.71, blue:1),0.21,0.32,0.76)
+  static let efficiency = adaptive(Color(red:0.40, green:0.90, blue:0.68),0.01,0.42,0.26)
+  static let loss = adaptive(Color(red:1, green:0.75, blue:0.38),0.62,0.31,0.01)
 }
 
 extension Accessory: Identifiable {

@@ -464,3 +464,50 @@ struct RollingPower {
     return (output / input * 100, (input-output) / Double(recent.count))
   }
 }
+
+extension Session {
+  static func eligible(_ history:[Session], excluding active:UUID?) -> Set<UUID> {
+    Set(history.map(\.id).filter { $0 != active })
+  }
+  func devices(_ aliases:[String:String]) -> [String] {
+    if isLive == false { return ["Demo"] }
+    var keys = Set(byDevice.keys.filter { $0 != "Unknown" })
+    if let last = samples.last {
+      for raw in [last.device1,last.device2].compactMap({ $0 }) { keys.insert(raw) }
+    }
+    let labels = keys.sorted().map { raw -> String in
+      let device = Accessory(raw:raw)
+      return aliases[device.code] ?? device.name
+    }
+    return labels.isEmpty ? ["Unidentified device"] : labels
+  }
+}
+
+enum PlotScale {
+  static func ceiling(_ peak:Double) -> Double {
+    let step:Double = peak < 10 ? 2 : peak < 40 ? 5 : peak < 100 ? 10 : 20
+    return max(5,ceil(peak * 1.06 / step) * step)
+  }
+  static func nearest(_ values:[Sample], _ time:Date) -> Sample? {
+    guard let row = values.min(by:{ abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }),
+      abs(row.time.timeIntervalSince(time)) <= 2.5 else { return nil }
+    return row
+  }
+}
+
+struct PlotPoint: Identifiable {
+  let reading:Sample
+  let segment:Int
+  var id:Date { reading.time }
+  static func points(_ rows:[Sample]) -> [PlotPoint] {
+    var segment = 0
+    return rows.enumerated().map { index,row in
+      if index > 0 {
+        let previous = rows[index-1]
+        let delta = row.time.timeIntervalSince(previous.time)
+        if row.interval(after:previous) > 5 || delta > 5 || delta <= 0 { segment += 1 }
+      }
+      return PlotPoint(reading:row,segment:segment)
+    }
+  }
+}

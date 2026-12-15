@@ -19,8 +19,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published var signal: Int?
   @Published var services = [String: [String]]()
   @Published var log = [String]()
-  @Published var retry = true
-  @Published var alerts = false
+  @Published var retry = UserDefaults.standard.object(forKey:"reconnect") as? Bool ?? true { didSet { UserDefaults.standard.set(retry,forKey:"reconnect") } }
+  @Published var alerts = UserDefaults.standard.bool(forKey:"disconnectAlerts") { didSet { UserDefaults.standard.set(alerts,forKey:"disconnectAlerts") } }
   @Published var access = "No authenticated session"
   @Published var busy = false
   @Published var authorized = false
@@ -226,7 +226,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.10 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.11 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }

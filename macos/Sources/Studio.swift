@@ -5,12 +5,12 @@ import UniformTypeIdentifiers
 enum Page: String, CaseIterable {
   case monitor = "Monitor"
   case history = "Sessions"
-  case details = "Diagnostics"
+  case details = "Settings"
   var symbol: String {
     switch self {
     case .monitor: return "waveform.path.ecg"
     case .history: return "clock.arrow.circlepath"
-    case .details: return "antenna.radiowaves.left.and.right"
+    case .details: return "gearshape"
     }
   }
 }

@@ -3,6 +3,10 @@ import SwiftUI
 
 @main
 struct CuktechApp: App {
+  @AppStorage("appearance") private var appearance = "System"
+  private var scheme: ColorScheme? {
+    appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil
+  }
   @StateObject private var radio = Radio()
   @StateObject private var studio = Studio()
   var body: some Scene {
@@ -16,10 +20,10 @@ struct CuktechApp: App {
         .onReceive(NotificationCenter.default.publisher(for: .showMonitor)) { _ in
           studio.page = .monitor
         }
-        .preferredColorScheme(.dark).tint(aqua)
-    }.defaultSize(width: 1010, height: 820).windowStyle(.hiddenTitleBar)
+        .preferredColorScheme(scheme).tint(aqua)
+    }.defaultSize(width: 1010, height: 820).windowToolbarStyle(.unified(showsTitle:false))
     MenuBarExtra {
-      QuickPanel().environmentObject(radio).environmentObject(studio)
+      QuickPanel().environmentObject(radio).environmentObject(studio).preferredColorScheme(scheme)
     } label: {
       if studio.demo {
         Text("Demo " + number(studio.session.samples.last?.total) + " W")
@@ -71,17 +75,9 @@ struct QuickPanel: View {
 struct Dashboard: View {
   @EnvironmentObject var radio: Radio
   @EnvironmentObject var studio: Studio
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: 13) {
-        Image(systemName: "bolt.fill").foregroundStyle(.black).font(.title2).frame(
-          width: 40, height: 40
-        ).background(aqua.gradient, in: RoundedRectangle(cornerRadius: 13))
-        VStack(alignment: .leading, spacing: 2) {
-          Text("Cuktech").font(.title2.bold())
-          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.10").foregroundStyle(.secondary)
-        }
-        Spacer()
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var connection:some View {
+      HStack(spacing:10) {
         if studio.demo { Text("Demo").foregroundStyle(gold) }
         else { ConnectionMenu() }
         if !studio.demo {
@@ -94,12 +90,23 @@ struct Dashboard: View {
           }
         }
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
-      }.padding(.bottom, 18)
-      Picker("Section", selection: $studio.page) {
-        ForEach(Page.allCases, id: \.self) { page in
-          Label(page.rawValue, systemImage: page.symbol).tag(page)
-        }
-      }.pickerStyle(.segmented).labelsHidden()
+      }.padding(.horizontal,6).padding(.vertical,3).glassCapsule()
+  }
+  private var navigation:some View {
+    HStack(spacing:2) {
+      ForEach(Page.allCases,id:\.self) { page in
+        Button {
+          withAnimation(reduceMotion ? nil : .easeInOut(duration:0.16)) { studio.page = page }
+        } label: {
+          Label(page.rawValue,systemImage:page.symbol).font(.headline)
+            .frame(width:118,height:32).foregroundStyle(studio.page == page ? Color.black : Color.primary)
+            .background(studio.page == page ? Color(red:0.30,green:0.87,blue:0.90) : .clear,in:Capsule())
+            .contentShape(Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(studio.page == page ? .isSelected : [])
+      }
+    }.padding(4).glassCapsule().padding(.vertical,6)
+  }
+  var body: some View {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if radio.scanning {
@@ -149,20 +156,27 @@ struct Dashboard: View {
           switch studio.page {
           case .monitor: Monitor()
           case .history: SessionsPanel().onAppear { radio.checkpoint() }
-          case .details: Diagnostics()
+          case .details: PreferencesPanel()
           }
         }.padding(.vertical, 20).padding(.horizontal, 1)
-      }.scrollIndicators(.hidden)
-    }.padding(.horizontal, 26).padding(.top, 28)
-      .frame(minWidth: 860, minHeight: 610)
-      .background(
-        LinearGradient(
-          colors: [
-            Color(red: 0.065, green: 0.102, blue: 0.13),
-            Color(red: 0.035, green: 0.047, blue: 0.064),
-          ], startPoint: .topLeading, endPoint: .bottomTrailing
-        ).ignoresSafeArea()
-      )
+      }.id(studio.page)
+      .padding(.horizontal,24)
+      .safeAreaBar(edge:.top) { navigation.frame(maxWidth:.infinity) }
+      .scrollEdgeEffectStyle(.soft,for:.top)
+      .frame(minWidth:860,minHeight:610)
+      .background(Color(nsColor:.windowBackgroundColor).ignoresSafeArea())
+      .toolbar {
+        ToolbarItem(placement:.navigation) {
+          HStack(spacing:8) {
+            Image(systemName:"bolt.fill").foregroundStyle(.black).frame(width:30,height:30)
+              .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:9))
+            Text("Cuktech").font(.title3.bold())
+            Text("C2C615U  ·  v0.11").font(.callout).foregroundStyle(.secondary)
+          }.fixedSize()
+        }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement:.primaryAction) { connection }.sharedBackgroundVisibility(.hidden)
+      }
+      .transaction { if reduceMotion { $0.disablesAnimations = true } }
       .alert(
         "Cuktech",
         isPresented: Binding(get: { studio.issue != nil }, set: { if !$0 { studio.issue = nil } })
@@ -193,7 +207,7 @@ struct ConnectionMenu: View {
         Text(radio.connection.rawValue)
         Image(systemName:"chevron.down").font(.caption)
       }.padding(.horizontal,10).padding(.vertical,6)
-        .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+        
     }.buttonStyle(.plain).fixedSize()
       .popover(isPresented:$open,arrowEdge:.bottom) {
         VStack(alignment:.leading,spacing:10) {
@@ -223,7 +237,7 @@ struct ConnectionMenu: View {
         HStack(alignment:.bottom,spacing:2) {
           ForEach(1...4,id:\.self) { n in
             RoundedRectangle(cornerRadius:1)
-              .fill(Color.white.opacity(n <= radio.signalBars ? 0.75 : 0.16))
+              .fill(Color.primary.opacity(n <= radio.signalBars ? 0.75 : 0.16))
               .frame(width:3,height:CGFloat(3*n+1))
           }
         }.accessibilityHidden(true)

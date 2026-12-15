@@ -210,3 +210,28 @@ do {
   precondition(run.stats == replay.stats)
   print("PASS • wall-clock reversal, calibrated energy, coverage, paired loss, device swaps, history and rolling window")
 }
+
+do {
+  var recording = Session(), saved = Session(), other = Session()
+  let records = [recording,saved,other]
+  let all = Session.eligible(records,excluding:recording.id)
+  precondition(all == [saved.id,other.id])
+  let changed = all.intersection(Session.eligible(records,excluding:other.id))
+  precondition(records.filter { !changed.contains($0.id) }.map(\.id) == [recording.id,other.id])
+  precondition(Session.eligible(records,excluding:nil).count == 3)
+  precondition(PlotScale.ceiling(26.2) == 30 && PlotScale.ceiling(0) == 5)
+  for w in stride(from:0.0,through:320.0,by:0.1) { precondition(PlotScale.ceiling(w) > w) }
+  let port = Port(volts:10,amps:1)
+  let start = Date()
+  for seconds in [0,1,11,12] {
+    recording.add(Sample(time:start.addingTimeInterval(Double(seconds)),one:port,two:port,device1:"Apple 05AC:7522",device2:"Google 18D1:4EE1"))
+  }
+  precondition(PlotPoint.points(recording.samples).map(\.segment) == [0,0,1,1])
+  precondition(PlotScale.nearest(recording.samples,start.addingTimeInterval(6)) == nil)
+  precondition(PlotScale.nearest(recording.samples,start.addingTimeInterval(0.9))?.time == start.addingTimeInterval(1))
+  precondition(recording.devices(["18D1:4EE1":"My Pixel"]) == ["iPhone Duo","My Pixel"])
+  precondition(other.devices([:]) == ["Unidentified device"])
+  let replay = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(recording))
+  precondition(replay.devices([:]) == recording.devices([:]))
+  print("PASS • batch selection, changing active recording, saved device aliases, chart gaps, hover and dynamic scale")
+}

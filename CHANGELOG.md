@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.11
+
+Add Liquid Glass navigation, Settings and session multi-selection.
+
+Download **Cuktech-0.11-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`b575324cdf1b522f599d1a3f654b31e0118fccb0b8ecab32b3775047a278041d`
+
 ## 0.10
 
 Compact the dashboard and group collapsible cable controls.

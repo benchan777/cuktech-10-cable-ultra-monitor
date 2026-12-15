@@ -82,93 +82,139 @@ struct ControlsPanel: View {
 struct SessionsPanel: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
-  @State private var deleting: UUID?
+  @State private var selected = Set<UUID>()
+  @State private var pending = Set<UUID>()
+  @State private var confirming = false
+  private var eligible:Set<UUID> { Session.eligible(studio.history,excluding:radio.activeArchive) }
+  private func request(_ ids:Set<UUID>) {
+    pending = ids.intersection(eligible)
+    confirming = !pending.isEmpty
+  }
   var body: some View {
+    let allowed = eligible
+    let checked = selected.intersection(allowed)
     if studio.history.isEmpty {
-      ContentUnavailableView(
-        "No saved sessions", systemImage: "chart.xyaxis.line",
-        description: Text(
-          "Cable sessions save automatically on this Mac. Demo sessions are saved manually."))
+      ContentUnavailableView("No saved sessions",systemImage:"clock.arrow.circlepath",description:Text("Cable recordings save automatically. Save demo sessions manually."))
     } else {
-      LazyVStack(spacing: 16) {
-        ForEach(studio.history) { entry in
-          VStack {
-            HStack {
-              Text(entry.isLive == true ? "CABLE" : "DEMO").foregroundStyle(entry.isLive == true ? aqua : gold).bold()
-              Text(entry.samples.first?.time.formatted() ?? "—")
-              Text("\(entry.samples.count) samples").foregroundStyle(.secondary)
-              Text(number(entry.wattHours,3) + " Wh").foregroundStyle(Ink.output)
-              Spacer()
-              Button("CSV") { studio.export(entry, live: entry.isLive == true) }
-              if radio.activeArchive == entry.id {
-                Text("Recording").foregroundStyle(aqua)
-              } else {
-                Button("Delete", role: .destructive) { deleting = entry.id }
-              }
-            }.padding(.horizontal, 6)
-            HStack {
-              Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua)
-              Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold)
-              Spacer()
-            }
-            if entry.isLive == true { EnergySummary(session:entry) }
-            if let end = entry.samples.last?.time {
-              DisclosureGroup(
-                "Power curve ending at " + end.formatted(date: .omitted, time: .standard)
-              ) { Curve(samples: entry.samples) }
-            }
-          }.card()
+      LazyVStack(spacing:12,pinnedViews:[.sectionHeaders]) {
+        Section {
+          ForEach(studio.history) { entry in
+            HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
+              get:{ checked.contains(entry.id) },
+              set:{ on in
+                if on && eligible.contains(entry.id) { selected.insert(entry.id) }
+                else { selected.remove(entry.id) }
+              }),remove:{ request([entry.id]) })
+          }
+        } header: {
+          HStack(spacing:12) {
+            Text("\(checked.count) selected").font(.headline).monospacedDigit()
+            Spacer()
+            Button("Select All") { selected = allowed }.disabled(checked == allowed)
+            Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
+            Button(role:.destructive) { request(checked) } label: {
+              Label("Delete Selected",systemImage:"trash")
+            }.disabled(checked.isEmpty)
+          }.padding(12).background(.background,in:RoundedRectangle(cornerRadius:16))
         }
-      }.confirmationDialog(
-        "Delete this saved session?",
-        isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
-      ) {
-        Button("Delete", role: .destructive) {
-          studio.persist(studio.history.filter { $0.id != deleting })
+      }.onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
+      .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
+        Button("Delete",role:.destructive) {
+          let deleting = pending.intersection(eligible)
+          if !deleting.isEmpty && studio.persist(studio.history.filter { !deleting.contains($0.id) }) {
+            selected.subtract(deleting)
+          }
         }
-      }
+        Button("Cancel",role:.cancel) {}
+      } message: { Text("This permanently removes the selected recordings from this Mac.") }
     }
   }
 }
-struct Diagnostics: View {
+
+struct HistoryRow: View {
   @EnvironmentObject var studio: Studio
-  @State private var confirmForget = false
-  @State private var showTools = false
   @EnvironmentObject var radio: Radio
+  let entry:Session
+  let active:Bool
+  @Binding var selected:Bool
+  let remove:()->Void
+  @State private var expanded = false
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Text("Bluetooth").font(.headline)
+    let title = entry.isLive == true ? entry.devices(radio.names).joined(separator:" + ") : "Demo"
+    VStack(alignment:.leading,spacing:12) {
+      HStack(spacing:14) {
+        if active {
+          Label("Recording",systemImage:"lock.fill").foregroundStyle(Ink.efficiency).fixedSize()
+        } else {
+          Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden().accessibilityLabel("Select " + title)
+        }
+        VStack(alignment:.leading,spacing:4) {
+          Text(title).font(.headline).lineLimit(2).help(title)
+          Text(entry.samples.first?.time.formatted() ?? "—").font(.callout).foregroundStyle(.secondary)
+        }
         Spacer()
-        Button("Read firmware") { radio.readFirmware() }.disabled(!radio.connected)
-        Button("Copy report") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(radio.report, forType: .string)
-        }
+        Sparkline(samples:entry.samples).frame(width:120,height:34)
+        Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).fixedSize()
+        Button("CSV") { studio.export(entry,live:entry.isLive == true) }
+        if !active { Button(role:.destructive,action:remove) { Image(systemName:"trash") }.help("Delete session") }
       }
-      VStack(alignment: .leading, spacing: 12) {
-        LabeledContent("Connection", value: radio.status)
-        LabeledContent("Firmware", value: radio.firmware)
-        if radio.hasKey {
-          Button("Forget saved key",role:.destructive) { confirmForget = true }
-            .disabled(radio.busy)
-            .confirmationDialog("Forget this cable’s saved key?",isPresented:$confirmForget) {
-              Button("Forget saved key",role:.destructive) { radio.forget() }
-            } message: { Text("You’ll need the device token to authenticate again.") }
+      DisclosureGroup(isExpanded:$expanded) {
+        if expanded {
+          VStack(spacing:12) {
+            if entry.isLive == true { EnergySummary(session:entry) }
+            Curve(samples:entry.samples)
+          }.padding(.top,10)
         }
-        ForEach(0..<2,id: \.self) { index in
-          LabeledContent("OUT" + String(index+1) + " USB ID", value: radio.usb[index] ?? "Unavailable")
-            .monospacedDigit()
+      } label: {
+        HStack(spacing:16) {
+          Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua)
+          Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold)
+          Text("\(entry.samples.count) samples").foregroundStyle(.secondary)
+        }.monospacedDigit()
+      }
+    }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
+  }
+}
+
+
+struct PreferencesPanel: View {
+  @EnvironmentObject var studio: Studio
+  @EnvironmentObject var radio: Radio
+  @AppStorage("appearance") private var appearance = "System"
+  @AppStorage("prefs.device") private var device = false
+  @AppStorage("prefs.key") private var keyOpen = false
+  @AppStorage("prefs.logs") private var logs = false
+  @AppStorage("prefs.tools") private var showTools = false
+  @AppStorage("prefs.telemetry") private var telemetry = false
+  @State private var confirmForget = false
+  private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
+    VStack(alignment:.leading,spacing:8) {
+      HStack { Image(systemName:icon).foregroundStyle(aqua); Text(title) }.font(.title3.bold())
+      VStack(alignment:.leading,spacing:11) { content() }.card()
+    }
+  }
+  var body: some View {
+    VStack(alignment:.leading,spacing:20) {
+      section("Appearance","display") {
+        HStack {
+          ForEach(["System","Light","Dark"],id:\.self) { mode in
+            Button { appearance = mode } label: {
+              VStack(spacing:5) {
+                Image(systemName:mode == "System" ? "circle.lefthalf.filled" : mode == "Light" ? "sun.max.fill" : "moon.fill").font(.title2)
+                Text(mode)
+              }.frame(maxWidth:.infinity).padding(8)
+                .background(appearance == mode ? aqua.opacity(0.14) : .clear,in:RoundedRectangle(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).stroke(appearance == mode ? aqua : .clear,lineWidth:1.5))
+            }.buttonStyle(.plain).accessibilityAddTraits(appearance == mode ? .isSelected : [])
+          }
         }
-        if let b = radio.selected?.beacon {
-          LabeledContent("Product", value: "C2C615U · \(b.product)")
-          LabeledContent(
-            "MiBeacon",
-            value: "v\(b.version) · \(b.auth) · " + (b.registered ? "Registered" : "Unregistered"))
-        }
-        Divider()
+        Text("Follows macOS settings for contrast, transparency and motion.").font(.callout).foregroundStyle(.secondary)
+      }
+      section("Connection","antenna.radiowaves.left.and.right") {
         Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
+        Divider()
         Toggle("Automatically reconnect", isOn: $radio.retry)
+        Divider()
         Toggle("Notify on unexpected disconnect", isOn: $radio.alerts)
           .onChange(of: radio.alerts) { _, enabled in
             if enabled {
@@ -183,7 +229,17 @@ struct Diagnostics: View {
               }
             }
           }
-      }.card()
+
+      }.toggleStyle(.switch)
+      devicePanel
+      section("Measurements","waveform.path.ecg") { MeasurementTools() }
+      section("Advanced","wrench.and.screwdriver") {
+        DisclosureGroup("Diagnostics & logs",isExpanded:$logs) {
+          if logs { diagnosticsBody }
+        }
+        Divider()
+      DisclosureGroup("Troubleshooting tools", isExpanded: $showTools) {
+        VStack(alignment: .leading, spacing: 12) {
       if radio.authorized {
       VStack(alignment: .leading, spacing: 10) {
         Text("Setting checks").font(.headline)
@@ -201,6 +257,75 @@ struct Diagnostics: View {
         Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(.secondary)
       }.card()
       }
+          if !studio.demo {
+            Button("Start demo") { radio.stop(); studio.startDemo(); studio.page = .monitor }
+              .disabled(radio.selected != nil || radio.listening != nil)
+            PassivePanel()
+          } else { Button("Exit demo") { studio.stopDemo() } }
+        }.padding(.top,10)
+
+        }
+      }.onAppear { if radio.listening != nil { showTools = true } }
+        .onChange(of:radio.listening) { _,id in if id != nil { showTools = true } }
+    }
+  }
+  private var devicePanel:some View {
+    section("Device","cable.connector") {
+      DisclosureGroup(isExpanded:$device) {
+        VStack(alignment:.leading,spacing:10) {
+        LabeledContent("Connection", value: radio.status)
+        ForEach(0..<2,id: \.self) { index in
+          LabeledContent("OUT" + String(index+1) + " USB ID", value: radio.usb[index] ?? "Unavailable")
+            .monospacedDigit()
+        }
+        if let b = radio.selected?.beacon {
+          LabeledContent("Product", value: "C2C615U · \(b.product)")
+          LabeledContent(
+            "MiBeacon",
+            value: "v\(b.version) · \(b.auth) · " + (b.registered ? "Registered" : "Unregistered"))
+        }
+      ForEach(radio.services.keys.sorted(), id: \.self) { key in
+        VStack(alignment: .leading, spacing: 9) {
+          Text(key == "FE95" ? "FE95  ·  Xiaomi" : key).foregroundStyle(aqua)
+          ForEach(radio.services[key] ?? [], id: \.self) {
+            Text($0).font(.system(.callout, design: .monospaced))
+          }
+        }.card()
+      }
+
+        }.padding(.top,8)
+      } label: { LabeledContent("Cable information",value:"C2C615U") }
+      Divider()
+      HStack {
+        LabeledContent("Firmware",value:radio.firmware)
+        Button { radio.readFirmware() } label: { Image(systemName:"arrow.clockwise") }.disabled(!radio.connected).help("Read firmware")
+      }
+      Divider()
+      DisclosureGroup(isExpanded:$keyOpen) {
+        if radio.hasKey {
+          Button("Forget saved key",role:.destructive) { confirmForget = true }
+            .disabled(radio.busy)
+            .confirmationDialog("Forget this cable’s saved key?",isPresented:$confirmForget) {
+              Button("Forget saved key",role:.destructive) { radio.forget() }
+            } message: { Text("You’ll need the device token to authenticate again.") }
+        }
+
+        else { Text(radio.connected ? "No saved key for this cable." : "Connect a cable to manage its key.").foregroundStyle(.secondary) }
+      } label: {
+        LabeledContent("Saved key",value:radio.hasKey ? "In Keychain" : radio.connected ? "Not saved" : "—")
+      }
+    }
+  }
+  private var diagnosticsBody:some View {
+    VStack(alignment:.leading,spacing:12) {
+      HStack {
+        Text(radio.status).font(.headline)
+        Spacer()
+        Button("Copy report") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(radio.report, forType: .string)
+        }
+      }
       if !radio.packetStats.isEmpty {
         VStack(alignment: .leading, spacing: 8) {
           Text("Packet summary").font(.headline)
@@ -209,19 +334,18 @@ struct Diagnostics: View {
           }
         }.card()
       }
-      DisclosureGroup("Troubleshooting tools", isExpanded: $showTools) {
-        VStack(alignment: .leading, spacing: 12) {
-          if !studio.demo {
-            Button("Start demo") { radio.stop(); studio.startDemo(); studio.page = .monitor }
-              .disabled(radio.selected != nil || radio.listening != nil)
-            PassivePanel()
-          } else { Button("Exit demo") { studio.stopDemo() } }
-        }.padding(.top,10)
-      }.card().onAppear { if radio.listening != nil { showTools = true } }
-        .onChange(of: radio.listening) { _, id in if id != nil { showTools = true } }
       if radio.authorized {
         VStack(alignment: .leading, spacing: 10) {
-          MeasurementTools()
+      DisclosureGroup("Unidentified telemetry · local only",isExpanded:$telemetry) {
+        VStack(alignment:.leading,spacing:8) {
+          Text("Zero-based byte positions that changed during this connection. Known power, battery and USB fields are omitted from decoded packets. No extra reads are sent.")
+            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+          if radio.telemetry.isEmpty { Text("Waiting for telemetry") }
+          ForEach(radio.telemetry.keys.sorted(),id: \.self) { key in
+            LabeledContent(key,value:radio.telemetry[key] ?? "").monospacedDigit()
+          }
+        }.padding(.top,8)
+      }
           Text("Power fields  ·  local only").font(.headline)
           Text("Excluded from Copy report. Unknown formats stay unconverted.").foregroundStyle(
             .secondary)
@@ -229,14 +353,6 @@ struct Diagnostics: View {
             Text("2." + String(key) + "    " + (radio.readings[key] ?? "Unavailable")).font(
               .body.monospaced()
             ).textSelection(.enabled)
-          }
-        }.card()
-      }
-      ForEach(radio.services.keys.sorted(), id: \.self) { key in
-        VStack(alignment: .leading, spacing: 9) {
-          Text(key == "FE95" ? "FE95  ·  Xiaomi" : key).foregroundStyle(aqua)
-          ForEach(radio.services[key] ?? [], id: \.self) {
-            Text($0).font(.system(.callout, design: .monospaced))
           }
         }.card()
       }
@@ -514,6 +630,14 @@ struct EnergySummary: View {
   }
   var body: some View {
     VStack(alignment:.leading,spacing:12) {
+      let names = session.devices(radio.names)
+      HStack {
+        Text("Session energy · " + names.joined(separator:" + ")).font(.title3.bold())
+        Spacer()
+        if names.count > 1 || (session.oneWh > 0 && session.twoWh > 0) {
+          Text("Combined").font(.caption.bold()).foregroundStyle(aqua).padding(.horizontal,9).padding(.vertical,4).background(aqua.opacity(0.13),in:Capsule())
+        }
+      }
       HStack {
         item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh", Ink.input)
         item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
@@ -562,15 +686,19 @@ struct SamplingSummary: View {
   }
 }
 
+
 struct MeasurementTools: View {
   @EnvironmentObject var radio: Radio
   @State private var draft = [1.0,1.0]
-  var body: some View {
-    VStack(alignment:.leading,spacing:12) {
-      Label("Sampling",systemImage:"waveform.path.ecg").font(.headline)
-      SamplingSummary(session:radio.live)
-      Divider()
-      DisclosureGroup("Output calibration" + (radio.factors == [1,1] ? "" : " · Active")) {
+  @AppStorage("prefs.sampling") private var sampling = false
+  @AppStorage("prefs.calibration") private var calibration = false
+  var body:some View {
+    DisclosureGroup("Sampling statistics",isExpanded:$sampling) {
+      SamplingSummary(session:radio.live).padding(.top,8)
+    }
+    Divider()
+    DisclosureGroup("Output calibration" + (radio.factors == [1,1] ? "" : " · Active"),isExpanded:$calibration) {
+      if radio.authorized {
         VStack(alignment:.leading,spacing:10) {
           Text("At a steady load, divide reference watts by uncorrected cable watts. Reset to 1.000 before comparing. Changes affect future power and energy samples for this cable. Voltage and current stay raw.")
             .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -588,18 +716,8 @@ struct MeasurementTools: View {
             Button("Apply calibration") { radio.calibrate(draft) }.disabled(draft == radio.factors)
           }
         }.padding(.top,8)
-      }
-      Divider()
-      DisclosureGroup("Unidentified telemetry · local only") {
-        VStack(alignment:.leading,spacing:8) {
-          Text("Zero-based byte positions that changed during this connection. Known power, battery and USB fields are omitted from decoded packets. No extra reads are sent.")
-            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-          if radio.telemetry.isEmpty { Text("Waiting for telemetry") }
-          ForEach(radio.telemetry.keys.sorted(),id: \.self) { key in
-            LabeledContent(key,value:radio.telemetry[key] ?? "").monospacedDigit()
-          }
-        }.padding(.top,8)
-      }
-    }.card().onAppear { draft = radio.factors }
+
+      } else { Text("Connect and authorize your cable to calibrate it.").foregroundStyle(.secondary) }
+    }.onAppear { draft = radio.factors }.onChange(of:radio.factors) { _, f in draft = f }
   }
 }
