@@ -52,6 +52,30 @@ class DrawerTest {
         ui.onNodeWithText("Test connection").performScrollTo().assertIsNotEnabled()
         ui.onNodeWithText("NAS IPv4 address").performScrollTo().assertIsDisplayed()
         save("nas")
+        ui.onNodeWithText("Retrieve certificate").performScrollTo().performClick()
+        ui.onNodeWithText("Enter the NAS IPv4 address without https:// or a port.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        val vm = ui.activity.nas
+        val dest = NasTarget("192.0.2.1", "5001", "", "", "aa".repeat(32))
+        val cert = CertificatePreview(dest.endpoint(), "bb".repeat(32), "2030")
+        fun showPreview() {
+            ui.runOnIdle {
+                vm.edit(dest)
+                NasModel::class
+                    .java
+                    .getDeclaredMethod("setPreview", CertificatePreview::class.java)
+                    .apply { isAccessible = true }
+                    .invoke(vm, cert)
+            }
+        }
+        showPreview()
+        ui.onNodeWithText("Certificate changed").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle { Assert.assertEquals(dest, vm.target) }
+        showPreview()
+        ui.onNodeWithText("I verified the replacement").performClick()
+        ui.runOnIdle { Assert.assertEquals(cert.hash, vm.target.pin) }
     }
 
     @Test

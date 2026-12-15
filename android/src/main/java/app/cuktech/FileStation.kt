@@ -22,7 +22,7 @@ internal data class NasTarget(
     val folder: String,
     val pin: String,
 ) {
-    fun validated(): NasTarget {
+    fun endpoint(): java.net.InetSocketAddress {
         val host = ip.trim()
         val parts = host.split('.')
         if (
@@ -34,6 +34,11 @@ internal data class NasTarget(
         val p =
             port.toIntOrNull()?.takeIf { it in 1..65535 }
                 ?: throw NasError("Enter a port from 1 to 65535.")
+        return java.net.InetSocketAddress(host, p)
+    }
+
+    fun validated(): NasTarget {
+        val address = endpoint()
         if (user.isBlank()) throw NasError("Enter the DSM account name.")
         val path = folder.trim().trimEnd('/')
         if (
@@ -45,8 +50,50 @@ internal data class NasTarget(
         val hash = pin.trim().replace(":", "").replace(" ", "").lowercase()
         if (pin.isNotBlank() && !Regex("[a-f0-9]{64}").matches(hash))
             throw NasError("Enter the complete SHA-256 certificate fingerprint or leave it blank.")
-        return NasTarget(host, p.toString(), user.trim(), path, hash)
+        return NasTarget(address.hostString, address.port.toString(), user.trim(), path, hash)
     }
+}
+
+internal data class CertificatePreview(
+    val address: java.net.InetSocketAddress,
+    val hash: String,
+    val expires: String,
+)
+
+// Observe only the leaf and abort verification unconditionally. Never create an HTTP session here.
+internal fun retrieveCertificate(address: java.net.InetSocketAddress): CertificatePreview {
+    var leaf: X509Certificate? = null
+    val observer =
+        object : X509TrustManager {
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String): Unit =
+                throw CertificateException()
+
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                leaf = chain.firstOrNull()
+                throw CertificateException("Certificate inspection only")
+            }
+        }
+    val context =
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(observer), null) }
+    try {
+        (context.socketFactory.createSocket() as SSLSocket).use {
+            it.soTimeout = 10000
+            it.connect(address, 10000)
+            it.startHandshake()
+            throw NasError("Unexpected TLS handshake.")
+        }
+    } catch (e: IOException) {
+        if (leaf == null) throw e
+    }
+    val cert = leaf ?: throw NasError("No certificate received.")
+    cert.checkValidity()
+    return CertificatePreview(
+        address,
+        MessageDigest.getInstance("SHA-256").digest(cert.encoded).hex().lowercase(),
+        java.text.DateFormat.getDateInstance().format(cert.notAfter),
+    )
 }
 
 internal fun interface NasTransport {
@@ -121,6 +168,16 @@ internal class NasHttps(private val target: NasTarget) : NasTransport {
             connection.readTimeout = 15000
             connection.useCaches = false
             connection.setRequestProperty("Cache-Control", "no-store")
+            // DSM accepts its id cookie before parsing multipart parts. Keep it scoped to this
+            // request.
+            fields["_sid"]?.let { sid ->
+                require(sid.matches(Regex("[A-Za-z0-9._~+/=-]+")))
+                connection.setRequestProperty("Cookie", "id=$sid")
+            }
+            fields["SynoToken"]?.let { token ->
+                require(token.all { it.code in 33..126 })
+                connection.setRequestProperty("X-SYNO-TOKEN", token)
+            }
             val pinned = pin
             if (pinned != null && factory != null) {
                 connection.sslSocketFactory = factory
@@ -138,8 +195,8 @@ internal class NasHttps(private val target: NasTarget) : NasTransport {
             if (!query) {
                 val boundary = "Cuktech" + UUID.randomUUID()
                 val body =
-                    if (file == null) form(fields).toByteArray()
-                    else multipart(fields, file, boundary)
+                    if (file == null) form(fields - "_sid").toByteArray()
+                    else multipart(fields - "_sid", file, boundary)
                 connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(body.size)
@@ -190,8 +247,13 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
             val code = reply.optJSONObject("error")?.optInt("code") ?: -1
             throw NasError(
                 when {
-                    code in listOf(106, 107, 119) ->
-                        "DSM session expired. Test again with a fresh code."
+                    code == 106 -> "DSM session timed out (106). Start a new test."
+                    code == 107 ->
+                        "Another login interrupted this session (107). Close other File Station sessions and retry."
+                    code == 119 ->
+                        "DSM did not recognize the session ID (119). Check that the address points directly to DSM."
+                    code == 150 ->
+                        "The network address changed during sign-in (150). Stay on one network during the test."
                     login && code in listOf(403, 404, 406) ->
                         "DSM requires a fresh six-digit authenticator code. Check the phone clock."
                     login && code == 400 -> "Check the DSM account and password."
@@ -229,7 +291,7 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
         var pending = false
         var uploaded = false
         var error: String? = null
-        var logoutFailed = false
+        var logoutError = ""
         try {
             progress(stage)
             val info =
@@ -333,24 +395,28 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
                 try {
                     parse(request(delete, "delete", mapOf("path" to path, "recursive" to "false")))
                     pending = false
-                } catch (_: Exception) {
-                    if (error == null) error = "Transfer verified. Cleanup failed."
+                } catch (e: Exception) {
+                    error =
+                        (error ?: "Transfer verified.") +
+                            " Cleanup · " +
+                            ((e as? NasError)?.detail ?: "Could not remove test file.")
                 }
             }
             if (session.isNotEmpty()) {
                 try {
                     parse(request(auth, "logout", mapOf("session" to "FileStation")))
-                } catch (_: Exception) {
-                    logoutFailed = true
+                } catch (e: Exception) {
+                    logoutError =
+                        " Logout · " + ((e as? NasError)?.detail ?: "Could not confirm logout.")
                 }
                 session = emptyMap()
             }
         }
         return NasResult(
-            error == null && !pending && !logoutFailed,
+            error == null && !pending && logoutError.isEmpty(),
             (error ?: "Folder access, upload, download and cleanup verified.") +
                 (if (pending) " Check for $file in the selected folder." else "") +
-                (if (logoutFailed) " Could not confirm logout." else ""),
+                logoutError,
         )
     }
 }

@@ -52,7 +52,10 @@ class FileStationTest {
                 }
                 "list" -> {
                     assertEquals(JSONObject.quote(target.folder), fields["folder_path"])
-                    if (fail == "folder") """{"success":false,"error":{"code":407}}""".toByteArray()
+                    if (fail.startsWith("session"))
+                        """{"success":false,"error":{"code":${fail.takeLast(3)}}}""".toByteArray()
+                    else if (fail == "folder")
+                        """{"success":false,"error":{"code":407}}""".toByteArray()
                     else """{"success":true,"data":{"files":[]}}""".toByteArray()
                 }
                 "upload" -> {
@@ -112,6 +115,19 @@ class FileStationTest {
             if (failure in listOf("tls", "path")) assertEquals(listOf("query"), calls)
             else if (failure == "otp") assertEquals(listOf("query", "login"), calls)
             else assertEquals("logout", calls.last())
+        }
+    }
+
+    @Test
+    fun sessionErrors() {
+        for (code in listOf(106, 107, 119, 150)) {
+            calls.clear()
+            val result = probe("session$code")
+            assertFalse(result.success)
+            assertTrue(result.message.startsWith("Folder access"))
+            assertTrue(result.message.contains("($code)"))
+            assertFalse(result.message.contains("testsid"))
+            assertEquals(listOf("query", "login", "list", "logout"), calls)
         }
     }
 

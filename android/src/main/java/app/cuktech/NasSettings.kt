@@ -6,10 +6,14 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties.*
 import android.util.Base64
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.security.KeyStore
@@ -105,8 +109,49 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
     val matches
         get() = saved != null && saved == target
 
+    var preview by mutableStateOf<CertificatePreview?>(null)
+        private set
+
+    var certificateStatus by mutableStateOf("")
+        private set
+
+    fun dismissPreview() {
+        preview = null
+    }
+
+    fun inspect() {
+        if (busy) return
+        val address =
+            try {
+                target.endpoint()
+            } catch (e: NasError) {
+                certificateStatus = e.detail
+                return
+            }
+        message = ""
+        certificateStatus = "Retrieving certificate…"
+        busy = true
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { retrieveCertificate(address) }
+                if (address == target.endpoint()) preview = result
+                certificateStatus = ""
+            } catch (_: java.security.cert.CertificateException) {
+                certificateStatus =
+                    "Certificate expired or not yet valid. Check DSM and the phone clock."
+            } catch (_: Exception) {
+                certificateStatus =
+                    "Could not retrieve a valid certificate. Check the NAS address, network and HTTPS port."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun edit(value: NasTarget) {
         if (!busy) {
+            preview = null
+            certificateStatus = ""
             target = value
             message = ""
         }
@@ -118,6 +163,7 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { store.clear() }.isSuccess }
             saved = null
+            certificateStatus = ""
             target = initialNas
             message =
                 if (ok) "Saved NAS connection removed."
@@ -146,6 +192,7 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
         }
         busy = true
         target = dest
+        certificateStatus = ""
         message = "Preparing test…"
         viewModelScope.launch {
             try {
@@ -208,9 +255,54 @@ internal fun NasSettings(vm: NasModel) {
     NasField("File Station folder", target.folder, enabled) { edit(target.copy(folder = it)) }
     Small("Enter an existing folder, starting with the shared folder name.")
     NasField("Certificate SHA-256 (optional)", target.pin, enabled) { edit(target.copy(pin = it)) }
-    Small(
-        "Leave blank for normal HTTPS checks. For a certificate that doesn’t match the IP, enter its SHA-256 fingerprint verified independently on your home network. Only that unexpired certificate will be accepted."
-    )
+    Small("Leave blank for Android’s standard HTTPS checks, or verify the NAS certificate below.")
+    OutlinedButton(vm::inspect, enabled = enabled, modifier = full) { Text("Retrieve certificate") }
+    if (vm.certificateStatus.isNotEmpty()) Small(vm.certificateStatus)
+    vm.preview?.let { cert ->
+        val old = target.pin.filterNot { it == ':' || it == ' ' }.lowercase()
+        val changed = old.isNotBlank() && old != cert.hash
+        AlertDialog(
+            onDismissRequest = vm::dismissPreview,
+            title = { Text(if (changed) "Certificate changed" else "Verify NAS certificate") },
+            text = {
+                Column(
+                    androidx.compose.ui.Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "${cert.address.hostString}:${cert.address.port} · Expires ${cert.expires}"
+                    )
+                    if (changed)
+                        Text(
+                            "This differs from the current fingerprint. Cancel unless you can confirm the replacement.",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    if (old == cert.hash) Text("Matches the current fingerprint.")
+                    Text("SHA-256", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        cert.hash.uppercase().chunked(16).joinToString("\n") {
+                            it.chunked(4).joinToString(" ")
+                        },
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "Compare every digit with the DSM certificate on a trusted device. If you cannot verify it, cancel. No credentials were sent."
+                    )
+                }
+            },
+            dismissButton = { TextButton(vm::dismissPreview) { Text("Cancel") } },
+            confirmButton = {
+                TextButton({
+                    if (vm.preview == cert && vm.target.endpoint() == cert.address)
+                        edit(vm.target.copy(pin = cert.hash))
+                    vm.dismissPreview()
+                }) {
+                    Text(if (changed) "I verified the replacement" else "Fingerprints match")
+                }
+            },
+        )
+    }
     NasField("DSM username", target.user, enabled) { edit(target.copy(user = it)) }
     NasField(
         if (vm.matches) "Password (saved)" else "Password",
@@ -245,7 +337,7 @@ internal fun NasSettings(vm: NasModel) {
         enabled = enabled && otp.length == 6 && (password.isNotEmpty() || vm.matches),
         modifier = full,
     ) {
-        Text(if (enabled) "Test connection" else "Testing…")
+        Text(if (enabled || vm.certificateStatus.isNotEmpty()) "Test connection" else "Testing…")
     }
     if (vm.busy) LinearProgressIndicator(modifier = full)
     if (vm.message.isNotEmpty()) Text(vm.message, style = MaterialTheme.typography.bodyMedium)

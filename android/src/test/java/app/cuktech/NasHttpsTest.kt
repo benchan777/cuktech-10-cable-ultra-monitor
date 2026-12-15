@@ -53,6 +53,7 @@ class NasHttpsTest {
             context.serverSocketFactory.createServerSocket().use { server ->
                 server.bind(InetSocketAddress("127.0.0.1", 0))
                 val requests = AtomicInteger()
+                val headers = java.util.concurrent.ConcurrentLinkedQueue<String>()
                 kotlin.concurrent.thread(isDaemon = true) {
                     while (!server.isClosed) {
                         try {
@@ -63,6 +64,7 @@ class NasHttpsTest {
                                 while (true) {
                                     val line = input.readLine() ?: return@handle
                                     if (line.isEmpty()) break
+                                    headers.add(line)
                                     if (line.startsWith("Content-Length:", true))
                                         contentLength = line.substringAfter(":").trim().toInt()
                                 }
@@ -91,6 +93,12 @@ class NasHttpsTest {
                         NasTarget("127.0.0.1", server.localPort.toString(), "tester", "/data", hash)
                             .validated()
                     )
+                val address =
+                    NasTarget("127.0.0.1", server.localPort.toString(), "", "", "").endpoint()
+                val inspection = retrieveCertificate(address)
+                assertEquals(pin.lowercase(), inspection.hash)
+                assertEquals(address, inspection.address)
+                assertTrue(headers.isEmpty())
                 val body = mapOf("passwd" to "dummy + value")
                 for (hash in listOf("", "0".repeat(64))) {
                     assertThrows(java.io.IOException::class.java) {
@@ -106,7 +114,19 @@ class NasHttpsTest {
                 assertThrows(NasError::class.java) {
                     valid.send("entry.cgi", mapOf("method" to "redirect"), null)
                 }
-                assertEquals(2, requests.get())
+                assertFalse(headers.any { it.startsWith("Cookie:", true) })
+                val posted =
+                    valid
+                        .send(
+                            "entry.cgi",
+                            mapOf("_sid" to "test-id", "SynoToken" to "testtoken"),
+                            "test.txt" to byteArrayOf(65),
+                        )
+                        .decodeToString()
+                assertTrue(headers.any { it.equals("Cookie: id=test-id", true) })
+                assertTrue(headers.any { it.equals("X-SYNO-TOKEN: testtoken", true) })
+                assertFalse(posted.contains("test-id"))
+                assertEquals(3, requests.get())
             }
         } finally {
             file.delete()
