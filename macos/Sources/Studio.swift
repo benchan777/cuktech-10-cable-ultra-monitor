@@ -35,7 +35,7 @@ final class Studio: ObservableObject {
     }
     if FileManager.default.fileExists(atPath: store.path) {
       do { history = try JSONDecoder().decode([Session].self, from: Data(contentsOf: store)) } catch
-      { issue = "Could not load saved demo sessions." }
+      { issue = "Could not load saved sessions." }
     }
   }
   func saveProfile() {
@@ -62,6 +62,12 @@ final class Studio: ObservableObject {
     demo = false
     session = Session()
     controls = Controls()
+  }
+  func saveLive(_ segment: Session) {
+    guard segment.isLive == true, !segment.samples.isEmpty else { return }
+    var updated = history.filter { $0.id != segment.id }
+    updated.insert(segment, at: 0)
+    persist(updated)
   }
   func saveSession() {
     guard demo, !session.samples.isEmpty else { return }

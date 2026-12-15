@@ -37,7 +37,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       input = nil
       inputTime = nil
     }
-    if let sample = output, now.timeIntervalSince(sample.time) >= 15 { output = nil }
+    if let sample = output, now.timeIntervalSince(sample.time) >= 15 { output = nil; record("Output stale • 15s without data") }
   }
   @Published var sampling = false
   private var pendingKey: Bytes?
@@ -49,7 +49,49 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var queue = [(CBCharacteristic, Data)]()
   private var deadline: Timer?
   private var poll: Timer?
+  @Published var settings = [Property: Int]()
+  @Published var autoLaunch = UserDefaults.standard.object(forKey: "autoLaunch") as? Bool ?? true {
+    didSet { UserDefaults.standard.set(autoLaunch, forKey: "autoLaunch") }
+  }
+  private var launched = false
+  private let targetKey = "verifiedCable"
+  var saveHistory: ((Session) -> Void)?
+  private var archive = Session()
+  var activeArchive: UUID? { authorized ? archive.id : nil }
+  private var deferredSettings = false
+  private var lastSave = Date.distantPast
+  func checkpoint() {
+    guard !archive.samples.isEmpty else { return }
+    saveHistory?(archive)
+    lastSave = Date()
+  }
+  func launch() {
+    guard !launched else { return }
+    launched = true
+    guard autoLaunch, let value = UserDefaults.standard.string(forKey: targetKey),
+      let id = UUID(uuidString: value), Vault.load(id) != nil else { return }
+    wanted = id
+    scan()
+  }
+  var powerRatio: (efficiency: Double, loss: Double)? {
+    guard let input, let output, let time = inputTime, input.watts >= 0.1,
+          abs(time.timeIntervalSince(output.time)) <= 2, output.total <= input.watts else { return nil }
+    return (output.total / input.watts * 100, input.watts - output.total)
+  }
+  private var reads = [Property]()
+  private var target: Property?
+  private var expected: Int?
   private var tid = 0
+  @Published var settingNote = ""
+  private var requestStart = Date()
+  private var rejectedPackets = 0
+  private var outputCount = 0
+  private let stamp: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "HH:mm:ss.SSS"
+    return formatter
+  }()
   private var pendingOp: Int?
   private var reconnectID: UUID?
   @Published var listening: UUID?
@@ -69,7 +111,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.5 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -78,8 +120,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     return (lines + log).joined(separator: "\n")
   }
   func record(_ text: String) {
-    log.append(Date.now.formatted(date: .omitted, time: .standard) + "  " + text)
-    if log.count > 200 { log.removeFirst() }
+    log.append(stamp.string(from: Date()) + "  " + text)
+    if log.count > 600 { log.removeFirst() }
   }
   func state(_ text: String) {
     status = text
@@ -148,7 +190,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       devices.append(item)
       record("Found C2C615U • \(item.beacon?.auth ?? "name match")")
     }
-    if wanted == item.id && selected == nil { connect(item) }
+    if wanted == item.id && selected == nil && item.beacon?.matches == true { connect(item) }
   }
   func connect(_ item: Nearby) {
     guard central?.state == .poweredOn, !connected else { return }
@@ -159,6 +201,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     central?.stopScan()
     wantsScan = false
     scanning = false
+    if listening == nil { reconnectID = item.id }
     wanted = item.id
     selected = item
     signal = item.signal
@@ -246,6 +289,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         withCompletionHandler: nil)
     }
     clearLink()
+    record("Bluetooth link lost")
     if let error { record("Bluetooth error \((error as NSError).code)") }
     guard retry else {
       stop()
@@ -319,6 +363,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     services[key] = rows
     if service.uuid == mi && listening == nil {
       hasKey = Vault.load(p.identifier) != nil
+      record(hasKey ? "Keychain item available" : "No accessible saved key")
       if reconnectID == p.identifier, hasKey { startLogin("", remember: true) }
     }
     record("\(key) • \(rows.count) characteristics")
@@ -347,6 +392,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     if c !== fw {
       guard chars[c.uuid.uuidString] === c, login != nil || secure != nil else { return }
       guard error == nil, let data = c.value else {
+        if authorized {
+          record("Notification error • " + c.uuid.uuidString + " • code " + String((error as NSError?)?.code ?? -1))
+          return
+        }
         fail("Notification failed")
         return
       }
@@ -363,6 +412,18 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   func endAccess() {
     deadline?.invalidate()
     poll?.invalidate()
+    checkpoint()
+    archive = Session()
+    lastSave = .distantPast
+    settings = [:]
+    target = nil
+    expected = nil
+    reads = []
+    deferredSettings = false
+    if authorized { record("Session closed • outputs \(outputCount) • discarded packets \(rejectedPackets)") }
+    rejectedPackets = 0
+    outputCount = 0
+    settingNote = ""
     freshness?.invalidate()
     freshness = nil
     input = nil
@@ -392,25 +453,38 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   private func watchdog(_ stage: String) {
     deadline?.invalidate()
-    deadline = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+    deadline = Timer.scheduledTimer(withTimeInterval: authorized ? 4 : 15, repeats: false) { [weak self] _ in
       guard let self else { return }
-      if self.authorized, self.pendingOp == 2 {
-        self.busy = false
-        self.pendingOp = nil
-        self.wire["001A"] = nil
-        self.sampling = false
-        self.poll?.invalidate()
-        self.record("Read timed out. Still listening for power updates.")
+      if self.authorized, self.pendingOp != nil {
+        self.requestTimeout()
         return
       }
       self.fail(stage + " timed out. Reconnect to retry.")
     }
+  }
+  func requestTimeout() {
+    guard authorized, let op = pendingOp else { return }
+    deadline?.invalidate()
+    busy = false
+    pendingOp = nil
+    wire["001A"] = nil
+    sampling = false
+    poll?.invalidate()
+    settingNote = op == 0 ? "No write confirmation. Check the cable before trying again." : "Read timed out. Last values retained."
+    record("#\(tid) " + settingNote + " Listening for telemetry.")
+    if let key = target {
+      settings[key] = nil
+      if key == .brightness { brightness = nil }
+      if op == 0 { readSetting(key); return }
+    }
+    nextSetting()
   }
   func forget() {
     guard let id = selected?.id else { return }
     if Vault.forget(id) {
       hasKey = false
       reconnectID = nil
+      if UserDefaults.standard.string(forKey: targetKey) == id.uuidString { UserDefaults.standard.removeObject(forKey: targetKey) }
       record("Removed saved device key")
     } else {
       record("Keychain removal failed")
@@ -438,7 +512,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     endAccess()
     busy = true
     login = Login(secret)
-    pendingKey = remember ? secret : nil
+    record(text.isEmpty ? "Login using Keychain" : "Login using provided device token")
+    pendingKey = remember && !text.isEmpty ? secret : nil
+    if text.isEmpty { reconnectID = item.id }
     access = "Enabling notifications"
     record(access)
     watchdog(access)
@@ -468,6 +544,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       fail("Unable to subscribe to " + id)
       return
     }
+    record("Subscribed • " + id)
     if subscriptions.isEmpty { beginLogin() }
   }
   private func beginLogin() {
@@ -525,18 +602,22 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
           state("Authenticated · Standard")
           if let token = pendingKey {
             hasKey = Vault.save(token, id)
-            if hasKey { reconnectID = id } else { record("Keychain unavailable. Session only.") }
+            if hasKey { reconnectID = id; record("Verified key saved") } else { record("Keychain unavailable. Session only.") }
           }
+          if hasKey && reconnectID == id { UserDefaults.standard.set(id.uuidString, forKey: targetKey) }
           pendingKey = nil
           freshness = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.expireReadings(at: Date())
           }
           // Power arrives independently. Only ask for display brightness at startup.
-          request(2, [1, 2, 2, 0, 1, 16, 0])
+          readBrightness()
         }
         return
       }
-      guard secure != nil, id == "001A" || id == "001B" else { return }
+      guard secure != nil, id == "001A" || id == "001B" else {
+        if authorized { record("Session notification • \(id) • bytes \(data.count)") }
+        return
+      }
       var channel = wire[id] ?? Channel()
       let output = try channel.receive(data)
       wire[id] = channel
@@ -547,31 +628,61 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         return
       }
       if frame.opcode == 7 { return }
-      guard frame.transaction == tid, let op = pendingOp else { return }
+      record("Reply #\(frame.transaction) • v\(frame.version) • opcode \(frame.opcode) • \(id)")
+      guard frame.transaction == tid, let op = pendingOp else {
+        record("Ignored unmatched reply")
+        return
+      }
       guard frame.version == 2, frame.opcode == op + 1 else {
-        fail("Unexpected MIoT version or reply")
+        record("Unexpected reply for #\(tid). Waiting for opcode \(op + 1)")
         return
       }
       deadline?.invalidate()
       pendingOp = nil
       busy = false
+      wire["001A"] = nil
+      record("#\(tid) completed in \(Int(Date().timeIntervalSince(requestStart)*1000)) ms")
       if op == 0 {
-        let ok = frame.body == [1, 2, 2, 0, 0, 0]
-        record(
-          ok ? "Brightness acknowledged. Reading back." : "Brightness unconfirmed. Reading back.")
-        refresh()
+        guard let key = target else { return }
+        let ok = frame.body == [1, UInt8(key.service), UInt8(key.id), 0, 0, 0]
+        record(ok ? "Write acknowledged" : "Unconfirmed write response")
+        settingNote = "Checking setting…"
+        readSetting(key)
         return
       }
+      defer { nextSetting() }
       guard let props = frame.properties() else {
-        record("Unsupported read response. Still listening for power updates.")
+        if let key = target {
+          settings[key] = nil
+          if key == .brightness { brightness = nil }
+        }
+        settingNote = "Unsupported read response."
+        record(settingNote)
         return
       }
       update(props)
+      if let key = target {
+        if let value = props.first(where: { $0.key == key })?.settingValue {
+          if let expected {
+            settingNote = expected == value ? "Change confirmed by cable." : "Cable reported a different value."
+          } else { settingNote = "Received \(settings.count) settings." }
+          record("Read \(key.label) = \(value) • " + settingNote)
+        } else {
+          settings[key] = nil
+          if key == .brightness { brightness = nil }
+          settingNote = "Unavailable setting • \(key.label)"
+          record(settingNote)
+        }
+      }
     } catch {
-      fail(
-        authorized
-          ? "Invalid or unverifiable device reply. Reconnect."
-          : "Login failed. Check the device token and reconnect.")
+      if authorized {
+        rejectedPackets += 1
+        if id == "001B" { wire[id] = nil }
+        let reason = (error as? SessionError) == .verification ? "verification or sequence check" : "framing or decoding"
+        record("Discarded \(id) packet • \(reason) • bytes \(data.count) • pending \(pendingOp == nil ? "none" : String(tid))")
+        return
+      }
+      fail("Login failed. Check the device token and reconnect.")
     }
   }
   private func update(_ fields: [SpecFrame.Result]) {
@@ -579,10 +690,12 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     let now = Date()
     expireReadings(at: now)
     var power = [Int: String]()
-    for field in fields where field.key.service == 2 && field.status == 0 {
-      if field.key.id == 2, field.type == 1, field.bytes.count == 1, field.bytes[0] <= 100 {
-        brightness = Int(field.bytes[0])
+    for field in fields where field.status == 0 {
+      if let value = field.settingValue {
+        settings[field.key] = value
+        if field.key == .brightness { brightness = value }
       }
+      guard field.key.service == 2 else { continue }
       if [5, 6, 12].contains(field.key.id), let text = field.string, text.utf8.count <= 512 {
         power[field.key.id] = text
       }
@@ -597,9 +710,20 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     if decoded == nil, power[12] == nil { decoded = Sample.decodePower(power[6]) }
     if var sample = decoded {
       if let time = inputTime, abs(now.timeIntervalSince(time)) <= 2 { sample.input = input }
-      if live.samples.isEmpty { record("First output measurement received") }
+      outputCount += 1
+      if outputCount == 1 || outputCount % 60 == 0 || output == nil {
+        record("Output stream active • sample \(outputCount)")
+      }
       output = sample
       live.add(sample)
+      archive.isLive = true
+      archive.add(sample)
+      if archive.samples.count >= 3600 {
+        checkpoint()
+        archive = Session()
+        archive.isLive = true
+        archive.add(sample)
+      } else if now.timeIntervalSince(lastSave) >= 30 { checkpoint() }
       if live.samples.count > 3600 { live.samples.removeFirst() }
       access = "Authenticated · output at " + now.formatted(date: .omitted, time: .standard)
     }
@@ -616,16 +740,52 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       var channel = wire["001A"] ?? Channel()
       let header = try channel.begin(0, bytes)
       wire["001A"] = channel
+      requestStart = Date()
+      record("#\(tid) " + (op == 0 ? "Write " : "Read ") + (target?.label ?? "power and brightness"))
       pendingOp = op
       busy = true
       watchdog("MIoT request")
       write("001A", header)
     } catch { fail("Channel busy or counter exhausted. Reconnect.") }
   }
-  func refresh() { request(2, [4, 2, 2, 0, 2, 5, 0, 2, 6, 0, 2, 12, 0]) }
-  func setBrightness(_ percent: Int) {
-    guard brightness != nil, (10...100).contains(percent) else { return }
-    request(0, [1, 2, 2, 0, 1, 16, UInt8(percent)])
+  func readBrightness() { readSetting(.brightness) }
+  private func readSetting(_ key: Property) {
+    target = key
+    request(2, [1, UInt8(key.service), UInt8(key.id), 0, 1, 16, 0])
+  }
+  func loadSettings() {
+    guard authorized else { return }
+    if busy {
+      if reads.isEmpty { deferredSettings = true }
+      return
+    }
+    reads = Property.settings
+    nextSetting()
+  }
+  private func nextSetting() {
+    expected = nil
+    target = nil
+    if deferredSettings {
+      deferredSettings = false
+      reads = Property.settings
+    }
+    if !reads.isEmpty { readSetting(reads.removeFirst()) }
+  }
+  func refresh() {
+    guard !busy else { return }
+    target = nil
+    request(2, [4, 2, 2, 0, 2, 5, 0, 2, 6, 0, 2, 12, 0])
+  }
+  func setBrightness(_ percent: Int) { apply(.brightness, percent) }
+  func apply(_ key: Property, _ value: Int) {
+    guard authorized, !busy, let current = settings[key], value != current,
+          key.allowed(value), key != .brightness || value >= 10 else { return }
+    target = key
+    expected = value
+    settings[key] = nil
+    settingNote = "Waiting for confirmation…"
+    record("Apply \(key.label) = \(value)")
+    request(0, [1, UInt8(key.service), UInt8(key.id), 0, 1, 16, UInt8(value)])
   }
   func togglePolling() {
     guard authorized else { return }
@@ -643,6 +803,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     guard scanning, selected == nil, listening == nil, item.beacon?.matches == true else { return }
     capture = Capture()
     listening = item.id
+    wanted = nil
     reconnectID = nil
     devices = [item]
     capture.event("Listening for advertisements")

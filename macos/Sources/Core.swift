@@ -115,12 +115,26 @@ struct Sample: Codable, Identifiable {
 struct Session: Codable, Identifiable {
   var id = UUID()
   var samples: [Sample] = []
-  var wattHours = 0.0
+  var isLive: Bool?
+  var oneWh: Double = 0
+  var twoWh: Double = 0
+  var wattHours: Double { oneWh + twoWh }
+  init() {}
+  enum CodingKeys: CodingKey { case samples, id, isLive }
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    id = try c.decode(UUID.self, forKey: .id)
+    isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive)
+    for sample in try c.decode([Sample].self, forKey: .samples) { add(sample) }
+  }
   mutating func add(_ s: Sample) {
     if let last = samples.last {
       let dt = s.time.timeIntervalSince(last.time)
       guard dt > 0 else { return }
-      if dt <= 5 { wattHours += (s.total + last.total) * dt / 7200 }
+      if dt <= 5 {
+        oneWh += (s.one.watts + last.one.watts) * dt / 7200
+        twoWh += (s.two.watts + last.two.watts) * dt / 7200
+      }
     }
     samples.append(s)
   }
@@ -271,5 +285,23 @@ struct CablePower {
   func outputs(at time: Date) -> Sample? {
     guard let a = port(1), let b = port(5) else { return nil }
     return Sample(time: time, one: a, two: b)
+  }
+}
+
+extension Property {
+  static let settings: [Property] = [.brightness,.display,.interval,.lock,.page,.safe1,.safe2,.ufcs1,.ufcs2,.scp2]
+  var label: String { "\(service).\(id)" }
+  func allowed(_ n: Int) -> Bool {
+    guard Self.settings.contains(self) else { return false }
+    if self == .interval { return [2,5,8,10].contains(n) }
+    if self == .brightness { return (0...100).contains(n) }
+    return n == 0 || n == 1
+  }
+}
+extension SpecFrame.Result {
+  var settingValue: Int? {
+    guard status == 0, bytes.count == 1, type == 1 || type == 0,
+      key.allowed(Int(bytes[0])) else { return nil }
+    return Int(bytes[0])
   }
 }

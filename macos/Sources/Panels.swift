@@ -5,29 +5,12 @@ import UserNotifications
 
 struct ControlsPanel: View {
   @EnvironmentObject var radio: Radio
-  @State private var level = 50.0
   @EnvironmentObject var studio: Studio
   @State private var reset = false
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       if !studio.demo && radio.authorized {
-        VStack(alignment: .leading, spacing: 14) {
-          Text("Cable display").font(.headline)
-          if let value = radio.brightness {
-            Text("Last read  ·  " + String(value) + "%")
-            HStack {
-              Slider(value: $level, in: 10...100, step: 1)
-              Text(String(Int(level)) + "%").monospacedDigit()
-              Button("Apply brightness") { radio.setBrightness(Int(level)) }.disabled(
-                radio.busy || Int(level) == value)
-            }.onAppear { level = Double(max(10, value)) }
-          } else {
-            Text("Waiting for a valid brightness reading.")
-          }
-          Button("Refresh settings") { radio.refresh() }.disabled(radio.busy)
-          Text("Charging protocol changes remain disabled pending hardware verification.")
-            .foregroundStyle(.secondary)
-        }.card()
+        LiveControls().environmentObject(radio)
       } else if !studio.demo {
         ContentUnavailableView(
           "Settings unavailable", systemImage: "lock",
@@ -98,26 +81,36 @@ struct ControlsPanel: View {
 }
 struct SessionsPanel: View {
   @EnvironmentObject var studio: Studio
+  @EnvironmentObject var radio: Radio
   @State private var deleting: UUID?
   var body: some View {
     if studio.history.isEmpty {
       ContentUnavailableView(
         "No saved sessions", systemImage: "chart.xyaxis.line",
         description: Text(
-          "In Demo, choose Save session on the Monitor tab. Saved samples stay on this Mac."))
+          "Cable sessions save automatically on this Mac. Demo sessions are saved manually."))
     } else {
       LazyVStack(spacing: 16) {
         ForEach(studio.history) { entry in
           VStack {
             HStack {
-              Text("DEMO").foregroundStyle(gold).bold()
+              Text(entry.isLive == true ? "CABLE" : "DEMO").foregroundStyle(entry.isLive == true ? aqua : gold).bold()
               Text(entry.samples.first?.time.formatted() ?? "—")
               Text("\(entry.samples.count) samples · \(number(entry.wattHours,3)) Wh")
                 .foregroundStyle(.secondary)
               Spacer()
-              Button("CSV") { studio.export(entry) }
-              Button("Delete", role: .destructive) { deleting = entry.id }
+              Button("CSV") { studio.export(entry, live: entry.isLive == true) }
+              if radio.activeArchive == entry.id {
+                Text("Recording").foregroundStyle(aqua)
+              } else {
+                Button("Delete", role: .destructive) { deleting = entry.id }
+              }
             }.padding(.horizontal, 6)
+            HStack {
+              Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua)
+              Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold)
+              Spacer()
+            }
             if let end = entry.samples.last?.time {
               DisclosureGroup(
                 "Power curve ending at " + end.formatted(date: .omitted, time: .standard)
@@ -159,6 +152,7 @@ struct Diagnostics: View {
             value: "v\(b.version) · \(b.auth) · " + (b.registered ? "Registered" : "Unregistered"))
         }
         Divider()
+        Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
         Toggle("Automatically reconnect", isOn: $radio.retry)
         Toggle("Notify on unexpected disconnect", isOn: $radio.alerts)
           .onChange(of: radio.alerts) { _, enabled in
@@ -197,7 +191,7 @@ struct Diagnostics: View {
       }
       VStack(alignment: .leading, spacing: 12) {
         HStack {
-          Text("Connection log").font(.headline)
+          Text("Connection log · 600 recent events").font(.headline)
           Spacer()
           Button("Clear") { radio.log = [] }
         }
@@ -246,6 +240,7 @@ struct AccessPanel: View {
             secret = ""
           }
         }
+        if radio.hasKey && !radio.authorized && !expanded && !radio.busy { Button("Use saved key") { radio.startLogin("", remember: true) } }
         if radio.hasKey { Button("Forget saved key") { radio.forget() }.disabled(radio.busy) }
       }
       if radio.authorized && radio.readings[12] != nil && radio.live.samples.isEmpty {
@@ -381,5 +376,65 @@ struct PassivePanel: View {
         }
       }.card()
     }
+  }
+}
+
+struct LiveControls: View {
+  @EnvironmentObject var radio: Radio
+  @State private var level = 50.0
+  @ViewBuilder func toggle(_ title: String, _ key: Property) -> some View {
+    if let value = radio.settings[key] {
+      Toggle(title, isOn: Binding(get: { value == 1 }, set: { radio.apply(key, $0 ? 1 : 0) }))
+    } else { LabeledContent(title, value: "—").foregroundStyle(.secondary) }
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack {
+        if radio.busy { ProgressView().controlSize(.small) }
+        Text(radio.settingNote.isEmpty ? "Read settings to enable controls" : radio.settingNote)
+        Spacer()
+        Button("Refresh settings") { radio.loadSettings() }
+      }
+      VStack(alignment: .leading, spacing: 16) {
+        Text("Cable display").font(.headline)
+        toggle("Screen display", .display)
+        if let current = radio.brightness {
+          HStack {
+            Text("Brightness")
+            Slider(value: $level, in: 10...100, step: 1)
+            Text("\(Int(level))%").monospacedDigit()
+            Button("Apply") { radio.setBrightness(Int(level)) }.disabled(current == Int(level) || radio.settings[.brightness] == nil)
+          }.onAppear { level = Double(max(10,current)) }
+            .onChange(of: current) { _, n in level = Double(max(10,n)) }
+        } else { LabeledContent("Brightness", value: "—") }
+        toggle("Lock screen interface", .lock)
+        if radio.settings[.lock] == 1, let page = radio.settings[.page] {
+          Picker("Screen", selection: Binding(get: {page}, set: {radio.apply(.page,$0)})) {
+            Text("Main").tag(0)
+            Text("OUT1 + OUT2").tag(1)
+          }.pickerStyle(.segmented)
+        } else if let interval = radio.settings[.interval] {
+          Picker("Rotate every", selection: Binding(get: {interval}, set: {radio.apply(.interval,$0)})) {
+            ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
+          }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1)
+        }
+      }.card()
+      HStack(alignment: .top, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
+          Text("OUT1").foregroundStyle(aqua).bold()
+          toggle("Safe charging", .safe1)
+          toggle("UFCS", .ufcs1)
+          Text("USB data · 480 Mbps").foregroundStyle(.secondary)
+        }.card()
+        VStack(alignment: .leading, spacing: 16) {
+          Text("OUT2").foregroundStyle(gold).bold()
+          toggle("Safe charging", .safe2)
+          toggle("UFCS", .ufcs2)
+          toggle("SCP", .scp2)
+        }.card()
+      }
+      Text("Changing charging protocols may briefly interrupt power. A dash means the cable has not confirmed that setting.").foregroundStyle(.secondary)
+    }.disabled(radio.busy)
+      .onAppear { radio.loadSettings() }
   }
 }

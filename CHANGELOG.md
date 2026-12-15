@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.5
+
+Track energy per output and improve connection diagnostics.
+
+Download **Cuktech-0.5-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`dd6c85f7ccaa4c2b551213daef9178613e5545b68919d85f2c5a39e769501a46`
+
 ## 0.4
 
 Add authenticated monitoring, Keychain storage and brightness control.

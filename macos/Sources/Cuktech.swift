@@ -8,6 +8,11 @@ struct CuktechApp: App {
   var body: some Scene {
     Window("Cuktech", id: "main") {
       Dashboard().environmentObject(radio).environmentObject(studio)
+        .onAppear {
+          radio.saveHistory = { [weak studio] value in studio?.saveLive(value) }
+          radio.launch()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in radio.checkpoint() }
         .onReceive(NotificationCenter.default.publisher(for: .showMonitor)) { _ in
           studio.page = .monitor
         }
@@ -58,7 +63,7 @@ struct QuickPanel: View {
           NSApp.activate(ignoringOtherApps: true)
         }
         Spacer()
-        Button("Quit") { NSApp.terminate(nil) }
+        Button("Quit") { radio.checkpoint(); NSApp.terminate(nil) }
       }
     }.padding().frame(width: 280)
   }
@@ -74,7 +79,7 @@ struct Dashboard: View {
         ).background(aqua.gradient, in: RoundedRectangle(cornerRadius: 13))
         VStack(alignment: .leading, spacing: 2) {
           Text("Cuktech").font(.title2.bold())
-          Text("CUKTECH 10 Cable Ultra   /   C2C615U").foregroundStyle(.secondary)
+          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.5").foregroundStyle(.secondary)
         }
         Spacer()
         Circle().fill(studio.demo ? gold : (radio.connected ? aqua : Color.gray)).frame(
@@ -98,7 +103,7 @@ struct Dashboard: View {
             studio.page = .monitor
           }
         }.disabled(!studio.demo && radio.selected != nil)
-          .help("Disconnect before entering demo. Save a session before exiting to keep samples.")
+          .help("Disconnect before entering demo. Live sessions save automatically.")
       }.padding(.bottom, 18)
       Picker("Section", selection: $studio.page) {
         ForEach(Page.allCases, id: \.self) { page in
@@ -161,7 +166,7 @@ struct Dashboard: View {
           case .passive:
             if studio.demo { Text("Exit Demo to use passive capture.") } else { PassivePanel() }
           case .controls: ControlsPanel()
-          case .history: SessionsPanel()
+          case .history: SessionsPanel().onAppear { radio.checkpoint() }
           case .details: Diagnostics()
           }
         }.padding(.vertical, 20).padding(.horizontal, 1)

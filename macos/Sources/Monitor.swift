@@ -107,9 +107,12 @@ struct Monitor: View {
     let session = studio.demo ? studio.session : radio.live
     let last = studio.demo ? session.samples.last : radio.output
     VStack(spacing: 16) {
-      HStack(spacing: 30) {
+      HStack(spacing: 20) {
         metric("Combined output", number(last?.total) + " W")
-        metric("Energy", number(session.samples.isEmpty ? nil : session.wattHours, 3) + " Wh")
+        if !studio.demo {
+          metric("Efficiency", number(radio.powerRatio?.efficiency) + "%")
+          metric("Power loss", number(radio.powerRatio?.loss, 2) + " W")
+        }
         Spacer()
         if studio.demo {
           Button("Save session") {
@@ -139,9 +142,31 @@ struct Monitor: View {
           Button("Export CSV") { studio.export(session, live: true) }.disabled(session.samples.isEmpty)
         }
       }
+      VStack(alignment: .leading, spacing: 14) {
+        HStack {
+          Label("Energy delivered", systemImage: "bolt.circle").font(.headline)
+          Spacer()
+          Text("This session · Wh").font(.caption).foregroundStyle(.secondary)
+        }
+        HStack(spacing: 24) {
+          metric("OUT1", number(session.oneWh, 3) + " Wh").foregroundStyle(aqua)
+          Spacer()
+          metric("OUT2", number(session.twoWh, 3) + " Wh").foregroundStyle(gold)
+          Spacer()
+          metric("Combined", number(session.wattHours, 3) + " Wh")
+        }
+        GeometryReader { g in
+          HStack(spacing: 0) {
+            if session.wattHours > 0 {
+              aqua.frame(width: g.size.width * CGFloat(session.oneWh / session.wattHours))
+              gold
+            } else { Color.white.opacity(0.08) }
+          }.clipShape(Capsule())
+        }.frame(height: 5)
+      }.card()
       Curve(samples: session.samples)
       Label(
-        "OUT1 supports USB data up to 480 Mbps when OUT2 is unused.", systemImage: "info.circle"
+        "Efficiency and loss are estimates from readings within 2 seconds. Energy skips gaps over 5 seconds.", systemImage: "info.circle"
       )
       .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }

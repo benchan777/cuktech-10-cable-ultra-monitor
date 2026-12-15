@@ -124,3 +124,7 @@ for rejected in [tokenString + "\n" + tokenString, String(repeating: " ", count:
   precondition(singleToken(Data(rejected.utf8)) == nil)
 }
 print("PASS • four load states, power checksum and range, single-token import")
+precondition(abs(copy.oneWh - 120.0/3600) < 0.000001 && abs(copy.twoWh - 60.0/3600) < 0.000001)
+precondition(copy.wattHours == copy.oneWh + copy.twoWh)
+precondition(!Property(2,11).allowed(1) && !Property.interval.allowed(4))
+print("PASS • per-port energy integration, persistence and combined total")

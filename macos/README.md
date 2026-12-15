@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.4 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.5 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -20,7 +20,7 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 2. Choose Scan and allow Bluetooth access. Select the product 30415 entry. The short identifier is local to CoreBluetooth. A name-only match has lower confidence.
 3. Under Diagnostics check for FE95 and characteristic 0004. The captured firmware was 2.1.1_0016. A newer version can differ. Read firmware retries the same read. Signal strength refreshes every five seconds.
 4. Unplug and reconnect power to check automatic reconnect. Disconnect stops automatic retries. If permission is denied, enable Cuktech under System Settings → Privacy & Security → Bluetooth.
-5. Copy report copies service and characteristic IDs, properties, connection events and firmware. It omits MAC addresses and raw payloads. Review before sharing. The log is held in memory. Optional notifications cover unexpected Bluetooth loss, which does not establish that charging stopped.
+5. Copy report copies service and characteristic IDs, properties, connection events and firmware. It omits MAC addresses and raw payloads. Review before sharing. The 600-event log stays in memory and includes timing, setting values, reply metadata, packet failures, and session events. Optional notifications cover unexpected Bluetooth loss, which does not establish that charging stopped.
 
 ## Preview
 
@@ -30,7 +30,9 @@ Disconnect, then choose Demo. A one-minute synthetic history is followed by one 
 
 Monitor → Authorize accepts an existing 12-byte Xiaomi Standard BLE token as 24 hexadecimal characters. Type it in the secure field or choose a plain text file containing only the token. The file remains on disk. Choose Authenticate to start verification. This app cannot enroll a new owner or obtain this token from Xiaomi. Keep it private. Only save a verified key in Keychain if desired. Forget removes the local copy. Disconnect ends the session. Device credentials and raw power strings are excluded from Copy report.
 
-The handshake, encrypted MIoT v2 reads, optional two-second polling and brightness control are experimental. Unknown formats remain visible as raw text in Diagnostics. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Save this CSV before disconnecting. Energy spans the current session. The cable has not been tested with this implementation. Other writes and reset are disabled. App Intents metadata requires an Xcode build.
+The handshake, encrypted MIoT v2 reads, optional two-second polling and brightness control are experimental. Unknown formats remain visible as raw text in Diagnostics. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Live history saves on the first sample, every 30 seconds and at disconnect. Sessions are segmented at 3,600 samples and share a boundary sample for integration. The monitor accumulates OUT1, OUT2 and combined Wh until disconnect. Loss and efficiency are estimates and require two readings within two seconds, positive input of at least 0.1 W and output no greater than input.
+
+Controls loads one setting at a time and checks each change with a targeted read. Display, rotation, lock, page, individual safe charging, UFCS and OUT2 SCP are experimental. The user verified brightness changes and telemetry on 0.4. Reset stays disabled. After one successful login with a saved key in 0.5, the app looks for that cable on launch unless disabled under Diagnostics. App Intents metadata requires an Xcode build.
 
 ## Passive capture
 
