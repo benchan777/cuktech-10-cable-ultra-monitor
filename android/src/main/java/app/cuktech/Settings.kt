@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun History(scroll: LazyListState) {
     val m = model()
@@ -37,33 +37,50 @@ fun History(scroll: LazyListState) {
     val selected = chosen.intersect(eligible)
     var mergeRequest by remember { mutableStateOf(setOf<String>()) }
     val scope = rememberCoroutineScope()
+    var selecting by remember { mutableStateOf(false) }
+    fun cancelSelection() {
+        chosen = emptySet()
+        selecting = false
+    }
+    androidx.activity.compose.BackHandler(enabled = selecting) { cancelSelection() }
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
-        Line {
-            Title("Recordings · ${files.size}", Modifier.weight(1f))
-            TextButton({ host.openCsv() }) { Text("Open CSV") }
-        }
-        if (files.isEmpty()) Small("Cable sessions save automatically.")
-        else
-            FlowRow(full, horizontalArrangement = Arrangement.SpaceBetween) {
+        if (!selecting) {
+            Line {
+                Title("Recordings · ${files.size}", Modifier.weight(1f))
+                TextButton({ host.openCsv() }) { Text("Open CSV") }
+                if (eligible.isNotEmpty()) TextButton({ selecting = true }) { Text("Select") }
+            }
+        } else {
+            Line {
+                IconButton({ cancelSelection() }) { Icon(Icons.Default.Close, "Exit selection") }
+                Title("${selected.size} selected", Modifier.weight(1f))
                 TextButton(
                     { chosen = if (selected == eligible) emptySet() else eligible },
                     enabled = !m.merging && eligible.isNotEmpty(),
                 ) {
-                    Text(if (selected == eligible) "Clear selection" else "Select all")
-                }
-                if (selected.size >= 2 || m.merging)
-                    TextButton({ mergeRequest = selected }, enabled = !m.merging) {
-                        Text(if (m.merging) "Merging…" else "Merge")
-                    }
-                TextButton({ confirm = true }, enabled = !m.merging && selected.isNotEmpty()) {
-                    Text(
-                        "Delete selected (${selected.size})",
-                        color =
-                            if (selected.isEmpty()) MaterialTheme.colorScheme.outline
-                            else MaterialTheme.colorScheme.error,
-                    )
+                    Text(if (selected == eligible) "Deselect all" else "Select all")
                 }
             }
+            FlowRow(full, horizontalArrangement = Arrangement.End) {
+                TextButton(
+                    { mergeRequest = selected },
+                    enabled = selected.size >= 2 && !m.merging,
+                ) {
+                    Text(if (m.merging) "Merging…" else "Merge")
+                }
+                TextButton(
+                    { confirm = true },
+                    enabled = !m.merging && selected.isNotEmpty(),
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                ) {
+                    Text("Delete")
+                }
+            }
+        }
+        if (files.isEmpty()) Small("Cable sessions save automatically.")
         LazyColumn(
             state = scroll,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -90,7 +107,8 @@ fun History(scroll: LazyListState) {
                 val time = rec?.rows?.firstOrNull()?.time ?: fallback
                 val timestamp = remember(time) { date(time, "MMM d · HH:mm") }
                 val name =
-                    (if (rec?.merged == true) "Merged · " else "") +
+                    (if (rec?.trimmedCopy == true) "Trimmed · " else "") +
+                        (if (rec?.merged == true) "Merged · " else "") +
                         when {
                             failed -> "Unable to read session"
                             rec == null -> "Loading recording"
@@ -121,7 +139,7 @@ fun History(scroll: LazyListState) {
                                             else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            else
+                            else if (selecting)
                                 Checkbox(
                                     id in selected,
                                     { chosen = if (it) chosen + id else chosen - id },
@@ -129,13 +147,29 @@ fun History(scroll: LazyListState) {
                                 )
                             Row(
                                 Modifier.weight(1f)
-                                    .clickable(
-                                        enabled = rec != null,
+                                    .combinedClickable(
+                                        enabled =
+                                            if (selecting) !protected && !m.merging
+                                            else rec != null,
+                                        onLongClick =
+                                            if (protected || m.merging) null
+                                            else {
+                                                {
+                                                    selecting = true
+                                                    chosen = chosen + id
+                                                }
+                                            },
+                                        onLongClickLabel = "Select recording",
                                         onClickLabel =
-                                            if (open) "Collapse session" else "Expand session",
-                                    ) {
-                                        open = !open
-                                    }
+                                            if (selecting) "Toggle selection"
+                                            else if (open) "Collapse session" else "Expand session",
+                                        onClick = {
+                                            if (selecting)
+                                                chosen =
+                                                    if (id in selected) chosen - id else chosen + id
+                                            else open = !open
+                                        },
+                                    )
                                     .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -234,15 +268,16 @@ fun History(scroll: LazyListState) {
                                             }
                                     }
                                 }
-                                Icon(
-                                    if (open) Icons.Default.KeyboardArrowUp
-                                    else Icons.Default.KeyboardArrowDown,
-                                    if (open) "Collapse session" else "Expand session",
-                                    Modifier.width(32.dp),
-                                )
+                                if (!selecting)
+                                    Icon(
+                                        if (open) Icons.Default.KeyboardArrowUp
+                                        else Icons.Default.KeyboardArrowDown,
+                                        if (open) "Collapse session" else "Expand session",
+                                        Modifier.width(32.dp),
+                                    )
                             }
                         }
-                        if (open && rec != null)
+                        if (!selecting && open && rec != null)
                             Column(
                                 full.padding(horizontal = 14.dp).padding(bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -256,6 +291,13 @@ fun History(scroll: LazyListState) {
                                     if (!active)
                                         Button({ host.viewSession(file, "$timestamp · $name") }) {
                                             Text("View graph")
+                                        }
+                                    if (!protected)
+                                        TextButton(
+                                            { scope.launch { m.trim(rec) } },
+                                            enabled = !m.merging,
+                                        ) {
+                                            Text("Trim idle time")
                                         }
                                     FilledTonalButton({ host.export(rec.csv()) }) {
                                         Text("Export CSV")
@@ -277,8 +319,8 @@ fun History(scroll: LazyListState) {
         ) {
             scope.launch {
                 if (m.merge(ids)) {
-                    chosen = emptySet()
-                    scroll.scrollToItem(0)
+                    cancelSelection()
+                    scroll.requestScrollToItem(0)
                 }
             }
         }
@@ -298,7 +340,7 @@ fun History(scroll: LazyListState) {
             { confirm = false },
         ) {
             m.delete(selected)
-            chosen = emptySet()
+            cancelSelection()
         }
 }
 
@@ -312,6 +354,37 @@ fun Preferences() {
         val options = listOf("System", "Light", "Dark")
         Choose(options, options.indexOf(m.text("theme", "System"))) { m.set("theme", options[it]) }
         Toggle("Use wallpaper colors", m.pref("dynamic", true)) { m.set("dynamic", it) }
+    }
+    Group("Recording activity") {
+        val enabled = m.pref("idleEnabled", true)
+        Toggle("Automatic idle detection", enabled) { m.set("idleEnabled", it) }
+        Small(
+            "Start after either output exceeds the threshold for 3 seconds. Short pauses stay in the recording."
+        )
+        IdleOption(
+            "Activity threshold",
+            "idleThreshold",
+            "0.1",
+            listOf("0", "0.01", "0.05", "0.1", "0.2", "0.5", "1"),
+            "W",
+        )
+        if (enabled)
+            IdleOption(
+                "Idle timeout",
+                "idleTimeout",
+                "120",
+                listOf("30", "60", "120", "300", "600"),
+                "s",
+            )
+        IdleOption("Before activity", "idleBefore", "5", listOf("0", "2", "5", "10", "15"), "s")
+        IdleOption("After activity", "idleAfter", "5", listOf("0", "2", "5", "10", "15"), "s")
+        if (enabled)
+            Toggle("Discard idle-only recordings", m.pref("idleDiscard", true)) {
+                m.set("idleDiscard", it)
+            }
+        Small(
+            "Trim idle time saves a new copy using this threshold and both buffers, even with automatic detection off."
+        )
     }
     Group("Background recording", true) {
         Line {
@@ -437,5 +510,39 @@ fun Preferences() {
         Title("Cuktech for Android")
         Text("Version ${BuildConfig.VERSION_NAME}")
         Small("For CUKTECH 10 Cable Ultra · C2C615U")
+    }
+}
+
+@Composable
+private fun IdleOption(
+    label: String,
+    key: String,
+    default: String,
+    options: List<String>,
+    unit: String,
+) {
+    val m = model()
+    var open by remember { mutableStateOf(false) }
+    fun display(v: String) =
+        if (key == "idleTimeout" && v.toInt() >= 60) "${v.toInt()/60} min" else "$v $unit"
+    Line {
+        Text(label, Modifier.weight(1f))
+        Box {
+            TextButton({ open = true }) {
+                Text(display(m.text(key, default)))
+                Icon(Icons.Default.ArrowDropDown, null)
+            }
+            DropdownMenu(open, { open = false }) {
+                options.forEach { v ->
+                    DropdownMenuItem(
+                        text = { Text(display(v)) },
+                        onClick = {
+                            m.set(key, v)
+                            open = false
+                        },
+                    )
+                }
+            }
+        }
     }
 }

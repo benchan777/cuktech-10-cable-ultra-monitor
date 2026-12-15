@@ -46,6 +46,7 @@ class RecordingTest {
             .getDeclaredField("link")
             .apply { isAccessible = true }
             .set(app.radio, Link(ByteArray(12), ByteArray(16), ByteArray(16) { 1 }))
+        app.set("idleEnabled", false) // Test service lifecycle in continuous mode.
         app.add(row(0).copy(tick = tick()))
         val intent = android.content.Intent(app, CableService::class.java)
         assertEquals(android.app.Service.START_STICKY, service.onStartCommand(intent, 0, 1))
@@ -260,5 +261,69 @@ class RecordingTest {
         for (i in 0..3) rec.add(if (i < 2) row(i) else row(i).copy(id1 = null, id2 = "05AC:7522"))
         assertEquals(30.0 / 3600, rec.wh1, 1e-10)
         assertEquals(15.0 / 3600, rec.wh2, 1e-10)
+    }
+
+    @Test
+    fun automaticIdleCycle() {
+        val off = Port(0.0, 0.0)
+        val app = m
+        val original = Recording()
+        for (i in 0..250) {
+            val r =
+                row(i)
+                    .copy(
+                        one = off,
+                        two = if (i in 50..65 || i in 100..110) Port(10.0, 1.0) else off,
+                    )
+            val s = Signal(r.time, -50)
+            original.add(r)
+            original.signal(s)
+            app.addSignal(s)
+            app.add(r)
+            if (i == 52) {
+                assertTrue(app.history().isEmpty())
+                assertEquals("Waiting for activity", app.activityLabel)
+            }
+            if (i == 53) assertEquals("Recording", app.activityLabel)
+        }
+        val rec = app.load(app.history().single())
+        assertEquals(71, rec.samples)
+        assertEquals(45000L, rec.rows.first().tick)
+        assertEquals(115000L, rec.rows.last().tick)
+        assertEquals(70.0, rec.seconds, 0.0)
+        assertEquals("Waiting for activity", app.activityLabel)
+        for (i in 251..254) app.add(row(i))
+        assertEquals(2, app.history().size)
+        assertEquals(246000L, app.live.rows.first().tick)
+        runBlocking { app.trim(original) }
+        val copy = app.history().map(app::load).single { it.trimmedCopy }
+        assertEquals(71, copy.samples)
+        assertEquals(71, copy.signals.size)
+        assertEquals(rec.total, copy.total, 1e-9)
+        assertEquals(251, original.samples)
+    }
+
+    @Test
+    fun gapAndSensitivity() {
+        val gate = IdleGate()
+        val p = IdlePolicy(threshold = 0.05, timeout = 30000)
+        fun send(i: Int, w: Double) =
+            gate.accept(row(i).copy(one = Port(1.0, w), two = Port(1.0, w)), p)
+        for (i in 0..9) send(i, 0.04)
+        assertFalse(gate.active)
+        for (i in 10..13) send(i, 0.06)
+        assertTrue(gate.active)
+        send(14, 0.0)
+        send(100, 0.0)
+        assertEquals(30L, gate.remaining)
+        assertTrue(gate.active)
+    }
+
+    @Test
+    fun idleOnlyOptIn() {
+        m.set("idleDiscard", false)
+        for (i in 0..12) m.add(row(i).copy(one = Port(0.0, 0.0), two = Port(0.0, 0.0)))
+        assertTrue(m.finishTail())
+        assertEquals(13, m.load(m.history().single()).samples)
     }
 }

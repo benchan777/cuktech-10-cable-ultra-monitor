@@ -590,7 +590,7 @@ private fun RecordingBadge(rec: Recording) {
     val label =
         when {
             m.demo -> "Demo"
-            fresh && (!m.backgroundEnabled || m.recordingStatus() == "Recording") -> "Recording"
+            fresh && m.resumeAddress == null -> m.activityLabel
             m.radio.running -> "Waiting"
             else -> "Stopped"
         }
@@ -608,7 +608,7 @@ private fun RecordingBadge(rec: Recording) {
     ) {
         Box(Modifier.size(7.dp).background(tint, CircleShape))
         Text(
-            "$label  $elapsed",
+            if (!m.demo && !m.recordingActive) label else "$label  $elapsed",
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = tint,
         )

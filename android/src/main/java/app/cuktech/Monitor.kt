@@ -153,6 +153,7 @@ class Monitor : Application() {
         if (radio.running || demo || marker != text("resume") || address != recoveryAddress())
             return false
         parts.addAll(ids)
+        gate = IdleGate().apply { active = true }
         live = all
         segment = tail
         resumeAddress = address
@@ -189,7 +190,7 @@ class Monitor : Application() {
             service == null -> "Starting"
             !radio.active -> radio.state
             live.rows.lastOrNull()?.let { tick() - it.tick < 15000 } == true &&
-                resumeAddress == null -> "Recording"
+                resumeAddress == null -> activityLabel
             else -> "Waiting for readings"
         }
 
@@ -329,8 +330,54 @@ class Monitor : Application() {
         }
     }
 
-    fun reset(): Boolean {
+    private var gate = IdleGate()
+    val activityLabel
+        get() = gate.label
+
+    val recordingActive
+        get() = gate.active
+
+    fun policy() =
+        IdlePolicy(
+            pref("idleEnabled", true),
+            pref("idleDiscard", true),
+            text("idleThreshold", "0.1").toDouble(),
+            text("idleTimeout", "120").toLong() * 1000,
+            text("idleBefore", "5").toLong() * 1000,
+            text("idleAfter", "5").toLong() * 1000,
+        )
+
+    suspend fun trim(rec: Recording) {
+        if (merging || rec.id in parts || rec.id == segment.id) return
+        merging = true
+        try {
+            val options = policy()
+            withContext(Dispatchers.IO) { persist(rec.trimmed(options)) }
+            mergeMessage = "Trimmed copy saved. Original kept."
+        } catch (e: Exception) {
+            mergeMessage =
+                if (e is IllegalArgumentException) e.message
+                else "Unable to trim recording. Original kept."
+        } finally {
+            historyVersion++
+            merging = false
+        }
+    }
+
+    fun finishTail(): Boolean {
+        if (!gate.active && !policy().discard) storeRows(gate.drain())
         if (!save()) return false
+        gate = IdleGate()
+        return true
+    }
+
+    fun addSignal(point: Signal) {
+        live.signal(point)
+        if (gate.active && gate.remaining == null) segment.signal(point)
+    }
+
+    fun reset(): Boolean {
+        if (!finishTail()) return false
         endRecovery()
         live = Recording(demo)
         segment = Recording(demo)
@@ -342,19 +389,72 @@ class Monitor : Application() {
     fun add(sample: Row) {
         val row = if (resumeAddress != null) sample.copy(interrupted = true) else sample
         resumeAddress = null
-        live.add(row)
-        segment.add(row)
-        if (segment.rows.size >= 3600 && save()) {
-            segment = Recording(demo)
+        if (demo) {
+            live.add(row)
+            storeRows(listOf(row))
+            changed()
+            return
+        }
+        val (event, rows) = gate.accept(row, policy())
+        when (event) {
+            IdleGate.Event.FINISH -> {
+                if (save()) {
+                    endRecovery()
+                    segment = Recording()
+                    live = Recording()
+                    record("Recording finished · idle timeout")
+                } else gate.active = true
+                live.add(row)
+            }
+            IdleGate.Event.START -> {
+                if (segment.rows.isEmpty() || save()) {
+                    endRecovery()
+                    segment = Recording()
+                    val fresh = Recording()
+                    live.signals.filter { it.time >= rows.first().time }.forEach(fresh::signal)
+                    rows.forEach(fresh::add)
+                    live = fresh
+                    record("Recording started · activity confirmed")
+                } else live.add(row)
+                storeRows(rows)
+            }
+            else -> {
+                live.add(row)
+                storeRows(rows)
+            }
+        }
+        changed()
+    }
+
+    private fun storeRows(rows: List<Row>) {
+        if (rows.isEmpty()) return
+        if (rows.size > 1 || segment.rows.isEmpty() || gate.remaining != null || !gate.active) {
+            val lower =
+                segment.signals.lastOrNull()?.time
+                    ?: segment.rows.lastOrNull()?.time
+                    ?: (rows.first().time - 1)
+            live.signals
+                .asReversed()
+                .takeWhile { it.time > lower }
+                .asReversed()
+                .filter { it.time <= rows.last().time }
+                .forEach(segment::signal)
+        }
+        val first = segment.rows.isEmpty()
+        for (row in rows) {
             segment.add(row)
-        } else if (
+            if (segment.rows.size >= 3600 && save()) {
+                segment = Recording(demo)
+                segment.add(row)
+            }
+        }
+        if (
             !demo &&
-                (row.interrupted ||
-                    segment.rows.size == 1 ||
+                (rows.last().interrupted ||
+                    first ||
                     tick() - lastSave >= (if (foreground) 30000 else 15000))
         )
             save()
-        changed()
     }
 
     fun simulate(t: Long, wall: Long) {
@@ -411,6 +511,7 @@ class Monitor : Application() {
             else if (r == null && radio.active && live.rows.isNotEmpty())
                 "Waiting for fresh readings"
             else if (r == null) radio.state
+            else if (!gate.active || gate.remaining != null) activityLabel
             else "OUT1 ${r.one.w.f()} W   •   OUT2 ${r.two.w.f()} W   •   ${live.total.f(3)} Wh"
         return (if (r == null || loss) "Cuktech" else "Cuktech · ${r.w.f()} W") to msg
     }

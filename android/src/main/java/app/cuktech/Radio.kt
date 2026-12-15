@@ -316,7 +316,7 @@ class Radio(val m: Monitor) {
     fun stop(reason: String = "Disconnected") {
         endScan()
         clear()
-        if (!m.demo && m.save()) m.segment = Recording()
+        if (!m.demo && m.finishTail()) m.segment = Recording()
         m.endRecovery()
         running = false
         wanted = null
@@ -436,8 +436,7 @@ class Radio(val m: Monitor) {
                     rssi = r
                     if (active) {
                         val point = Signal(now(), r)
-                        m.live.signal(point)
-                        m.segment.signal(point)
+                        m.addSignal(point)
                     }
                 }
                 done()

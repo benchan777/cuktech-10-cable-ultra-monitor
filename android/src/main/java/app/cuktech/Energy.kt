@@ -64,6 +64,7 @@ class Recording(
     val demo: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
     val merged: Boolean = false,
+    val trimmedCopy: Boolean = false,
 ) {
     val rows = ArrayDeque<Row>()
     val signals = ArrayDeque<Signal>()
@@ -186,7 +187,7 @@ class Recording(
 
     fun write(out: DataOutputStream) =
         with(out) {
-            writeInt(if (merged) 3 else 2)
+            writeInt((if (merged) 3 else 2) + if (trimmedCopy) 2 else 0)
             writeBoolean(demo)
             writeInt(rows.size)
             for (r in rows) {
@@ -279,9 +280,9 @@ class Recording(
         fun read(id: String, src: DataInputStream): Recording =
             with(src) {
                 val version = readInt()
-                require(version in 1..3)
+                require(version in 1..5)
                 fun battery() = if (version >= 2) readUnsignedByte().takeIf { it <= 100 } else null
-                val rec = Recording(readBoolean(), id, version == 3)
+                val rec = Recording(readBoolean(), id, version == 3 || version == 5, version >= 4)
                 val limit = if (rec.merged) MAX_MERGED else 3600
                 fun port() = Port(readDouble(), readDouble(), readDouble())
                 repeat(readInt().also { require(it in 0..limit) }) {
@@ -304,7 +305,7 @@ class Recording(
                     )
                 }
                 repeat(readInt().also { require(it in 0..limit) }) {
-                    rec.signal(Signal(readLong(), readInt(), version == 3 && readBoolean()))
+                    rec.signal(Signal(readLong(), readInt(), rec.merged && readBoolean()))
                 }
                 rec
             }

@@ -105,9 +105,10 @@ class UiTest {
         ui.onNodeWithContentDescription("Collapse session").performClick()
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         Assert.assertEquals(collapsed, expand.fetchSemanticsNode().boundsInRoot.height, 1f)
+        ui.onNodeWithText("Select").performClick()
         ui.onNodeWithText("Select all").performClick()
-        ui.onNodeWithText("Delete selected (1)").performClick()
         ui.onNodeWithText("Delete").performClick()
+        ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
         ui.onNodeWithText("Recordings · 0").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Dark").performClick()
@@ -325,6 +326,16 @@ class UiTest {
         }
         ui.onNodeWithText("Recordings").performClick()
         ui.onNodeWithText("Merge").assertDoesNotExist()
+        ui.waitUntil(10000) {
+            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
+                .fetchSemanticsNodes()
+                .size == 2
+        }
+        ui.onAllNodesWithContentDescription("Expand session")[0].performTouchInput { longClick() }
+        ui.onNodeWithText("1 selected").assertExists()
+        ui.onNodeWithText("Merge").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Exit selection").performClick()
+        ui.onNodeWithText("Select").performClick()
         ui.onNodeWithText("Select all").performClick()
         ui.onNodeWithText("Merge").performClick()
         ui.onNodeWithText("Merge 2 sessions?").assertExists()
