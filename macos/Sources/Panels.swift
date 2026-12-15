@@ -237,7 +237,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.15")
+        LabeledContent("Cuktech for macOS",value:"0.15.1")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

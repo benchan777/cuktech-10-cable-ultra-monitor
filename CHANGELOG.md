@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.15.1
+
+The graph time selector now uses three fixed-width buttons. Custom zoom durations appear alongside the presets so the buttons stay in place as the graph updates.
+
+Requires Apple silicon and macOS 27.2.1 or later. The build is ad hoc signed and has not been notarized by Apple. Visual verification on macOS is pending.
+
+SHA-256
+
+`68719b895e6a3fe476c5988a7b2d534bb1eede11c2511cf66bdcc2cc212cebe4`
+
 ## 0.15
 
 Download **Cuktech-0.15-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple silicon and macOS 27.2.1 or later. This build is ad hoc signed and has not been notarized by Apple.

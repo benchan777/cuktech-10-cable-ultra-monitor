@@ -180,6 +180,36 @@ private struct WheelZoom: NSViewRepresentable {
   }
 }
 
+// Keep the preset geometry independent of telemetry and custom zoom labels.
+private struct GraphRange: View, Equatable {
+  let seconds: Int
+  let duration: String
+  let select: (Int) -> Void
+  static func == (lhs: Self, rhs: Self) -> Bool { lhs.seconds == rhs.seconds }
+  private static let presets = [60,300,900]
+
+  var body: some View {
+    HStack(spacing:6) {
+      if !Self.presets.contains(seconds) {
+        Text(duration).font(.caption.monospacedDigit()).frame(width:66,alignment:.trailing)
+      }
+      HStack(spacing:0) {
+        ForEach(Self.presets,id:\.self) { t in
+          let active = seconds == t
+          Button { select(t) } label: {
+            Text("\(t/60) min").font(.system(size:12,weight:.medium))
+              .frame(width:56,height:24)
+              .foregroundStyle(active ? Color.black : Color.primary)
+              .background(active ? Color(red:0.30,green:0.87,blue:0.90) : .clear,in:Capsule())
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
+        }
+      }.padding(3).frame(width:174,height:30).glassCapsule()
+    }.fixedSize().transaction { $0.animation = nil }
+  }
+}
+
 struct Curve:View {
   let session:Session
   var export:(()->Void)? = nil
@@ -224,10 +254,8 @@ struct Curve:View {
           Button("Export CSV",action:export).buttonStyle(.glass).disabled(session.samples.isEmpty)
             .help("Export electrical readings and accumulated energy")
         }
-        Picker("Range",selection:Binding(get:{ seconds },set:{ span = Double($0) })) {
-          if ![60,300,900].contains(seconds) { Text(durationLabel).tag(seconds) }
-          ForEach([60,300,900],id:\.self) { t in Text("\(t/60) min").tag(t) }
-        }.labelsHidden().pickerStyle(.segmented).frame(width:[60,300,900].contains(seconds) ? 169 : 240).padding(3).glassCapsule()
+        GraphRange(seconds:seconds,duration:durationLabel) { span = Double($0) }
+          .equatable()
       }
       MeasurementPlot(window:GraphWindow(session,kind,seconds:seconds))
         .id(kind)
