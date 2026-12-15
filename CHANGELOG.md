@@ -1,5 +1,18 @@
 # macOS release archive
 
+## 0.21
+
+- Open Settings → Recording activity and choose Custom… in any value menu. Existing presets and saved preferences carry over.
+- Set start confirmation to 0–300 seconds, idle timeout to 1–3,600 seconds, and each buffer to 0–600 seconds. Enter whole seconds or m:ss. Zero confirmation starts on the first qualifying reading.
+- Enter a custom activity threshold from 0 to 140 W with up to three decimal places.
+- Live recording ends at the idle timeout. Manual trimming uses the complete before and after buffers.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac and cable testing remains pending.
+
+## SHA-256
+
+`62d8eae71c846a3e7ac133e3c16cd718f668f6a7a86fa0c8b4421711dd0d53ac`
+
 ## 0.20
 
 - Automatic recording starts after either port exceeds 0.10 W for three seconds. The live graph stays available during standby.

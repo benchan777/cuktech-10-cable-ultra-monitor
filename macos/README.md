@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.20 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.21 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -24,12 +24,14 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 
 ## Automatic recording
 
-Under **Settings → Recording activity**, automatic idle detection starts enabled. While the status reads **Waiting for activity**, the live graph keeps running. Either port must exceed 0.10 W continuously for three seconds. The app includes up to five seconds of readings before the first qualifying sample. The threshold applies to each output separately.
+Under **Settings → Recording activity**, automatic idle detection starts enabled. While the status reads **Waiting for activity**, the live graph keeps running. By default, either port must exceed 0.10 W continuously for three seconds. The app includes up to five seconds of readings before the first qualifying sample. The threshold applies to each output separately.
 
-When both outputs are at or below the threshold, the idle countdown starts. If charging resumes within two minutes, the pause stays in the same recording. Otherwise the app saves through five seconds after the last active reading and waits for the next device. A lost connection or sample interval over two seconds restarts the confirmation timer. The app keeps the uncertain tail in memory, so a process interruption can lose that unconfirmed portion.
+When both outputs are at or below the threshold, the idle countdown starts. With the default timeout, if charging resumes within two minutes, the pause stays in the same recording. Otherwise the app saves through five seconds after the last active reading and waits for the next device. A lost connection or sample interval over two seconds restarts the confirmation timer. The app keeps the uncertain tail in memory, so a process interruption can lose that unconfirmed portion.
 
 - For a low-power accessory, reduce the threshold to 0.01 W or 0 W. Turn off automatic detection to record continuously.
-- Choose a timeout from 30 seconds to 10 minutes. Set the before and after buffers separately from 0 to 15 seconds.
+- Choose **Custom…** from any recording value menu. Enter whole seconds or minutes and seconds (`95` or `1:35`), then choose **Save**. You can return to any preset. Existing preferences carry over.
+- Start confirmation accepts 0–300 seconds. Zero starts recording on the first qualifying reading. Idle timeout accepts 1–3,600 seconds. The before and after buffers each accept 0–600 seconds. The activity threshold accepts 0–140 W with up to three decimal places.
+- Live recording ends at the timeout even if the requested after-activity buffer is longer. Manual trimming uses the full buffer. Timing depends on when the cable reports a reading.
 - Idle-only recordings are discarded by default. Turn that option off to save standby periods separately.
 - Expand a completed recording and choose **Trim idle time**. This saves a **Trimmed** copy with the current threshold and buffers. It keeps internal pauses, recalculates statistics and leaves the original untouched. A recording with no qualifying readings or no removable time stays as it is. For a long recording split into segments, merge the parts first to trim only the outer edges.
 

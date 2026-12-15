@@ -287,7 +287,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.20")
+        LabeledContent("Cuktech for macOS",value:"0.21")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -662,26 +662,73 @@ private struct IdleSettings: View {
   @AppStorage("idleEnabled") private var enabled = true
   @AppStorage("idleDiscard") private var discard = true
   @AppStorage("idleThreshold") private var threshold = 0.1
+  @AppStorage("idleConfirmation") private var confirmation = 3.0
   @AppStorage("idleTimeout") private var timeout = 120.0
   @AppStorage("idleBefore") private var before = 5.0
   @AppStorage("idleAfter") private var after = 5.0
   var body:some View {
     Toggle("Automatic idle detection",isOn:$enabled)
-    Text("Start after either output exceeds the threshold for 3 seconds. Short pauses stay in the recording.").font(.callout)
-    Picker("Activity threshold",selection:$threshold) {
-      ForEach([0.0,0.01,0.05,0.1,0.2,0.5,1.0],id:\.self) { Text(number($0,2) + " W").tag($0) }
+    if enabled {
+      Text("Start when either output stays above the threshold for the confirmation time. Choose 0 s to start immediately.").font(.callout)
     }
-    Picker("Idle timeout",selection:$timeout) {
-      ForEach([30.0,60,120,300,600],id:\.self) { Text(recordingTime($0)).tag($0) }
-    }.disabled(!enabled)
-    buffer("Before activity", $before)
-    buffer("After activity", $after)
+    ActivityMenu(option:.threshold,value:$threshold)
+    ActivityMenu(option:.confirmation,value:$confirmation).disabled(!enabled)
+    ActivityMenu(option:.timeout,value:$timeout).disabled(!enabled)
+    ActivityMenu(option:.before,value:$before)
+    ActivityMenu(option:.after,value:$after)
+    if enabled && after > timeout {
+      Text("Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer.").font(.caption)
+    }
     Toggle("Discard idle-only recordings",isOn:$discard).disabled(!enabled)
     Text("Trim idle time uses the same threshold and buffers, even with automatic detection off.").font(.caption)
   }
-  private func buffer(_ label:String,_ value:Binding<Double>) -> some View {
-    Picker(label,selection:value) {
-      ForEach([0.0,2,5,10,15],id:\.self) { Text(String(Int($0)) + " s").tag($0) }
+}
+
+private struct ActivityMenu: View {
+  let option:ActivitySetting
+  @Binding var value:Double
+  @State private var editing = false
+  @State private var draft = ""
+  @FocusState private var focused:Bool
+
+  private func display(_ v:Double) -> String {
+    if option == .threshold { return v.formatted(.number.precision(.fractionLength(2...3))) + " W" }
+    return option == .timeout || v >= 60 ? recordingTime(v) : String(Int(v)) + " s"
+  }
+  var body:some View {
+    HStack {
+      Text(option.rawValue)
+      Menu {
+        ForEach(option.presets,id:\.self) { preset in
+          Button { value = preset } label: {
+            if preset == value { Label(display(preset),systemImage:"checkmark") }
+            else { Text(display(preset)) }
+          }
+        }
+        Divider()
+        Button("Custom…") {
+          draft = option == .threshold ? String(value) : String(Int(value))
+          editing = true
+        }
+      } label: { Text(display(value)).monospacedDigit() }
+      .fixedSize().accessibilityLabel(option.rawValue).accessibilityValue(display(value))
+      .popover(isPresented:$editing) {
+        let parsed = option.parse(draft)
+        VStack(alignment:.leading,spacing:12) {
+          Text(option.rawValue).font(.headline)
+          TextField(option == .threshold ? "Watts" : "Seconds",text:$draft)
+            .focused($focused).textFieldStyle(.roundedBorder)
+          Text(option.hint).font(.callout).foregroundColor(parsed == nil ? .orange : .secondary)
+          HStack {
+            if let parsed { Text(display(parsed)).monospacedDigit() }
+            Spacer()
+            Button("Cancel") { editing = false }.keyboardShortcut(.cancelAction)
+            Button("Save") {
+              if let parsed { value = parsed; editing = false }
+            }.keyboardShortcut(.defaultAction).disabled(parsed == nil)
+          }
+        }.frame(width:275).padding().onAppear { focused = true }
+      }
     }
   }
 }

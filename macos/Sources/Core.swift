@@ -662,7 +662,7 @@ func recordingTime(_ duration: Double) -> String {
 // Only confirmed power samples drive transitions. Never advance a timer from RSSI or wall time.
 struct IdlePolicy {
   var enabled = true, discard = true
-  var threshold = 0.1, timeout = 120.0, before = 5.0, after = 5.0
+  var threshold = 0.1, timeout = 120.0, before = 5.0, after = 5.0, confirmation = 3.0
   static func read(_ defaults:UserDefaults) -> Self {
     func value(_ key:String,_ fallback:Double) -> Double {
       (defaults.object(forKey:key) as? NSNumber)?.doubleValue ?? fallback
@@ -670,7 +670,8 @@ struct IdlePolicy {
     return Self(enabled: defaults.object(forKey:"idleEnabled") as? Bool ?? true,
                 discard: defaults.object(forKey:"idleDiscard") as? Bool ?? true,
                 threshold:value("idleThreshold",0.1),timeout:value("idleTimeout",120),
-                before:value("idleBefore",5),after:value("idleAfter",5))
+                before:value("idleBefore",5),after:value("idleAfter",5),
+                confirmation:value("idleConfirmation",3))
   }
   func powered(_ row:Sample) -> Bool { max(row.one.watts,row.two.watts) > threshold }
 }
@@ -711,7 +712,7 @@ struct IdleGate {
         if !config.discard { expired.append(first) }
         pending.removeFirst()
       }
-      if let start = candidate, row.interval(after:start) >= 3 {
+      if let start = candidate, row.interval(after:start) >= config.confirmation {
         active = true; lastPower = row; candidate = nil
         return (.start,drain())
       }
@@ -725,8 +726,10 @@ struct IdleGate {
     let left = config.timeout - row.interval(after:idle ?? row)
     remaining = max(0,Int(ceil(left)))
     if left <= 0 {
+      // Retain recent, uncommitted standby readings when the timeout is short.
+      let next = config.discard ? pending.filter { row.interval(after:$0) <= config.before } : [row]
       self = IdleGate()
-      pending = [row]
+      pending = next
       return (.finish,[])
     }
     // Delay the uncertain tail until activity resumes. A gap breaks consecutive idle evidence.
@@ -760,5 +763,47 @@ extension Session {
     guard result.sampleCount < sampleCount, let a = result.samples.first, let b = result.samples.last else { throw TrimFailure.unchanged }
     result.signals.append(contentsOf:signals.filter { $0.time >= a.time && $0.time <= b.time })
     return result
+  }
+}
+
+enum ActivitySetting: String {
+  case threshold = "Activity threshold", confirmation = "Start confirmation"
+  case timeout = "Idle timeout", before = "Before activity", after = "After activity"
+  var presets:[Double] {
+    switch self {
+    case .threshold: return [0,0.01,0.05,0.1,0.2,0.5,1]
+    case .confirmation: return [0,1,3,5,10,30]
+    case .timeout: return [30,60,120,300,600]
+    case .before,.after: return [0,2,5,10,15]
+    }
+  }
+  private var range:ClosedRange<Int> {
+    switch self {
+    case .threshold: return 0...140
+    case .confirmation: return 0...300
+    case .timeout: return 1...3600
+    case .before,.after: return 0...600
+    }
+  }
+  var hint:String {
+    if self == .threshold { return "0–140 W, up to 3 decimal places" }
+    return "\(range.lowerBound)–\(range.upperBound) seconds or m:ss"
+  }
+  func parse(_ raw:String) -> Double? {
+    let text = raw.trimmingCharacters(in:.whitespacesAndNewlines).replacingOccurrences(of:",",with:".")
+    if self == .threshold {
+      guard text.range(of:"^(?:[0-9]+(?:[.][0-9]{1,3})?|[.][0-9]{1,3})$",options:.regularExpression) != nil,
+            let watts = Double(text), watts <= 140 else { return nil }
+      return watts
+    }
+    let pieces = text.split(separator:":",omittingEmptySubsequences:false)
+    guard pieces.count <= 2, pieces.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0 >= "0" && $0 <= "9" } }),
+          let first = Int(pieces[0]), first <= range.upperBound else { return nil }
+    var seconds = first
+    if pieces.count == 2 {
+      guard pieces[1].count == 2, let rest = Int(pieces[1]), rest < 60 else { return nil }
+      seconds = first * 60 + rest
+    }
+    return range.contains(seconds) ? Double(seconds) : nil
   }
 }

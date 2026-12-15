@@ -405,3 +405,34 @@ do {
   precondition(copy.duration == 70 && copy.signals.count == 71 && copy.wattHours == original.wattHours)
   print("PASS • delayed start, buffers, short pause, timeout, restart, signal loss and trim copy")
 }
+
+do {
+  let timeout = ActivitySetting.timeout
+  precondition(timeout.parse("1:35") == 95 && timeout.parse("3600") == 3600)
+  for invalid in ["0","1:60","-2","3.5","3601","1:3","","99999999999999999999"] {
+    precondition(timeout.parse(invalid) == nil)
+  }
+  precondition(ActivitySetting.threshold.parse("0,075") == 0.075)
+  precondition(ActivitySetting.threshold.parse("NaN") == nil)
+  let name = "custom-times." + UUID().uuidString
+  let prefs = UserDefaults(suiteName:name)!
+  defer { prefs.removePersistentDomain(forName:name) }
+  prefs.set(7.0,forKey:"idleConfirmation")
+  prefs.set(19.0,forKey:"idleTimeout")
+  prefs.set(8.0,forKey:"idleBefore")
+  prefs.set(6.0,forKey:"idleAfter")
+  let policy = IdlePolicy.read(prefs)
+  var gate = IdleGate(), saved = Session()
+  for t in 0...50 {
+    let point = Sample(time:Date(timeIntervalSince1970:Double(t)),one:Port(volts:1,amps:(12...25).contains(t) ? 1 : 0),two:Port(volts:0,amps:0),elapsed:Double(t))
+    let (event,batch) = gate.accept(point,policy)
+    for row in batch { saved.add(row) }
+    if t == 18 { precondition(!gate.active) }
+    if t == 19 { precondition(event == .start) }
+    if t == 45 { precondition(event == .finish) }
+  }
+  precondition(saved.samples.first?.elapsed == 4 && saved.samples.last?.elapsed == 31)
+  var instant = IdleGate()
+  precondition(instant.accept(Sample.example(Date(),0),IdlePolicy(confirmation:0)).0 == .start)
+  print("PASS • custom duration input, persisted preferences, start, stop and buffer timing")
+}
