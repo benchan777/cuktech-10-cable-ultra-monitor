@@ -1,0 +1,15 @@
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app/
+*.zip
+*.csv
+.env*
+*.p12
+*.mobileprovision
+local.properties
+.gradle/
+*.jks
+*.keystore
