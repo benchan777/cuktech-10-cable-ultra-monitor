@@ -31,6 +31,43 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published private(set) var input: Port?
   @Published private(set) var output: Sample?
   private var inputTime: Date?
+  private var origin = ContinuousClock.now
+  private var inputTick: Double?
+  private var elapsedSeconds: Double {
+    let d = origin.duration(to: .now).components
+    return Double(d.seconds) + Double(d.attoseconds) / 1e18
+  }
+  @Published private(set) var factors = [1.0,1.0]
+  func calibrate(_ values: [Double]) {
+    guard let id = selected?.id, values.count == 2, values.allSatisfy({ (0.8...1.2).contains($0) }) else { return }
+    factors = values
+    UserDefaults.standard.set(values,forKey:"calibration." + id.uuidString)
+    rolling = RollingPower()
+    powerRatio = nil
+    record("Output calibration updated for subsequent samples")
+  }
+  @Published private(set) var telemetry = [String:String]()
+  private var previousBytes = [String:[UInt8]]()
+  private var changedBytes = [String:Set<Int>]()
+  private func inspect(_ field: SpecFrame.Result) {
+    let key = field.key.label
+    guard field.bytes.count <= 256, telemetry.count < 64 || telemetry[key] != nil else { return }
+    var data = field.bytes
+    var offsets = Array(data.indices)
+    if field.key.service == 2, [5,9,12].contains(field.key.id), let text = field.string,
+       let packet = CablePower.checked(text,length:field.key.id == 9 ? 14 : 11) {
+      data = packet
+      offsets = field.key.id == 9 ? [0,5,6,11,12] : field.key.id == 5 ? [0,2,9] : [0,9]
+    }
+    if let prior = previousBytes[key] {
+      for i in offsets where prior.indices.contains(i) && prior[i] != data[i] {
+        changedBytes[key,default:[]].insert(i)
+      }
+    }
+    previousBytes[key] = data
+    let changes = (changedBytes[key] ?? []).sorted().map { String($0) }.joined(separator:", ")
+    telemetry[key] = String(data.count) + " B  ·  Changed offsets " + (changes.isEmpty ? "—" : changes)
+  }
   private var freshness: Timer?
   func expireReadings(at now: Date) {
     for i in 0..<2 { sockets[i].expire(now) }
@@ -41,7 +78,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     }
     if let sample = output, now.timeIntervalSince(sample.time) >= 15 { output = nil; record("Output stale • 15s without data") }
   }
-  @Published var sampling = false
   private var pendingKey: Bytes?
   private var login: Login?
   private var secure: SecureLink?
@@ -50,7 +86,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var wire = [String: Channel]()
   private var queue = [(CBCharacteristic, Data)]()
   private var deadline: Timer?
-  private var poll: Timer?
   @Published var settings = [Property: Int]()
   @Published var autoLaunch = UserDefaults.standard.object(forKey: "autoLaunch") as? Bool ?? true {
     didSet { UserDefaults.standard.set(autoLaunch, forKey: "autoLaunch") }
@@ -95,6 +130,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var retrying = false
   func shown(_ key: Property) -> Int? { settings[key] ?? cached[key] }
   private func prepareCache(_ id: UUID) {
+    let savedFactors = UserDefaults.standard.array(forKey:"calibration." + id.uuidString) as? [Double]
+    if let f = savedFactors, f.count == 2, f.allSatisfy({ (0.8...1.2).contains($0) }) { factors = f }
     cacheID = "cableSettings." + id.uuidString + "." + firmware
     for key in Property.settings {
       if let name = cacheID, let value = UserDefaults.standard.object(forKey: name + "." + key.label) as? Int,
@@ -163,12 +200,14 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.8 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.9 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
     for key in services.keys.sorted() { lines += [key] + (services[key] ?? []) }
     lines.append(access)
+    lines.append(live.stats)
+    lines.append(String(format:"Coverage %.1f%% • %d estimated intervals • %d excluded • %.2f s excluded",live.coverage ?? 0,live.shortGaps,live.gaps-live.shortGaps,live.skipped))
     for key in Property.settings {
       if let status = results[key] { lines.append("Setting " + key.label + " • " + status) }
     }
@@ -467,7 +506,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   func endAccess() {
     deadline?.invalidate()
-    poll?.invalidate()
     checkpoint()
     archive = Session()
     lastSave = .distantPast
@@ -475,6 +513,12 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     retrying = false
     background?.invalidate()
     cacheID = nil
+    telemetry = [:]
+    previousBytes = [:]
+    changedBytes = [:]
+    factors = [1,1]
+    origin = .now
+    inputTick = nil
     cached = [:]
     sockets = [Socket(),Socket()]
     rolling = RollingPower()
@@ -500,7 +544,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     secure = nil
     authorized = false
     busy = false
-    sampling = false
     access = "No authenticated session"
     wire = [:]
     queue = []
@@ -536,7 +579,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     busy = false
     pendingOp = nil
     wire["001A"] = nil
-    if target == nil { sampling = false; poll?.invalidate() }
     settingNote = op == 0 ? "No write confirmation. Check the cable before trying again." : "Read timed out."
     record("#\(tid) " + settingNote + " Listening for telemetry.")
     if let key = target {
@@ -820,12 +862,14 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     guard authorized else { return }
     let now = Date()
     expireReadings(at: now)
+    let tick = elapsedSeconds
     var power = [Int: String]()
     for field in fields where field.status == 0 {
       if let previous = newest[field.key], counter <= previous {
         packetStats["Superseded property", default:0] += 1
         continue
       }
+      if !Property.settings.contains(field.key) { inspect(field) }
       if let value = field.settingValue {
         newest[field.key] = counter
         store(field.key,value)
@@ -858,13 +902,23 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       }
       if battery.contains(where: { $0 != nil }) { packetStats["Battery reports",default:0] += 1 }
       inputTime = now
+      inputTick = tick
       input = port
     }
     var decoded = power[12].flatMap { CablePower($0)?.outputs(at: now) }
     if decoded == nil, power[12] == nil { decoded = Sample.decodePower(power[6]) }
     if var sample = decoded, counter > (newest[Property(2,12)] ?? -1) {
       newest[Property(2,12)] = counter
-      if let time = inputTime, abs(now.timeIntervalSince(time)) <= 2 { sample.input = input }
+      if let time = inputTick, tick - time <= 2 { sample.input = input }
+      let ids = usb
+      var first = sample.one, second = sample.two
+      first.factor = factors[0]
+      second.factor = factors[1]
+      sample = Sample(time:now,one:first,two:second,input:sample.input,elapsed:tick,device1:ids[0],device2:ids[1])
+      if let previous = live.samples.last {
+        let dt = sample.interval(after:previous)
+        if dt > 2 { record(String(format:"Output gap %.2f s • ",dt) + (dt > 5 ? "excluded" : "estimated")) }
+      }
       outputCount += 1
       if outputCount == 1 || outputCount % 60 == 0 || output == nil {
         record("Output stream active • sample \(outputCount)")
@@ -958,17 +1012,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     settingNote = "Waiting for confirmation…"
     record("Apply \(key.label) = \(value)")
     request(0, [1, UInt8(key.service), UInt8(key.id), 0, 1, 16, UInt8(value)])
-  }
-  func togglePolling() {
-    guard authorized else { return }
-    sampling.toggle()
-    poll?.invalidate()
-    if sampling {
-      refresh()
-      poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-        self?.refresh()
-      }
-    }
   }
 
   func listen(_ item: Nearby) {

@@ -187,3 +187,26 @@ do {
   precondition(abs(run.wattHours - 60 - 150.0/3600) < 1e-9)
   print("PASS • 60 W for an hour with jitter, skipped 10-second gap, 5-second ramp")
 }
+
+do {
+  var run = Session()
+  let a = "Apple 05AC:7522", b = "Google 18D1:4EE1"
+  let input = Port(volts:20,amps:5)
+  let x = Port(volts:20,amps:2,factor:1.1), y = Port(volts:10,amps:3)
+  func row(_ t: Double, _ swapped: Bool, _ paired: Bool = true) -> Sample {
+    Sample(time:Date(timeIntervalSince1970:1000-t),one:swapped ? y : x,two:swapped ? x : y,
+           input:paired ? input : nil,elapsed:t,device1:swapped ? b : a,device2:swapped ? a : b)
+  }
+  for s in [row(0,false),row(1,false),row(4,true),row(5,true),row(15,true),row(16,true,false)] { run.add(s) }
+  precondition(run.gaps == 2 && run.shortGaps == 1 && run.skipped == 10 && run.coverage == 18.75)
+  precondition(run.paired == 5 && abs(run.efficiency! - 74) < 0.0001)
+  precondition(abs(run.loss! * 3600 - 130) < 0.0001 && abs(run.inputWh * 3600 - 500) < 0.0001)
+  precondition(abs(run.byDevice[a]! * 3600 - 132) < 0.0001 && abs(run.byDevice[b]! * 3600 - 90) < 0.0001)
+  precondition(abs(run.byDevice["Unknown"]! - run.estimatedWh) < 0.0001)
+  precondition(run.csv.contains("estimated") && run.csv.contains("excluded") && !run.csv.contains("05AC"))
+  let replay = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(run))
+  precondition(replay.stats == run.stats && replay.wattHours == run.wattHours && replay.byDevice == run.byDevice)
+  run.samples.removeFirst()
+  precondition(run.stats == replay.stats)
+  print("PASS • wall-clock reversal, calibrated energy, coverage, paired loss, device swaps, history and rolling window")
+}

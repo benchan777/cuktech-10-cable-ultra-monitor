@@ -170,6 +170,7 @@ struct Monitor: View {
       }
       if studio.demo || radio.authorized {
         ControlsPanel()
+        if !studio.demo { EnergySummary(session:session).card() }
       }
       if radio.authorized && !studio.demo {
         Curve(samples: session.samples, export: { studio.export(session, live: true) })

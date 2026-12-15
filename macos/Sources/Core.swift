@@ -97,13 +97,21 @@ struct Controls: Codable, Equatable {
 
 struct Port: Codable {
   let volts, amps: Double
-  var watts: Double { volts * amps }
+  var factor: Double? = nil
+  var watts: Double { volts * amps * (factor ?? 1) }
 }
 struct Sample: Codable, Identifiable {
   let time: Date
   let one, two: Port
   var input: Port? = nil
+  var elapsed: Double? = nil
+  var device1: String? = nil
+  var device2: String? = nil
   var id: Date { time }
+  func interval(after old: Sample) -> Double {
+    if let current = elapsed, let prior = old.elapsed { return current - prior }
+    return time.timeIntervalSince(old.time)
+  }
   var total: Double { one.watts + two.watts }
   static func example(_ time: Date, _ tick: Int) -> Sample {
     let t = Double(tick)
@@ -120,6 +128,24 @@ struct Session: Codable, Identifiable {
   var twoWh: Double = 0
   var wattHours: Double { oneWh + twoWh }
   init() {}
+  var sampleCount = 0
+  var duration = 0.0, covered = 0.0, paired = 0.0
+  var inputWh = 0.0, pairedOutput = 0.0, estimatedWh = 0.0
+  var minInterval = Double.infinity, maxInterval = 0.0
+  var gaps = 0, shortGaps = 0, skipped = 0.0
+  var byDevice = [String:Double]()
+  var coverage: Double? { duration > 0 ? 100 * covered / duration : nil }
+  var loss: Double? { paired > 0 ? inputWh - pairedOutput : nil }
+  var efficiency: Double? { inputWh > 0 ? 100 * pairedOutput / inputWh : nil }
+  var stats: String {
+    guard sampleCount > 1 else { return "Waiting for two readings" }
+    return String(format:"%d samples  ·  Avg %.3f s  ·  Min %.3f s  ·  Max %.3f s",sampleCount,duration/Double(sampleCount-1),minInterval,maxInterval)
+  }
+  mutating func credit(_ wh: Double, _ before: String?, _ after: String?) {
+    guard wh > 0 else { return }
+    let key = before == after ? (after ?? "Unknown") : "Unknown"
+    byDevice[key,default:0] += wh
+  }
   enum CodingKeys: CodingKey { case samples, id, isLive }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -129,26 +155,44 @@ struct Session: Codable, Identifiable {
   }
   mutating func add(_ s: Sample) {
     if let last = samples.last {
-      let dt = s.time.timeIntervalSince(last.time)
-      guard dt > 0 else { return }
+      let dt = s.interval(after:last)
+      guard dt.isFinite, dt > 0 else { return }
+      duration += dt
+      minInterval = min(minInterval,dt)
+      maxInterval = max(maxInterval,dt)
+      if dt > 2 { gaps += 1 } else { covered += dt }
       if dt <= 5 {
-        oneWh += (s.one.watts + last.one.watts) * dt / 7200
-        twoWh += (s.two.watts + last.two.watts) * dt / 7200
-      }
+        let first = (s.one.watts + last.one.watts) * dt / 7200
+        let second = (s.two.watts + last.two.watts) * dt / 7200
+        oneWh += first
+        twoWh += second
+        if dt > 2 { shortGaps += 1; estimatedWh += first + second }
+        credit(first,last.device1,s.device1)
+        credit(second,last.device2,s.device2)
+        if let previous = last.input, let current = s.input {
+          paired += dt
+          inputWh += (previous.watts + current.watts) * dt / 7200
+          pairedOutput += first + second
+        }
+      } else { skipped += dt }
     }
+    sampleCount += 1
     samples.append(s)
   }
   var csv: String { exportCSV(live: false) }
   func exportCSV(live: Bool) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W\n"
-      + samples.map { s in
+    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor\n"
+      + samples.enumerated().map { index, s in
+        let delta = index == 0 ? 0 : s.interval(after:samples[index-1])
+        let status = index == 0 ? "start" : delta > 5 ? "excluded" : delta > 2 ? "estimated" : "regular"
         let numbers = [
           s.one.volts, s.one.amps, s.one.watts, s.two.volts, s.two.amps, s.two.watts, s.total,
         ]
         let input = s.input.map { [String($0.volts), String($0.amps), String($0.watts)] } ?? ["","",""]
-        let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input
+        let extra = [s.elapsed.map { String($0) } ?? "", status, String(s.one.factor ?? 1), String(s.two.factor ?? 1)]
+        let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input + extra
         return row.joined(separator: ",") + "\n"
       }.joined()
   }

@@ -111,6 +111,7 @@ struct SessionsPanel: View {
               Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold)
               Spacer()
             }
+            if entry.isLive == true { EnergySummary(session:entry) }
             if let end = entry.samples.last?.time {
               DisclosureGroup(
                 "Power curve ending at " + end.formatted(date: .omitted, time: .standard)
@@ -212,6 +213,7 @@ struct Diagnostics: View {
         .onChange(of: radio.listening) { _, id in if id != nil { showTools = true } }
       if radio.authorized {
         VStack(alignment: .leading, spacing: 10) {
+          MeasurementTools()
           Text("Power fields  ·  local only").font(.headline)
           Text("Excluded from Copy report. Unknown formats stay unconverted.").foregroundStyle(
             .secondary)
@@ -274,7 +276,6 @@ struct AccessPanel: View {
         Spacer()
         if radio.authorized {
           Button("Refresh") { radio.refresh() }.disabled(radio.busy)
-          Button(radio.sampling ? "Stop polling" : "Poll every 2s") { radio.togglePolling() }
         } else if !radio.busy {
           Button(expanded ? "Hide" : "Authorize…") {
             expanded.toggle()
@@ -465,5 +466,111 @@ struct LiveControls: View {
       Text("Changing charging protocols may briefly interrupt power. A dash means the cable has not confirmed that setting.").foregroundStyle(.secondary)
     }.card().disabled(radio.busy)
 
+  }
+}
+
+struct EnergySummary: View {
+  @EnvironmentObject var radio: Radio
+  let session: Session
+  private func name(_ raw: String) -> String {
+    if raw == "Unknown" { return "Unidentified or changing device" }
+    let d = Accessory(raw:raw)
+    return radio.names[d.code] ?? d.name
+  }
+  private func item(_ label: String, _ value: String) -> some View {
+    VStack(alignment:.leading,spacing:5) {
+      Text(label).font(.callout).foregroundStyle(.secondary)
+      Text(value).font(.headline).monospacedDigit()
+    }.frame(maxWidth:.infinity,alignment:.leading)
+  }
+  var body: some View {
+    VStack(alignment:.leading,spacing:12) {
+      HStack {
+        item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh")
+        item("Conversion loss",number(session.loss,3) + " Wh")
+        item("Session efficiency",number(session.efficiency) + "%")
+        item("Coverage",number(session.coverage) + "%")
+        item("Estimated output",number(session.estimatedWh,3) + " Wh")
+      }
+      DisclosureGroup("Device energy and sampling") {
+        VStack(alignment:.leading,spacing:8) {
+          ForEach(session.byDevice.keys.sorted(),id: \.self) { key in
+            LabeledContent(name(key),value:number(session.byDevice[key],3) + " Wh").monospacedDigit()
+          }
+          Text("Devices with matching USB product IDs share a total across both ports.")
+          Divider()
+          SamplingSummary(session:session)
+        }.padding(.top,8)
+      }
+    }
+  }
+}
+
+struct SamplingSummary: View {
+  let session: Session
+  private var coverageLine: String {
+    let percent = number(session.coverage)
+    let time = number(session.duration)
+    let matched = number(session.paired)
+    return "Regular coverage \(percent)% of \(time) s  ·  Paired input and output \(matched) s"
+  }
+  private var gapLine: String {
+    let skipped = number(session.skipped)
+    let count = session.gaps - session.shortGaps
+    return "\(session.shortGaps) estimated intervals  ·  \(count) excluded intervals  ·  \(skipped) s excluded"
+  }
+  var body: some View {
+    VStack(alignment:.leading,spacing:7) {
+      Text(session.stats).font(.headline)
+      Text(coverageLine)
+      Text(gapLine)
+      Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps are excluded. Input, loss and efficiency use paired readings only.")
+        .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+      if let loss = session.loss, loss < 0 {
+        Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
+      }
+    }.font(.callout).monospacedDigit()
+  }
+}
+
+struct MeasurementTools: View {
+  @EnvironmentObject var radio: Radio
+  @State private var draft = [1.0,1.0]
+  var body: some View {
+    VStack(alignment:.leading,spacing:12) {
+      Label("Sampling",systemImage:"waveform.path.ecg").font(.headline)
+      SamplingSummary(session:radio.live)
+      Divider()
+      DisclosureGroup("Output calibration" + (radio.factors == [1,1] ? "" : " · Active")) {
+        VStack(alignment:.leading,spacing:10) {
+          Text("At a steady load, divide reference watts by uncorrected cable watts. Reset to 1.000 before comparing. Changes affect future power and energy samples for this cable. Voltage and current stay raw.")
+            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+          ForEach(0..<2,id: \.self) { i in
+            HStack {
+              Text("OUT" + String(i+1)).foregroundStyle(i == 0 ? aqua : gold)
+              Slider(value:$draft[i],in:0.8...1.2,step:0.001)
+              Text("× " + number(draft[i],3)).monospacedDigit()
+              Stepper("Adjust",value:$draft[i],in:0.8...1.2,step:0.001).labelsHidden()
+            }
+          }
+          HStack {
+            Button("Reset") { draft = [1,1]; radio.calibrate(draft) }
+            Spacer()
+            Button("Apply calibration") { radio.calibrate(draft) }.disabled(draft == radio.factors)
+          }
+        }.padding(.top,8)
+      }
+      Divider()
+      DisclosureGroup("Unidentified telemetry · local only") {
+        VStack(alignment:.leading,spacing:8) {
+          Text("Zero-based byte positions that changed during this connection. Known power, battery and USB fields are omitted from decoded packets. No extra reads are sent.")
+            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+          if radio.telemetry.isEmpty { Text("Waiting for telemetry") }
+          ForEach(radio.telemetry.keys.sorted(),id: \.self) { key in
+            LabeledContent(key,value:radio.telemetry[key] ?? "").monospacedDigit()
+          }
+        }.padding(.top,8)
+      }
+    }.card().onAppear { draft = radio.factors }
   }
 }

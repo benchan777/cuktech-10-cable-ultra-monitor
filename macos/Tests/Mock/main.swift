@@ -38,8 +38,7 @@ for id in ["0010", "0019", "001A", "001B"] {
 r.peripheral(p, didDiscoverCharacteristicsFor: s, error: nil)
 // Connected, with the MIoT channels discovered, before login.
 r.refresh()
-r.togglePolling()
-precondition(sink.isEmpty && !r.busy && !r.authorized && !r.sampling)
+precondition(sink.isEmpty && !r.busy && !r.authorized)
 let testToken = "000102030405060708090a0b"
 r.startLogin(testToken, remember: false)
 func deliver(_ id: String, _ b: Bytes) {
@@ -176,6 +175,12 @@ func checksum(_ data: Bytes) -> String {
 let deviceText = checksum([0,0x18,0xd1,0x12,0x34,0,0,0x05,0xac,0x56,0x78,0,0])
 let ids: Bytes = [39,32,0,0,4,1,2,9,0,28,160] + Array(deviceText.utf8)
 push("001B",0,word(35) + (try PacketCipher(keys.device,keys.deviceIV,35).seal(ids)))
+precondition(r.telemetry["2.9"] != nil)
+r.calibrate([1.05,0.99])
+precondition(r.factors == [1.05,0.99])
+r.calibrate([2,1])
+precondition(r.factors == [1.05,0.99])
+r.calibrate([1,1])
 precondition(r.usb[0] == "Google 18D1:1234" && r.usb[1] == "Apple 05AC:5678")
 let levelText = checksum([0,3,0,67,255,78,32,15,160,0])
 try sendPower(34,5,levelText,inline:true)

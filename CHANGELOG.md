@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.9
+
+Improve energy accounting and report sampling coverage.
+
+Download **Cuktech-0.9-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`e5b619c6c55731bc7775f41d884e7c1e770afe025c39ca30e0e09672179fae3d`
+
 ## 0.8
 
 Add device names, battery graphics and rolling efficiency.
