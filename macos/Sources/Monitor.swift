@@ -131,9 +131,11 @@ struct PortView: View {
         }.layoutPriority(1)
       }
       HStack(alignment:.firstTextBaseline,spacing:6) {
-        Text(number(reading?.watts)).font(.system(size:36,weight:.semibold,design:.rounded))
-          .contentTransition(.numericText()).readingColumn(110)
-        Text("W").font(.title2).foregroundStyle(color)
+        HStack(alignment:.firstTextBaseline,spacing:5) {
+          Text(number(reading?.watts)).font(.system(size:36,weight:.semibold,design:.rounded))
+            .contentTransition(.numericText())
+          Text("W").font(.system(size:24,weight:.semibold,design:.rounded)).foregroundStyle(color)
+        }.readingColumn(144,alignment:.leading)
         Spacer()
         HStack(spacing:8) {
           Text(number(reading?.volts) + " V").readingColumn(58)
@@ -362,7 +364,7 @@ struct Monitor: View {
     let last = studio.demo ? session.samples.last : radio.output
     VStack(spacing: 16) {
       HStack(spacing: 16) {
-        metric("Combined output", number(last?.total) + " W", Ink.output)
+        metric("Combined output", number(last?.total), Ink.output, watts:true)
         Divider()
         metric("Session energy",number(session.wattHours,3) + " Wh",Ink.output)
         if studio.demo {
@@ -370,7 +372,7 @@ struct Monitor: View {
           Button("Export CSV") { studio.export(studio.session) }.disabled(last == nil)
         } else {
           Divider()
-          metric("Input", number(radio.input?.watts) + " W", Ink.input)
+          metric("Input", number(radio.input?.watts), Ink.input, watts:true)
           Divider()
           metric("Input voltage", number(radio.input?.volts,2) + " V", Ink.input)
           Divider()
@@ -394,10 +396,13 @@ struct Monitor: View {
       }
     }
   }
-  func metric(_ label:String,_ value:String,_ color:Color) -> some View {
+  func metric(_ label:String,_ value:String,_ color:Color, watts:Bool = false) -> some View {
     VStack(alignment:.leading,spacing:5) {
       Text(label).font(.headline).foregroundStyle(TileInk.secondary)
-      Text(value).font(.system(size:26,weight:.semibold,design:.rounded)).foregroundStyle(color)
+      HStack(alignment:.firstTextBaseline,spacing:4) {
+        Text(value).font(.system(size:26,weight:.semibold,design:.rounded))
+        if watts { Text("W").font(.system(size:18,weight:.semibold,design:.rounded)) }
+      }.foregroundStyle(color)
     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
       .frame(minWidth:0,maxWidth:.infinity,alignment:.leading)
   }

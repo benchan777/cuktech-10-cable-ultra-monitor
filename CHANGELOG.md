@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.15.3
+
+Combined output, Input, OUT1 and OUT2 show wattage directly under their labels, with smaller baseline-aligned W suffixes. The output cards retain cyan and amber units and reserve room for three-digit readings.
+
+Requires Apple silicon and macOS 27.2.1 or later. Ad hoc signed and not notarized by Apple. Visual verification on macOS is pending.
+
+SHA-256
+
+`b0aef30e1a9feaa21ddbb3f423072d1ab21abba549aef15bccbc97da595aa219`
+
 ## 0.15.2
 
 This update keeps the Mac dashboard steady as measurements change.
