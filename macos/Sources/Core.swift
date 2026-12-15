@@ -339,3 +339,84 @@ extension Property {
     }
   }
 }
+
+extension CablePower {
+  func attached(_ index: Int) -> Bool { data[1] & (1 << index) != 0 }
+}
+
+struct Accessory {
+  let raw: String
+  var code: String { String(raw.split(separator: " ").last ?? "") }
+  var name: String {
+    switch code {
+    case "05AC:7522": return "iPhone Duo"
+    case "18D1:4EE1": return "Google Pixel"
+    default:
+      let brand = raw.split(separator: " ").first.map(String.init) ?? "USB"
+      return brand + " device"
+    }
+  }
+  var symbol: String {
+    switch code {
+    case "05AC:7522": return "iphone"
+    case "18D1:4EE1": return "rectangle.portrait"
+    default: return "cable.connector"
+    }
+  }
+}
+
+struct Socket {
+  private(set) var id: String?
+  private(set) var level: Int?
+  private(set) var attached: Bool?
+  private var lastID = Date.distantPast
+  private var lastLevel = Date.distantPast
+  private var identityCounter = -1
+  private var levelCounter = -1
+  private var disconnected = -1
+  mutating func identify(_ next: String?, counter: Int, now: Date) {
+    guard counter > disconnected, let next else { return }
+    if next != id {
+      if id != nil && levelCounter < counter { level = nil }
+      identityCounter = counter
+    }
+    id = next
+    lastID = now
+  }
+  mutating func observe(_ packet: CablePower, index: Int, counter: Int, now: Date) {
+    lastLevel = now
+    levelCounter = counter
+    attached = packet.attached(index)
+    if attached == false {
+      disconnected = counter
+      level = nil
+      if identityCounter <= counter { id = nil }
+    } else {
+      level = packet.battery(index)
+    }
+  }
+  mutating func expire(_ now: Date) {
+    if now.timeIntervalSince(lastID) >= 4 { id = nil }
+    if now.timeIntervalSince(lastLevel) >= 4 { level = nil; attached = nil }
+  }
+}
+
+struct RollingPower {
+  private var rows: [(Date,Double,Double)] = []
+  mutating func add(_ sample: Sample) {
+    let now = sample.time
+    rows.removeAll { now.timeIntervalSince($0.0) >= 5 }
+    guard let input = sample.input, input.watts >= 0.1 else {
+      rows.removeAll()
+      return
+    }
+    rows.append((now,input.watts,sample.total))
+  }
+  func values(at now: Date) -> (efficiency: Double, loss: Double)? {
+    let recent = rows.filter { now.timeIntervalSince($0.0) < 5 }
+    let input = recent.reduce(0.0) { $0 + $1.1 }
+    let output = recent.reduce(0.0) { $0 + $1.2 }
+    guard input > 0, output <= input else { return nil }
+    return (output / input * 100, (input-output) / Double(recent.count))
+  }
+}

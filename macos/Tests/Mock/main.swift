@@ -278,3 +278,12 @@ r.stop()
 precondition(r.capture.csv.contains("Stopped") && r.listening == nil)
 print(
   "PASS • passive mode, device isolation, subscription allowlist, changed bytes, no command writes")
+
+let accessory = Accessory(raw:"Google 18D1:4EE1")
+let original = r.names[accessory.code]
+r.rename(accessory,to:"  My test Pixel  ")
+precondition(Radio().names[accessory.code] == "My test Pixel")
+precondition(!r.report.contains("My test Pixel") && !r.report.contains(accessory.code))
+r.rename(accessory,to:original ?? "")
+precondition(r.names[accessory.code] == original)
+print("PASS • device name persistence, reset and report privacy")

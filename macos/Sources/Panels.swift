@@ -147,6 +147,10 @@ struct Diagnostics: View {
       VStack(alignment: .leading, spacing: 12) {
         LabeledContent("Connection", value: radio.status)
         LabeledContent("Firmware", value: radio.firmware)
+        ForEach(0..<2,id: \.self) { index in
+          LabeledContent("OUT" + String(index+1) + " USB ID", value: radio.usb[index] ?? "Unavailable")
+            .monospacedDigit()
+        }
         if let b = radio.selected?.beacon {
           LabeledContent("Product", value: "C2C615U · \(b.product)")
           LabeledContent(

@@ -79,7 +79,7 @@ struct Dashboard: View {
         ).background(aqua.gradient, in: RoundedRectangle(cornerRadius: 13))
         VStack(alignment: .leading, spacing: 2) {
           Text("Cuktech").font(.title2.bold())
-          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.7").foregroundStyle(.secondary)
+          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.8").foregroundStyle(.secondary)
         }
         Spacer()
         Circle().fill(studio.demo ? gold : (radio.connected ? aqua : Color.gray)).frame(

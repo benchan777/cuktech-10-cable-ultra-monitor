@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.7 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.8 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -41,4 +41,7 @@ Under Diagnostics, scan and choose Listen, then mark Idle, OUT1, OUT2 or Both as
 ## Version 0.7
 Monitor combines input, total and per-port energy with the controls. Settings refresh automatically after login. Cached values belong to the selected peripheral and firmware and are disabled until live confirmation. Diagnostics has individual read retries. On firmware 2.1.1_0016 lock and page reads are manual until successful. Rotation zero is displayed as Off if reported. It is not written by this app.
 
-Only verified frames can advance the 64-counter receive window. A late frame cannot replace a newer reading for the same field. USB vendor/product codes and battery percentages are experimental, based on the ESPHome layout for properties 2.9 and 2.5. They expire after 15 seconds without a fresh report and are excluded from the copied report and power CSV.
+Only verified frames can advance the 64-counter receive window. A late frame cannot replace a newer reading for the same field. USB vendor/product codes and battery percentages are experimental, based on the ESPHome layout for properties 2.9 and 2.5. They expire after 4 seconds without a fresh report in version 0.8 and are excluded from the copied report and power CSV.
+
+## Version 0.8
+Click the pencil to name a recognized device. Names apply to the same USB vendor and product on either port. Battery graphics include the reported percentage and disappear when unavailable. Efficiency and loss average paired power samples over five seconds. Live watts and energy still use unrounded individual readings. Protocol switches indicate allowed charging modes. The active contract is unknown.

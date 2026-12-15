@@ -51,12 +51,7 @@ struct PortView: View {
       }.monospacedDigit()
       if !studio.demo && radio.authorized {
         let index = title == "OUT1" ? 0 : 1
-        HStack {
-          if let id = radio.usb[index] { Text(id) }
-          else { Text(reading == nil ? "Awaiting data" : "USB ID unavailable") }
-          Spacer()
-          Text(radio.battery[index].map { "Battery \($0)%" } ?? "Battery —")
-        }.font(.caption).foregroundStyle(.secondary)
+        DeviceRow(index: index, color: color, powered: (reading?.volts ?? 0) > 0.5)
       }
       GeometryReader { area in
         Capsule().fill(.white.opacity(0.09)).overlay(alignment: .leading) {
@@ -154,8 +149,8 @@ struct Monitor: View {
           }
         }
         if !studio.demo {
-          metric("Efficiency", number(radio.powerRatio?.efficiency) + "%")
-          metric("Power loss", number(radio.powerRatio?.loss, 2) + " W")
+          metric("Efficiency · 5s", number(radio.powerRatio?.efficiency) + "%")
+          metric("Power loss · 5s", number(radio.powerRatio?.loss, 2) + " W")
         }
         Spacer()
         if studio.demo {
@@ -180,7 +175,7 @@ struct Monitor: View {
         Curve(samples: session.samples, export: { studio.export(session, live: true) })
       } else { Curve(samples: session.samples) }
       Label(
-        "Efficiency and loss are estimates from readings within 2 seconds. Energy skips gaps over 5 seconds.", systemImage: "info.circle"
+        "Efficiency and loss use a rolling 5-second average of paired readings. Energy skips gaps over 5 seconds.", systemImage: "info.circle"
       )
       .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -189,6 +184,71 @@ struct Monitor: View {
     VStack(alignment: .leading, spacing: 5) {
       Text(label).foregroundStyle(.secondary)
       Text(value).font(.system(size: 21, weight: .medium, design: .rounded)).monospacedDigit()
+    }
+  }
+}
+
+extension Accessory: Identifiable {
+  var id: String { code }
+}
+
+struct DeviceRow: View {
+  @EnvironmentObject var radio: Radio
+  let index: Int
+  let color: Color
+  let powered: Bool
+  @State private var editing: Accessory?
+  @State private var draft = ""
+  var body: some View {
+    HStack(spacing: 8) {
+      if let raw = radio.usb[index] {
+        let device = Accessory(raw: raw)
+        Button {
+          draft = radio.names[device.code] ?? device.name
+          editing = device
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: device.symbol).foregroundStyle(color)
+            Text(radio.names[device.code] ?? device.name).lineLimit(1)
+            Image(systemName: "pencil").foregroundStyle(.secondary)
+          }
+        }.buttonStyle(.plain).help("Rename device")
+      } else {
+        Text((radio.sockets[index].attached ?? powered) ? "Connected device" : "No device")
+          .foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 4)
+      if let level = radio.battery[index] {
+        HStack(spacing: 6) {
+          HStack(spacing: 1) {
+            RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary, lineWidth: 1)
+              .frame(width: 29, height: 14)
+              .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1.5)
+                  .fill(level <= 20 ? Color.red : Color.green)
+                  .frame(width: 25 * CGFloat(level) / 100, height: 10).padding(.leading, 2)
+              }
+            Capsule().fill(.secondary).frame(width: 2, height: 6)
+          }.accessibilityHidden(true)
+          Text("\(level)%").monospacedDigit()
+        }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("Battery \(level) percent")
+      }
+    }.font(.callout).frame(height: 20)
+    .popover(item: $editing) { device in
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Device name").font(.headline)
+        TextField(device.name, text: $draft)
+        Text("This name applies on both outputs to all devices with the same USB vendor and product IDs.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        HStack {
+          Button("Reset") { radio.rename(device, to: ""); editing = nil }
+          Spacer()
+          Button("Cancel") { editing = nil }
+          Button("Save") { radio.rename(device, to: draft); editing = nil }
+            .keyboardShortcut(.defaultAction)
+            .disabled(draft.count > 36 || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      }.frame(width: 290).padding(18)
     }
   }
 }

@@ -33,10 +33,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var inputTime: Date?
   private var freshness: Timer?
   func expireReadings(at now: Date) {
-    if let t = usbTime, now.timeIntervalSince(t) >= 15 { usb = [nil,nil]; usbTime = nil }
+    for i in 0..<2 { sockets[i].expire(now) }
+    powerRatio = rolling.values(at: now)
     if let time = inputTime, now.timeIntervalSince(time) >= 15 {
       input = nil
-      battery = [nil,nil]
       inputTime = nil
     }
     if let sample = output, now.timeIntervalSince(sample.time) >= 15 { output = nil; record("Output stale • 15s without data") }
@@ -75,17 +75,20 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     wanted = id
     scan()
   }
-  var powerRatio: (efficiency: Double, loss: Double)? {
-    guard let input, let output, let time = inputTime, input.watts >= 0.1,
-          abs(time.timeIntervalSince(output.time)) <= 2, output.total <= input.watts else { return nil }
-    return (output.total / input.watts * 100, input.watts - output.total)
+  private var rolling = RollingPower()
+  @Published private(set) var powerRatio: (efficiency: Double, loss: Double)?
+  @Published private(set) var sockets = [Socket(),Socket()]
+  @Published private(set) var names = UserDefaults.standard.dictionary(forKey: "usbNames") as? [String:String] ?? [:]
+  func rename(_ accessory: Accessory, to name: String) {
+    let value = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(36))
+    names[accessory.code] = value.isEmpty ? nil : value
+    UserDefaults.standard.set(names, forKey: "usbNames")
   }
+  var usb: [String?] { sockets.map { $0.attached == false ? nil : $0.id } }
+  var battery: [Int?] { sockets.map { $0.level } }
   @Published var results = [Property:String]()
   @Published var packetStats = [String:Int]()
   @Published var cached = [Property:Int]()
-  @Published var battery: [Int?] = [nil,nil]
-  @Published var usb: [String?] = [nil,nil]
-  private var usbTime: Date?
   private var newest = [Property:Int]()
   private var background: Timer?
   private var cacheID: String?
@@ -160,7 +163,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.7 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.8 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -473,9 +476,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     background?.invalidate()
     cacheID = nil
     cached = [:]
-    battery = [nil,nil]
-    usb = [nil,nil]
-    usbTime = nil
+    sockets = [Socket(),Socket()]
+    rolling = RollingPower()
+    powerRatio = nil
     newest = [:]
     checked = []
     settings = [:]
@@ -833,8 +836,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       guard field.key.service == 2 else { continue }
       if field.key.id == 9, let text = field.string, let devices = CablePower.usb(text) {
         newest[field.key] = counter
-        usb = devices
-        usbTime = now
+        for i in 0..<2 {
+          sockets[i].identify(devices[i], counter: counter, now: now)
+        }
         packetStats["Verified USB reports", default:0] += 1
       }
       if [5, 6, 12].contains(field.key.id), let text = field.string, text.utf8.count <= 512 {
@@ -845,7 +849,13 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     readings.merge(power) { _, next in next }
     if let raw = power[5], let packet = CablePower(raw), let port = packet.input {
       newest[Property(2,5)] = counter
-      battery = [packet.battery(0),packet.battery(1)]
+      for i in 0..<2 {
+        if let previous = sockets[i].attached, previous != packet.attached(i) {
+          rolling = RollingPower()
+          powerRatio = nil
+        }
+        sockets[i].observe(packet, index:i, counter:counter, now:now)
+      }
       if battery.contains(where: { $0 != nil }) { packetStats["Battery reports",default:0] += 1 }
       inputTime = now
       input = port
@@ -859,6 +869,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       if outputCount == 1 || outputCount % 60 == 0 || output == nil {
         record("Output stream active • sample \(outputCount)")
       }
+      rolling.add(sample)
+      powerRatio = rolling.values(at: now)
       output = sample
       live.add(sample)
       archive.isLive = true

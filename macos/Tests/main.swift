@@ -145,3 +145,45 @@ precondition((try? stream.read(testMessage(11))) == nil)
 _ = try stream.read(testMessage(76))
 precondition(!stream.reordered)
 print("PASS • 64-counter replay window, duplicate and stale rejection, forged counters")
+
+do {
+  func packet(_ mask: UInt8, _ a: UInt8, _ b: UInt8) -> CablePower {
+    var data: [UInt8] = [0,mask,0,a,b,78,32,15,160,0]
+    data.append(data.reduce(0, &+))
+    return CablePower(data.map { String(format:"%02X",$0) }.joined())!
+  }
+  let now = Date(), apple = "Apple 05AC:7522", pixel = "Google 18D1:4EE1"
+  precondition(Accessory(raw: apple).name == "iPhone Duo" && Accessory(raw: pixel).name == "Google Pixel")
+  var socket = Socket()
+  socket.identify(apple,counter:1,now:now)
+  socket.observe(packet(3,65,255),index:0,counter:2,now:now)
+  precondition(socket.level == 65)
+  socket.identify(pixel,counter:3,now:now)
+  precondition(socket.level == nil && socket.id == pixel)
+  socket.observe(packet(2,65,0),index:0,counter:4,now:now)
+  socket.identify(apple,counter:3,now:now)
+  precondition(socket.level == nil && socket.id == nil)
+  precondition(packet(2,65,0).battery(1) == 0 && packet(2,65,255).battery(1) == nil)
+  var rolling = RollingPower()
+  for n in [8,10] {
+    rolling.add(Sample(time:now,one:Port(volts:Double(n),amps:1),two:Port(volts:0,amps:0),input:Port(volts:10,amps:1)))
+  }
+  precondition(rolling.values(at:now)?.efficiency == 90 && rolling.values(at:now)?.loss == 1)
+  precondition(rolling.values(at:now.addingTimeInterval(5)) == nil)
+  print("PASS • swap, disconnect, battery boundaries and 5-second power averages")
+}
+
+do {
+  var run = Session()
+  let base = Date(timeIntervalSince1970: 1700000000)
+  func at(_ seconds: Double, _ amps: Double) -> Sample {
+    Sample(time:base.addingTimeInterval(seconds),one:Port(volts:20,amps:amps),two:Port(volts:0,amps:0))
+  }
+  for i in 0...3600 { run.add(at(Double(i) + (i%2 == 0 ? 0 : 0.25),3)) }
+  precondition(abs(run.wattHours - 60) < 1e-9)
+  run.add(at(3610,3))
+  precondition(abs(run.wattHours - 60) < 1e-9)
+  run.add(at(3615,0))
+  precondition(abs(run.wattHours - 60 - 150.0/3600) < 1e-9)
+  print("PASS • 60 W for an hour with jitter, skipped 10-second gap, 5-second ramp")
+}
