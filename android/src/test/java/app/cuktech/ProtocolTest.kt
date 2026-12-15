@@ -5,6 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProtocolTest {
+    @Test
+    fun appleModels() {
+        assertEquals("iPad Mini A20 Pro", deviceName("05AC:7122"))
+        assertEquals("iPhone Duo", deviceName("05AC:7522"))
+    }
+
     private val local = ByteArray(16) { it.toByte() }
     private val remote = ByteArray(16) { (16 + it).toByte() }
     private val token = ByteArray(12) { it.toByte() }

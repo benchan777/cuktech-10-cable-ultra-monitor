@@ -26,6 +26,7 @@ fun ByteArray.usb(i: Int): String? {
 fun deviceName(id: String?) =
     when (id) {
         "05AC:7522" -> "iPhone Duo"
+        "05AC:7122" -> "iPad Mini A20 Pro"
         "18D1:4EE1" -> "Google Pixel"
         null,
         "" -> "Unidentified device"

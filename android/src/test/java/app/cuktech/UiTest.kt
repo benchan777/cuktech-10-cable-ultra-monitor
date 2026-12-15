@@ -64,11 +64,24 @@ class UiTest {
         ui.onNodeWithText("Explore demo").performClick()
         ui.onNodeWithText("65%").assertExists()
         ui.onNodeWithText("Voltage / Current").assertIsDisplayed()
-        ui.onNodeWithText("Efficiency · 5 s").assertDoesNotExist()
+        ui.onNodeWithText("Live · 5 s average").assertDoesNotExist()
         ui.onNodeWithText("Cable settings").assertIsDisplayed()
         ui.onAllNodesWithText("Session energy").onLast().performScrollTo().performClick()
-        ui.onNodeWithText("Efficiency · 5 s").assertExists()
-        ui.onNodeWithText("Power loss · 5 s").assertExists()
+        ui.onNodeWithText("Live · 5 s average").assertExists()
+        ui.onNodeWithText("Power loss").assertExists()
+        listOf(
+                "Demo session · both outputs",
+                "Device energy",
+                "Sampling",
+                "Samples",
+                "Duration",
+                "Paired time",
+                "Average interval",
+                "Min / max interval",
+                "Estimated intervals",
+                "Excluded intervals",
+            )
+            .forEach { ui.onNodeWithText(it).assertExists() }
         ui.onAllNodesWithText("Session energy").onLast().performClick()
         ui.onNodeWithText("5m").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("Power").performScrollTo().performClick()
@@ -79,7 +92,9 @@ class UiTest {
         ui.onNodeWithText("Save and reset").performClick()
         ui.onNodeWithText("Sessions").performClick()
         ui.waitUntil(5000) {
-            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
         val expand = ui.onNodeWithContentDescription("Expand session")
         val collapsed = expand.fetchSemanticsNode().boundsInRoot.height
@@ -143,6 +158,18 @@ class UiTest {
                     unit.color
                 }
         Assert.assertNotEquals(colors[2], colors[3])
+        for ((voltage, current) in
+            listOf("5.0 V" to "1.00 A", "20.0 V" to "5.00 A", "22.00 V" to "5.00 A")) {
+            for ((text, align) in listOf(voltage to TextAlign.Start, current to TextAlign.End)) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                ui.onAllNodesWithText(text, useUnmergedTree = true)[0].performSemanticsAction(
+                    SemanticsActions.GetTextLayoutResult
+                ) {
+                    it(layouts)
+                }
+                Assert.assertEquals(align, layouts.single().layoutInput.style.textAlign)
+            }
+        }
     }
 
     @Test

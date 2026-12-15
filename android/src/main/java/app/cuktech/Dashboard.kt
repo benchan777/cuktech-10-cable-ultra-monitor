@@ -54,14 +54,43 @@ fun Reading(
 @Composable fun scaled(n: Int) = with(LocalDensity.current) { n.sp.toDp() }
 
 @Composable
-private fun Electrical(port: Port?, digits: Int, style: TextStyle, color: Color) {
+private fun Electrical(port: Port?, digits: Int, style: TextStyle) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val numeric =
+        style.copy(
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontFeatureSettings = "tnum",
+        )
     Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        full,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Reading((port?.v?.f(digits) ?: "—") + " V", Modifier.weight(1f), style, color)
-        Text("·", style = style, color = color)
-        Reading((port?.a?.f(2) ?: "—") + " A", Modifier.weight(1f), style, color)
+        listOf(port?.v?.f(digits) to "V", port?.a?.f(2) to "A").forEachIndexed {
+            index,
+            (number, unit) ->
+            BasicText(
+                buildAnnotatedString {
+                    append(number ?: "—")
+                    append(" ")
+                    withStyle(SpanStyle(color = muted, fontWeight = FontWeight.Medium)) {
+                        append(unit)
+                    }
+                },
+                Modifier.weight(1f),
+                style =
+                    numeric.copy(textAlign = if (index == 0) TextAlign.Start else TextAlign.End),
+                maxLines = 1,
+                softWrap = false,
+                autoSize =
+                    TextAutoSize.StepBased(
+                        minFontSize = (style.fontSize.value * 0.72f).sp,
+                        maxFontSize = style.fontSize,
+                        stepSize = 0.5.sp,
+                    ),
+            )
+        }
     }
 }
 
@@ -160,14 +189,7 @@ fun Dashboard() {
                     "Input",
                     input?.w,
                     "Voltage / Current",
-                    {
-                        Electrical(
-                            input,
-                            2,
-                            MaterialTheme.typography.titleMedium,
-                            LocalContentColor.current,
-                        )
-                    },
+                    { Electrical(input, 2, MaterialTheme.typography.titleMedium) },
                 )
             }
             if (maxWidth < scaled(284)) {
@@ -221,17 +243,18 @@ fun Dashboard() {
     if (m.demo || r.active) Controls()
     Group("Session energy") {
         if (r.active || m.demo) {
-            Line {
-                Column(Modifier.weight(1f)) {
-                    Small("Efficiency · 5 s")
-                    Title(ratio?.let { it.first.f() + "%" } ?: "—")
-                }
-                Column(Modifier.weight(1f)) {
-                    Small("Power loss · 5 s")
-                    Title(ratio?.let { it.second.f(2) + " W" } ?: "—")
+            EnergyBlock("Live · 5 s average") {
+                Line {
+                    Column(Modifier.weight(1f)) {
+                        Small("Efficiency")
+                        Title(ratio?.let { it.first.f() + "%" } ?: "—")
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Small("Power loss")
+                        Title(ratio?.let { it.second.f(2) + " W" } ?: "—")
+                    }
                 }
             }
-            HorizontalDivider()
         }
         Stats(live)
     }
@@ -291,23 +314,25 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
                     }
             }
             Wattage(p?.w, MaterialTheme.typography.headlineSmall, unitColor = c)
-            Electrical(
-                p,
-                1,
-                MaterialTheme.typography.bodySmall,
-                MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Electrical(p, 1, MaterialTheme.typography.bodySmall)
             Reading(wh.f(3) + " Wh", full, MaterialTheme.typography.titleMedium, c, TextAlign.Start)
             Row(full.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (id != null) m.alias(id)
-                    else if (p == null) "—"
-                    else if (s.attached == false || p.w == 0.0) "No device" else "Unidentified",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (id != null)
+                    Reading(
+                        m.alias(id),
+                        Modifier.weight(1f),
+                        MaterialTheme.typography.bodyMedium,
+                        align = TextAlign.Start,
+                    )
+                else
+                    Text(
+                        if (p == null) "—"
+                        else if (s.attached == false || p.w == 0.0) "No device" else "Unidentified",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 if (id != null) Icon(Icons.Default.Edit, "Rename", Modifier.size(16.dp))
             }
         }
@@ -424,55 +449,79 @@ fun Controls() {
 }
 
 @Composable
+private fun EnergyBlock(label: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = full,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                label,
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            content()
+        }
+    }
+}
+
+@Composable
 fun Stats(rec: Recording) {
     val m = model()
     val paired = rec.pairedTime > 0
-    Title(if (rec.demo) "Demo · both outputs" else "Cable · both outputs")
-    Line {
-        Column(Modifier.weight(1f)) {
-            Small("Session input")
-            Title(if (paired) rec.input.f(3) + " Wh" else "—")
-        }
-        Column(Modifier.weight(1f)) {
-            Small("Conversion loss")
-            Title(if (paired) (rec.input - rec.paired).f(3) + " Wh" else "—")
-        }
-    }
-    Line {
-        Column(Modifier.weight(1f)) {
-            Small("Efficiency")
-            Title(if (rec.input > 0) (100 * rec.paired / rec.input).f() + "%" else "—")
-        }
-        Column(Modifier.weight(1f)) {
-            Small("Coverage")
-            Title(rec.coverage.f() + "%")
-        }
-    }
-
-    HorizontalDivider()
-    Title("Device energy")
-    rec.devices.forEach { (id, wh) ->
+    EnergyBlock(if (rec.demo) "Demo session · both outputs" else "Session totals · both outputs") {
         Line {
-            Text(m.alias(id), Modifier.weight(1f))
-            Text(wh.f(3) + " Wh")
+            Column(Modifier.weight(1f)) {
+                Small("Session input")
+                Title(if (paired) rec.input.f(3) + " Wh" else "—")
+            }
+            Column(Modifier.weight(1f)) {
+                Small("Conversion loss")
+                Title(if (paired) (rec.input - rec.paired).f(3) + " Wh" else "—")
+            }
+        }
+        Line {
+            Column(Modifier.weight(1f)) {
+                Small("Efficiency")
+                Title(if (rec.input > 0) (100 * rec.paired / rec.input).f() + "%" else "—")
+            }
+            Column(Modifier.weight(1f)) {
+                Small("Coverage")
+                Title(rec.coverage.f() + "%")
+            }
+        }
+
+        if (rec.input < rec.paired)
+            Small("Output exceeds measured input. Check calibration and timing.")
+    }
+    EnergyBlock("Device energy") {
+        rec.devices.forEach { (id, wh) ->
+            Line {
+                Text(m.alias(id), Modifier.weight(1f))
+                Reading(wh.f(3) + " Wh", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        if (rec.devices.isEmpty()) Small("No energy attributed yet")
+        Small("Matching USB product IDs share a total across both outputs.")
+    }
+    if (rec.samples > 1) {
+        EnergyBlock("Sampling") {
+            StatLine("Samples", rec.samples.toString())
+            StatLine("Duration", rec.seconds.f() + " s")
+            StatLine("Paired time", rec.pairedTime.f() + " s")
+            HorizontalDivider()
+            StatLine("Average interval", (rec.seconds / (rec.samples - 1)).f(3) + " s")
+            StatLine("Min / max interval", rec.min.f(3) + " / " + rec.max.f(3) + " s")
+            HorizontalDivider()
+            StatLine("Estimated intervals", "${rec.gaps} · ${rec.estimated.f(3)} Wh")
+            StatLine("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s")
+            Small(
+                "Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded."
+            )
         }
     }
-    if (rec.devices.isEmpty()) Small("No energy attributed yet")
-    Small("Matching USB product IDs share a total across both outputs.")
-    if (rec.samples > 1) {
-        StatLine("Samples", rec.samples.toString())
-        StatLine("Duration", rec.seconds.f() + " s")
-        StatLine("Paired time", rec.pairedTime.f() + " s")
-        StatLine("Average interval", (rec.seconds / (rec.samples - 1)).f(3) + " s")
-        StatLine("Min / max interval", rec.min.f(3) + " / " + rec.max.f(3) + " s")
-        StatLine("Estimated intervals", "${rec.gaps} · ${rec.estimated.f(3)} Wh")
-        StatLine("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s")
-        Small(
-            "Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded."
-        )
-    }
-    if (rec.input < rec.paired)
-        Small("Output exceeds measured input. Check calibration and timing.")
 }
 
 @Composable
