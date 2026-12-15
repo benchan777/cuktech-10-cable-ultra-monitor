@@ -27,6 +27,20 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
 import kotlin.math.*
 
+@Composable
+private fun outputInk() = if (LocalDark.current) Color(0xff40D9E0) else Color(0xff006270)
+
+@Composable
+private fun energyInk() = if (LocalDark.current) Color(0xffBE9AFF) else Color(0xff6735A2)
+
+@Composable private fun inputInk() = if (LocalDark.current) Color(0xff85B4FF) else Color(0xff244EB0)
+
+@Composable
+private fun voltageInk() = if (LocalDark.current) Color(0xff52E5AA) else Color(0xff00653B)
+
+@Composable
+private fun currentInk() = if (LocalDark.current) Color(0xffFFBD59) else Color(0xff854900)
+
 // Size numeric slots from scaled text units. Changing the sample never changes the slot.
 @Composable
 fun Reading(
@@ -54,7 +68,7 @@ fun Reading(
 @Composable fun scaled(n: Int) = with(LocalDensity.current) { n.sp.toDp() }
 
 @Composable
-private fun Electrical(port: Port?, digits: Int, style: TextStyle) {
+private fun Electrical(port: Port?, digits: Int, style: TextStyle, input: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val numeric =
         style.copy(
@@ -70,17 +84,26 @@ private fun Electrical(port: Port?, digits: Int, style: TextStyle) {
         listOf(port?.v?.f(digits) to "V", port?.a?.f(2) to "A").forEachIndexed {
             index,
             (number, unit) ->
+            val tint = if (!input) numeric.color else if (index == 0) voltageInk() else currentInk()
             BasicText(
                 buildAnnotatedString {
                     append(number ?: "—")
                     append(" ")
-                    withStyle(SpanStyle(color = muted, fontWeight = FontWeight.Medium)) {
+                    withStyle(
+                        SpanStyle(
+                            color = if (input) tint else muted,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    ) {
                         append(unit)
                     }
                 },
                 Modifier.weight(1f),
                 style =
-                    numeric.copy(textAlign = if (index == 0) TextAlign.Start else TextAlign.End),
+                    numeric.copy(
+                        color = tint,
+                        textAlign = if (index == 0) TextAlign.Start else TextAlign.End,
+                    ),
                 maxLines = 1,
                 softWrap = false,
                 autoSize =
@@ -178,10 +201,11 @@ fun Dashboard() {
                             live.total.f(3) + " Wh",
                             full,
                             MaterialTheme.typography.titleMedium,
+                            energyInk(),
                             align = TextAlign.Start,
                         )
                     },
-                    MaterialTheme.colorScheme.primary,
+                    outputInk(),
                 )
             }
             val inputMetric: @Composable () -> Unit = {
@@ -189,7 +213,8 @@ fun Dashboard() {
                     "Input",
                     input?.w,
                     "Voltage / Current",
-                    { Electrical(input, 2, MaterialTheme.typography.titleMedium) },
+                    { Electrical(input, 2, MaterialTheme.typography.titleMedium, input = true) },
+                    inputInk(),
                 )
             }
             if (maxWidth < scaled(284)) {
@@ -556,6 +581,51 @@ internal fun historyRanges(durationMs: Long) =
 
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
 
+private const val GRAPH_EXPANDED = "liveGraphExpanded"
+
+@Composable
+private fun RecordingBadge(rec: Recording) {
+    val m = model()
+    val fresh = m.radio.active && rec.rows.lastOrNull()?.let { tick() - it.tick < 15000 } == true
+    val label =
+        when {
+            m.demo -> "Demo"
+            fresh && (!m.backgroundEnabled || m.recordingStatus() == "Recording") -> "Recording"
+            m.radio.running -> "Waiting"
+            else -> "Stopped"
+        }
+    val tint =
+        if (label == "Recording") voltageInk() else MaterialTheme.colorScheme.onSurfaceVariant
+    val t = rec.seconds.toLong().coerceAtLeast(0)
+    val elapsed =
+        remember(t) {
+            if (t < 3600) String.format(java.util.Locale.ROOT, "%02d:%02d", t / 60, t % 60)
+            else String.format(java.util.Locale.ROOT, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60)
+        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(7.dp).background(tint, CircleShape))
+        Text(
+            "$label  $elapsed",
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = tint,
+        )
+    }
+}
+
+@Composable
+private fun SeriesKey(tint: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(8.dp).background(tint, CircleShape))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @Composable
 fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = null) {
     val m = model()
@@ -566,6 +636,23 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     var historyMinutes by remember(rec.id) { mutableIntStateOf(0) }
     val range = if (history) historyMinutes else m.text("window", "1").toInt()
     var span by remember(rec.id, range) { mutableDoubleStateOf(range * 60.0) }
+    if (!history && !m.pref(GRAPH_EXPANDED, true)) {
+        Row(
+            full.heightIn(min = 48.dp).clickable { m.set(GRAPH_EXPANDED, true) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Title("Live graph")
+                RecordingBadge(rec)
+            }
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                "Expand live graph",
+                Modifier.padding(horizontal = 10.dp),
+            )
+        }
+        return
+    }
     val seconds = span.roundToInt()
     val scale =
         if (seconds % 60 == 0) "${seconds/60} min"
@@ -687,9 +774,22 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
             }
         }
         BoxWithConstraints(full) {
-            if (narrow || maxWidth < (if (history) 380.dp else 295.dp))
+            val collapse: @Composable () -> Unit = {
+                if (!history)
+                    IconButton({ m.set(GRAPH_EXPANDED, false) }) {
+                        Icon(Icons.Default.KeyboardArrowUp, "Collapse live graph")
+                    }
+            }
+            if (narrow || maxWidth < (if (history) 380.dp else 320.dp))
                 Column {
-                    selector()
+                    Row(
+                        full,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        selector()
+                        collapse()
+                    }
                     presets()
                 }
             else
@@ -700,10 +800,28 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 ) {
                     selector()
                     presets()
+                    collapse()
                 }
         }
         Row(full, verticalAlignment = Alignment.CenterVertically) {
-            if (selected != null) {
+            if (!history) {
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (selected == null)
+                        Small(
+                            if (kind == 4) "No signal readings recorded" else "Waiting for samples"
+                        )
+                    else if (kind == 4) SeriesKey(a, "Signal")
+                    else {
+                        SeriesKey(a, "OUT1")
+                        SeriesKey(b, "OUT2")
+                    }
+                    RecordingBadge(rec)
+                }
+            } else if (selected != null) {
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val stacked = narrow || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp
                     val labels: @Composable (Modifier) -> Unit = { slot ->
@@ -752,7 +870,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 }
         }
     }
-    val height = 126.dp
+    val height = if (history) 126.dp else 100.dp
     val footerHeight = maxOf(52.dp, scaled(36))
     if (selected == null) {
         if (history)
@@ -813,72 +931,99 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Canvas(
-            Modifier.weight(1f).height(height).then(inspect).semantics {
-                contentDescription = description
-                if (!history) stateDescription = scale
-            }
-        ) {
-            fun x(p: Point) = size.width * ((p.time - first).toDouble() / duration).toFloat()
-            fun y(value: Double) = size.height * ((hi - value) / (hi - lo)).toFloat()
+        Box(Modifier.weight(1f).height(height).then(inspect)) {
+            Canvas(
+                Modifier.fillMaxSize().semantics {
+                    contentDescription = description
+                    if (!history) stateDescription = scale
+                }
+            ) {
+                fun x(p: Point) = size.width * ((p.time - first).toDouble() / duration).toFloat()
+                fun y(value: Double) = size.height * ((hi - value) / (hi - lo)).toFloat()
 
-            for (i in 0..2) {
-                val height = size.height * i / 2
-                drawLine(
-                    grid,
-                    Offset(0f, height),
-                    Offset(size.width, height),
-                    1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
-                )
+                for (i in 0..2) {
+                    val height = size.height * i / 2
+                    drawLine(
+                        grid,
+                        Offset(0f, height),
+                        Offset(size.width, height),
+                        1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
+                    )
+                }
+                for (i in 0..if (kind == 4) 0 else 1) {
+                    val color = if (i == 0) a else b
+                    fun value(p: Point) = if (i == 0) p.a else p.b!!
+                    val path = Path()
+                    val area = Path()
+                    var left = 0f
+                    rows.forEachIndexed { idx, p ->
+                        val gap =
+                            idx == 0 ||
+                                p.interrupted ||
+                                p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
+                        if (gap) {
+                            left = x(p)
+                            path.moveTo(left, y(value(p)))
+                            area.moveTo(left, size.height)
+                        } else path.lineTo(x(p), y(value(p)))
+                        area.lineTo(x(p), y(value(p)))
+                        if (
+                            idx == rows.lastIndex ||
+                                rows[idx + 1].interrupted ||
+                                rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
+                        ) {
+                            area.lineTo(x(p), size.height)
+                            area.close()
+                            if (x(p) == left)
+                                drawCircle(color, 2.dp.toPx(), Offset(x(p), y(value(p))))
+                        }
+                    }
+
+                    drawPath(
+                        area,
+                        Brush.verticalGradient(
+                            listOf(color.copy(alpha = .22f), color.copy(alpha = .015f))
+                        ),
+                    )
+                    drawPath(
+                        path,
+                        color,
+                        style =
+                            androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            ),
+                    )
+                    drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
+                }
+                if (cursor != null)
+                    drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
             }
-            for (i in 0..if (kind == 4) 0 else 1) {
-                val color = if (i == 0) a else b
-                fun value(p: Point) = if (i == 0) p.a else p.b!!
-                val path = Path()
-                val area = Path()
-                var left = 0f
-                rows.forEachIndexed { idx, p ->
-                    val gap =
-                        idx == 0 ||
-                            p.interrupted ||
-                            p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
-                    if (gap) {
-                        left = x(p)
-                        path.moveTo(left, y(value(p)))
-                        area.moveTo(left, size.height)
-                    } else path.lineTo(x(p), y(value(p)))
-                    area.lineTo(x(p), y(value(p)))
-                    if (
-                        idx == rows.lastIndex ||
-                            rows[idx + 1].interrupted ||
-                            rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
-                    ) {
-                        area.lineTo(x(p), size.height)
-                        area.close()
-                        if (x(p) == left) drawCircle(color, 2.dp.toPx(), Offset(x(p), y(value(p))))
+            if (!history && cursor != null) {
+                Surface(
+                    modifier =
+                        Modifier.align(
+                                if ((cursor ?: 0f) < .5f) Alignment.TopEnd else Alignment.TopStart
+                            )
+                            .padding(4.dp)
+                            .widthIn(max = 148.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ) {
+                    Column(Modifier.padding(8.dp)) {
+                        SeriesKey(
+                            a,
+                            (if (kind == 4) "Signal" else "OUT1") +
+                                "  " +
+                                selected.a.f(places) +
+                                " " +
+                                unit,
+                        )
+                        selected.b?.let { SeriesKey(b, "OUT2  " + it.f(places) + " " + unit) }
                     }
                 }
-
-                drawPath(
-                    area,
-                    Brush.verticalGradient(
-                        listOf(color.copy(alpha = .22f), color.copy(alpha = .015f))
-                    ),
-                )
-                drawPath(
-                    path,
-                    color,
-                    style =
-                        androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        ),
-                )
-                drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
             }
-            if (cursor != null)
-                drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
         }
     }
     run {

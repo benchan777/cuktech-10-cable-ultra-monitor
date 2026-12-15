@@ -4,19 +4,23 @@ A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C61
 
 ## Merge sessions
 
-In **Sessions**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
+In **Recordings**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
 Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. Time between separate recordings is marked as excluded, even for short gaps. It affects duration and coverage without adding energy. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
 
 Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
-## Monitor in 0.22.1 beta 1
+## Monitor in 0.23.0 beta 1
 
-Session energy separates five-second readings, session totals, energy by output and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
+The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Touch or drag across the graph for exact readings.
+
+The monitor uses cyan for combined power, purple for session energy, blue for input power, green for input voltage and amber for input current.
+
+Session energy separates five-second readings, session totals and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
 
 Voltage sits on the left and current on the right in all three electrical rows. All four wattage readings align with their labels. The smaller W matches the port color on OUT1 and OUT2. Live values use tabular digits and reserved columns. The connection button shows Waiting, Connected or Stale. Tap it to check the last reading. Long names are shortened on the dashboard and remain editable by tapping the card. Graph inspection keeps the control row in place.
 
-Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside the graph to inspect a reading. The gear opens **Settings**. Back returns to the previous page.
+Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. The gear opens **Settings**. Back returns to the previous page.
 
 - Tap **Connected** for authentication status, signal, last reading, **Refresh power** and **Disconnect**. A stale label appears after 15 seconds without a fresh output sample.
 - The summary highlights combined watts and session Wh alongside input watts, volts and amps. Tap a recognized device card to rename the USB product.
@@ -27,7 +31,7 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.22.1-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.23.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
@@ -39,7 +43,7 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 - **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
 - **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
 - Tap a session row to expand the chart, statistics and CSV export. The checkbox selects a completed session. A lock marks protected recordings.
-- **Sessions** records locally, saving the first sample, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
+- **Recordings** records locally, saving the first sample, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
 - **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. Calibration applies per cable to future output watts and Wh. Voltage, current and input remain unadjusted.
 - **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, output calibration, diagnostics and version information. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
 - **Diagnostics** keeps a local event log. Copy or clear it here. When authenticated, you can check Interface lock and Locked page manually. Reports omit the token, Bluetooth addresses, raw telemetry, packet counters and device aliases.

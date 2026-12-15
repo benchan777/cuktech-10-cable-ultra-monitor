@@ -39,7 +39,7 @@ fun History(scroll: LazyListState) {
     val scope = rememberCoroutineScope()
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         Line {
-            Title("Sessions · ${files.size}", Modifier.weight(1f))
+            Title("Recordings · ${files.size}", Modifier.weight(1f))
             TextButton({ host.openCsv() }) { Text("Open CSV") }
         }
         if (files.isEmpty()) Small("Cable sessions save automatically.")

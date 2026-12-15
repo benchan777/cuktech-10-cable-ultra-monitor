@@ -91,7 +91,7 @@ class UiTest {
         ui.onNodeWithText("Export CSV").assertExists()
         ui.onNodeWithText("Reset session").performClick()
         ui.onNodeWithText("Save and reset").performClick()
-        ui.onNodeWithText("Sessions").performClick()
+        ui.onNodeWithText("Recordings").performClick()
         ui.waitUntil(5000) {
             ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
                 .fetchSemanticsNodes()
@@ -108,7 +108,7 @@ class UiTest {
         ui.onNodeWithText("Select all").performClick()
         ui.onNodeWithText("Delete selected (1)").performClick()
         ui.onNodeWithText("Delete").performClick()
-        ui.onNodeWithText("Sessions · 0").assertExists()
+        ui.onNodeWithText("Recordings · 0").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Dark").performClick()
         ui.onNodeWithText("Use wallpaper colors").assertExists()
@@ -209,6 +209,32 @@ class UiTest {
     }
 
     @Test
+    fun liveGraphPreference() {
+        ui.onNodeWithText("Explore demo").performClick()
+        val graph = ui.onNode(hasContentDescription("Power ·", substring = true))
+        graph.assertExists()
+        val initial = ui.runOnIdle { ui.activity.m.live.id }
+        ui.onNodeWithContentDescription("Collapse live graph").performClick()
+        graph.assertDoesNotExist()
+        ui.runOnIdle {
+            val m = ui.activity.m
+            Assert.assertFalse(m.pref("liveGraphExpanded", true))
+            val last = m.live.rows.last()
+            m.live.add(last.copy(time = last.time + 1000, tick = last.tick + 1000))
+            m.changed()
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        ui.onNodeWithText("Monitor").performClick()
+        graph.assertDoesNotExist()
+        ui.onNodeWithContentDescription("Expand live graph").performClick()
+        graph.assertExists()
+        ui.runOnIdle {
+            Assert.assertEquals(initial, ui.activity.m.live.id)
+            Assert.assertTrue(ui.activity.m.pref("liveGraphExpanded"))
+        }
+    }
+
+    @Test
     fun pinchLiveChart() {
         ui.onNodeWithText("Explore demo").performClick()
         val graph = ui.onNode(hasContentDescription("Power ·", substring = true))
@@ -251,10 +277,10 @@ class UiTest {
                 androidx.compose.ui.geometry.Offset(width * 0.1f, height * 0.20f),
             )
         }
-        ui.onNodeWithText("Sessions · 0").assertIsDisplayed()
+        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNodeWithText("Sessions · 0").assertIsDisplayed()
+        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
         ui.onNodeWithText("Monitor").performClick()
         ui.onNodeWithText("Cable settings").performClick()
         ui.onNode(
@@ -278,7 +304,7 @@ class UiTest {
             )
             .performTouchInput { swipeLeft() }
         ui.onNodeWithText("Apply").assertIsEnabled()
-        ui.onNodeWithText("Sessions").performClick()
+        ui.onNodeWithText("Recordings").performClick()
         ui.onNodeWithText("Monitor").performClick()
         ui.onNodeWithText("Apply").assertIsDisplayed()
     }
@@ -297,7 +323,7 @@ class UiTest {
             }
             m.segment = Recording()
         }
-        ui.onNodeWithText("Sessions").performClick()
+        ui.onNodeWithText("Recordings").performClick()
         ui.onNodeWithText("Merge").assertDoesNotExist()
         ui.onNodeWithText("Select all").performClick()
         ui.onNodeWithText("Merge").performClick()
@@ -311,6 +337,6 @@ class UiTest {
                 .isNotEmpty()
         }
         ui.onNodeWithText("OK").performClick()
-        ui.onNodeWithText("Sessions · 3").assertExists()
+        ui.onNodeWithText("Recordings · 3").assertExists()
     }
 }

@@ -584,7 +584,7 @@ fun Home() {
                             .background(colors.surfaceContainerHigh)
                             .selectableGroup()
                     ) {
-                        listOf("Monitor", "Sessions").forEachIndexed { i, title ->
+                        listOf("Monitor", "Recordings").forEachIndexed { i, title ->
                             val selected = pager.currentPage == i
                             CompositionLocalProvider(
                                 LocalContentColor provides
