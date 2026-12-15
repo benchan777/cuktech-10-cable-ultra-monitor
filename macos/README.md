@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.9 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.10 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -28,7 +28,7 @@ Disconnect, then choose Demo. A one-minute synthetic history is followed by one 
 
 ## Protocol status
 
-Monitor → Authorize accepts an existing 12-byte Xiaomi Standard BLE token as 24 hexadecimal characters. Type it in the secure field or choose a plain text file containing only the token. The file remains on disk. Choose Authenticate to start verification. This app cannot enroll a new owner or obtain this token from Xiaomi. Keep it private. Only save a verified key in Keychain if desired. Forget removes the local copy. Disconnect ends the session. Device credentials and raw power strings are excluded from Copy report.
+The Monitor authorization panel accepts an existing 12-byte Xiaomi Standard BLE token as 24 hexadecimal characters. Type it in the secure field or choose a plain text file containing only the token. The file remains on disk. Choose Authenticate to start verification. This app cannot enroll a new owner or obtain this token from Xiaomi. Keep it private. Only save a verified key in Keychain if desired. Forget removes the local copy. Disconnect ends the session. Device credentials and raw power strings are excluded from Copy report.
 
 The handshake, encrypted MIoT v2 reads, manual refresh and brightness control are experimental. Unknown formats remain visible as raw text in Diagnostics. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Live history saves on the first sample, every 30 seconds and at disconnect. Sessions are segmented at 3,600 samples and share a boundary sample for integration. The monitor accumulates OUT1, OUT2 and combined Wh until disconnect. Live five-second loss and efficiency are estimates and require two readings within two seconds, positive input of at least 0.1 W and output no greater than input.
 
@@ -55,3 +55,9 @@ Open Device energy and sampling in Monitor or Sessions. Energy integrates adjace
 A device total combines both ports for a USB vendor and product pair. Devices sharing those IDs are grouped. Unidentified and changing IDs are pooled separately. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
 
 Diagnostics shows interval statistics, offset changes in unrecognized fields, and calibration. Each cable starts with a multiplier of 1.000 per output. At a steady reference load, divide independently measured watts by uncorrected cable watts and apply the result to the corresponding port. The allowed range is 0.800 to 1.200. Future output watts and Wh reflect this adjustment. Voltage, current and input remain unadjusted. CSV includes factors, elapsed seconds and interval classifications. No protocol detection is performed.
+
+## Version 0.10
+
+After authentication, click the connection indicator for session details, last output time and Refresh. Green indicates fresh output, yellow indicates a connection or authorization in progress, orange indicates no new output for 15 seconds, red indicates failed authentication and gray indicates disconnection. Diagnostics contains the firmware version and saved-key removal.
+
+The monitor shows combined output in cyan, input in blue, efficiency in mint and loss in amber. Each output card retains device and battery details when reported, watts, volts, amps and session energy. The power curve appears before Cable settings. Expand Cable settings to change charging and screen controls. The disclosure arrow remembers the last state locally. The session summary follows the settings panel.

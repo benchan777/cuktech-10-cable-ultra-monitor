@@ -96,8 +96,8 @@ struct SessionsPanel: View {
             HStack {
               Text(entry.isLive == true ? "CABLE" : "DEMO").foregroundStyle(entry.isLive == true ? aqua : gold).bold()
               Text(entry.samples.first?.time.formatted() ?? "—")
-              Text("\(entry.samples.count) samples · \(number(entry.wattHours,3)) Wh")
-                .foregroundStyle(.secondary)
+              Text("\(entry.samples.count) samples").foregroundStyle(.secondary)
+              Text(number(entry.wattHours,3) + " Wh").foregroundStyle(Ink.output)
               Spacer()
               Button("CSV") { studio.export(entry, live: entry.isLive == true) }
               if radio.activeArchive == entry.id {
@@ -132,6 +132,7 @@ struct SessionsPanel: View {
 }
 struct Diagnostics: View {
   @EnvironmentObject var studio: Studio
+  @State private var confirmForget = false
   @State private var showTools = false
   @EnvironmentObject var radio: Radio
   var body: some View {
@@ -148,6 +149,13 @@ struct Diagnostics: View {
       VStack(alignment: .leading, spacing: 12) {
         LabeledContent("Connection", value: radio.status)
         LabeledContent("Firmware", value: radio.firmware)
+        if radio.hasKey {
+          Button("Forget saved key",role:.destructive) { confirmForget = true }
+            .disabled(radio.busy)
+            .confirmationDialog("Forget this cable’s saved key?",isPresented:$confirmForget) {
+              Button("Forget saved key",role:.destructive) { radio.forget() }
+            } message: { Text("You’ll need the device token to authenticate again.") }
+        }
         ForEach(0..<2,id: \.self) { index in
           LabeledContent("OUT" + String(index+1) + " USB ID", value: radio.usb[index] ?? "Unavailable")
             .monospacedDigit()
@@ -268,41 +276,26 @@ struct AccessPanel: View {
     importIssue = false
   }
   @State private var remember = false
-  @State private var expanded = false
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Label(radio.access, systemImage: radio.authorized ? "lock.open.fill" : "lock.fill")
-        Spacer()
-        if radio.authorized {
-          Button("Refresh") { radio.refresh() }.disabled(radio.busy)
-        } else if !radio.busy {
-          Button(expanded ? "Hide" : "Authorize…") {
-            expanded.toggle()
-            secret = ""
-          }
-        }
-        if radio.hasKey && !radio.authorized && !expanded && !radio.busy { Button("Use saved key") { radio.startLogin("", remember: true) } }
-        if radio.hasKey { Button("Forget saved key") { radio.forget() }.disabled(radio.busy) }
+    VStack(alignment:.leading,spacing:10) {
+      if radio.loginFailed {
+        Label("Authentication failed",systemImage:"exclamationmark.triangle.fill").font(.headline).foregroundStyle(.red)
       }
-      if radio.authorized && radio.readings[12] != nil && radio.live.samples.isEmpty {
-        Text("Output data could not be verified. See Diagnostics for the latest fields.").foregroundStyle(
-          gold)
-      }
-      if expanded && !radio.authorized && !radio.busy {
+      Label(radio.access,systemImage:"lock.fill")
+      if !radio.busy {
         Text(
           "Use the 12-byte Standard BLE device token for this cable. A Xiaomi account password or a 16-byte beacon key will not work. Keep this private."
         ).foregroundStyle(.secondary)
         HStack {
           SecureField("24 hexadecimal characters", text: $secret).textFieldStyle(.roundedBorder)
           Button("Open token file…") { importToken() }
-          Button("Authenticate") {
+          Button(radio.loginFailed ? "Retry with token" : "Authenticate") {
             radio.startLogin(secret, remember: remember)
             secret = ""
           }
           .disabled(hexToken(secret) == nil)
           if radio.hasKey {
-            Button("Use saved key") {
+            Button(radio.loginFailed ? "Retry saved key" : "Use saved key") {
               secret = ""
               radio.startLogin("", remember: true)
             }
@@ -430,16 +423,45 @@ struct LiveControls: View {
         .disabled(radio.settings[key] == nil)
     } else { LabeledContent(title, value: "—").foregroundStyle(.secondary) }
   }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Label("Cable settings", systemImage: "slider.horizontal.3").font(.headline)
-        if radio.busy { ProgressView().controlSize(.small) }
-        Text(radio.settingNote.isEmpty ? "Checking cable settings…" : radio.settingNote).foregroundStyle(.secondary)
-        Spacer()
-        Button("Refresh settings") { radio.loadSettings() }
+  @AppStorage("cableSettingsExpanded") private var expanded = true
+  @ViewBuilder private func cell(_ title:String,_ key:Property) -> some View {
+    if let value = radio.shown(key) {
+      VStack(spacing:1) {
+        Toggle(title,isOn:Binding(get:{ value == 1 },set:{ radio.apply(key,$0 ? 1 : 0) }))
+          .labelsHidden().accessibilityLabel(title).help(title)
+          .disabled(radio.settings[key] == nil)
+        if radio.settings[key] == nil { Text("Cached").font(.caption2).foregroundStyle(.secondary) }
       }
-      VStack(alignment: .leading, spacing: 16) {
+    } else { Text("—").foregroundStyle(.secondary) }
+  }
+  private var charging: some View {
+    Grid(horizontalSpacing:16,verticalSpacing:9) {
+      GridRow {
+        Text("Charging controls").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
+        ForEach(["Safe charging","UFCS","SCP"],id:\.self) { label in
+          Text(label).foregroundStyle(.secondary).frame(maxWidth:.infinity)
+        }
+      }
+      GridRow {
+        Text("OUT1").bold().foregroundStyle(aqua).gridColumnAlignment(.leading)
+        cell("OUT1 safe charging",.safe1)
+        cell("OUT1 UFCS",.ufcs1)
+        Text("—").foregroundStyle(.secondary).help("SCP is available on OUT2 only")
+      }
+      GridRow {
+        Text("OUT2").bold().foregroundStyle(gold)
+        cell("OUT2 safe charging",.safe2)
+        cell("OUT2 UFCS",.ufcs2)
+        cell("OUT2 SCP",.scp2)
+      }
+    }.controlSize(.small)
+  }
+  var body: some View {
+    DisclosureGroup(isExpanded:$expanded) {
+      VStack(alignment:.leading,spacing:14) {
+        Divider()
+        charging
+        Divider()
         toggle("Screen display", .display)
         if let current = radio.shown(.brightness) {
           HStack {
@@ -462,10 +484,17 @@ struct LiveControls: View {
             ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
           }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1 || radio.settings[.interval] == nil)
         }
+        Text("Changing charging protocols may briefly interrupt power. Unavailable settings show a dash.").font(.callout).foregroundStyle(.secondary)
+      }.padding(.top,8).disabled(radio.busy)
+    } label: {
+      HStack {
+        Label("Cable settings",systemImage:"slider.horizontal.3").font(.headline)
+        if radio.busy { ProgressView().controlSize(.small) }
+        Text(radio.settingNote).lineLimit(1).foregroundStyle(.secondary)
+        Spacer()
+        if expanded { Button("Refresh settings") { radio.loadSettings() }.disabled(radio.busy) }
       }
-      Text("Changing charging protocols may briefly interrupt power. A dash means the cable has not confirmed that setting.").foregroundStyle(.secondary)
-    }.card().disabled(radio.busy)
-
+    }.card()
   }
 }
 
@@ -477,20 +506,20 @@ struct EnergySummary: View {
     let d = Accessory(raw:raw)
     return radio.names[d.code] ?? d.name
   }
-  private func item(_ label: String, _ value: String) -> some View {
+  private func item(_ label: String, _ value: String, _ ink:Color = .primary) -> some View {
     VStack(alignment:.leading,spacing:5) {
       Text(label).font(.callout).foregroundStyle(.secondary)
-      Text(value).font(.headline).monospacedDigit()
+      Text(value).font(.headline).monospacedDigit().foregroundStyle(ink)
     }.frame(maxWidth:.infinity,alignment:.leading)
   }
   var body: some View {
     VStack(alignment:.leading,spacing:12) {
       HStack {
-        item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh")
-        item("Conversion loss",number(session.loss,3) + " Wh")
-        item("Session efficiency",number(session.efficiency) + "%")
+        item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh", Ink.input)
+        item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
+        item("Session efficiency",number(session.efficiency) + "%", Ink.efficiency)
         item("Coverage",number(session.coverage) + "%")
-        item("Estimated output",number(session.estimatedWh,3) + " Wh")
+        item("Estimated output",number(session.estimatedWh,3) + " Wh", Ink.output)
       }
       DisclosureGroup("Device energy and sampling") {
         VStack(alignment:.leading,spacing:8) {

@@ -54,7 +54,7 @@ struct QuickPanel: View {
           LabeledContent("OUT1", value: number(s.one.watts) + " W")
           LabeledContent("OUT2", value: number(s.two.watts) + " W")
         }
-        LabeledContent("Firmware", value: radio.firmware)
+        LabeledContent("Session energy", value: number(radio.live.wattHours,3) + " Wh").foregroundStyle(Ink.output)
       }
       Divider()
       HStack {
@@ -79,12 +79,11 @@ struct Dashboard: View {
         ).background(aqua.gradient, in: RoundedRectangle(cornerRadius: 13))
         VStack(alignment: .leading, spacing: 2) {
           Text("Cuktech").font(.title2.bold())
-          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.9").foregroundStyle(.secondary)
+          Text("CUKTECH 10 Cable Ultra   /   C2C615U   ·   v0.10").foregroundStyle(.secondary)
         }
         Spacer()
-        Circle().fill(studio.demo ? gold : (radio.connected ? aqua : Color.gray)).frame(
-          width: 8, height: 8)
-        Text(studio.demo ? "Demo" : radio.status).lineLimit(2)
+        if studio.demo { Text("Demo").foregroundStyle(gold) }
+        else { ConnectionMenu() }
         if !studio.demo {
           if radio.selected != nil || radio.scanning {
             Button(radio.listening != nil ? "Stop" : (radio.connected ? "Disconnect" : "Stop")) {
@@ -140,15 +139,11 @@ struct Dashboard: View {
           } else if radio.listening != nil {
             if studio.page != .details { Button("View passive capture") { studio.page = .details } }
           } else if studio.page == .monitor {
-            if radio.connected {
+            if radio.connected && !radio.authorized {
               AccessPanel().id(radio.selected?.id)
-            } else {
-              Label(
-                radio.connected
-                  ? "Bluetooth is connected. Live power and settings require Xiaomi authentication."
-                  : "Choose Scan → Connect → Authorize for live power.",
-                systemImage: radio.connected ? "lock" : "info.circle"
-              ).foregroundStyle(.secondary)
+            } else if !radio.connected {
+              Label(radio.status == "Ready to scan" || radio.status == "Disconnected" ? "Choose Scan to find your cable." : radio.status,systemImage:"info.circle")
+                .foregroundStyle(.secondary)
             }
           }
           switch studio.page {
@@ -176,5 +171,64 @@ struct Dashboard: View {
       } message: {
         Text(studio.issue ?? "")
       }
+  }
+}
+
+struct ConnectionMenu: View {
+  @EnvironmentObject var radio: Radio
+  @State private var open = false
+  private var tint: Color {
+    switch radio.connection {
+    case .live: return .green
+    case .failed: return .red
+    case .stale: return .orange
+    case .offline: return .gray
+    default: return .yellow
+    }
+  }
+  var body: some View {
+    Button { open.toggle() } label: {
+      HStack(spacing:7) {
+        Circle().fill(tint).frame(width:8,height:8)
+        Text(radio.connection.rawValue)
+        Image(systemName:"chevron.down").font(.caption)
+      }.padding(.horizontal,10).padding(.vertical,6)
+        .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+    }.buttonStyle(.plain).fixedSize()
+      .popover(isPresented:$open,arrowEdge:.bottom) {
+        VStack(alignment:.leading,spacing:10) {
+          Label(radio.authorized ? "Authenticated · Standard" : radio.status,
+                systemImage:radio.authorized ? "lock.fill" : "antenna.radiowaves.left.and.right").font(.headline)
+          if radio.authorized {
+            if let last = radio.live.samples.last {
+              Text("Last output " + last.time.formatted(date:.omitted,time:.standard)).monospacedDigit()
+            } else { Text("Waiting for first reading") }
+            if radio.connection == .stale {
+              Text("No fresh output for 15 seconds. Refresh or reconnect the cable.").foregroundStyle(.orange)
+            }
+            Divider()
+            Button { radio.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise") }
+              .disabled(radio.busy)
+          } else if radio.connected && radio.listening == nil {
+            Text(radio.access)
+            Button("Open authorization") {
+              open = false
+              NotificationCenter.default.post(name:.showMonitor,object:nil)
+            }
+          }
+        }.frame(width:235,alignment:.leading).fixedSize(horizontal:false,vertical:true).padding(16)
+      }
+    if radio.connected {
+      HStack(spacing:6) {
+        HStack(alignment:.bottom,spacing:2) {
+          ForEach(1...4,id:\.self) { n in
+            RoundedRectangle(cornerRadius:1)
+              .fill(Color.white.opacity(n <= radio.signalBars ? 0.75 : 0.16))
+              .frame(width:3,height:CGFloat(3*n+1))
+          }
+        }.accessibilityHidden(true)
+        Text(radio.signal.map { "\($0) dBm" } ?? "— dBm").monospacedDigit()
+      }.foregroundStyle(.secondary).fixedSize().help("Bluetooth signal strength")
+    }
   }
 }

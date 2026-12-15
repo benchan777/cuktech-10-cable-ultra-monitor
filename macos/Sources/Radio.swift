@@ -24,6 +24,31 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published var access = "No authenticated session"
   @Published var busy = false
   @Published var authorized = false
+  @Published private(set) var loginFailed = false
+  @Published private(set) var waitingTooLong = false
+  private var loginTime: Date?
+  enum Connection: String {
+    case live = "Connected", stale = "Readings stale", failed = "Authentication failed"
+    case waiting = "Waiting for data", connecting = "Connecting", retrying = "Reconnecting"
+    case login = "Authenticating", needsKey = "Authorize", offline = "Disconnected"
+    case scanning = "Scanning", listening = "Listening"
+  }
+  var connection: Connection {
+    if listening != nil { return .listening }
+    if !connected {
+      if status.hasPrefix("Reconnecting") { return .retrying }
+      if selected != nil { return .connecting }
+      return scanning ? .scanning : .offline
+    }
+    if loginFailed { return .failed }
+    if !authorized { return busy ? .login : .needsKey }
+    if output != nil { return .live }
+    return waitingTooLong || !live.samples.isEmpty ? .stale : .waiting
+  }
+  var signalBars: Int {
+    guard let strength = signal else { return 0 }
+    return strength >= -55 ? 4 : strength >= -67 ? 3 : strength >= -80 ? 2 : 1
+  }
   @Published var hasKey = false
   @Published var readings = [Int: String]()
   @Published var brightness: Int?
@@ -70,6 +95,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   private var freshness: Timer?
   func expireReadings(at now: Date) {
+    if let loginTime, live.samples.isEmpty, now.timeIntervalSince(loginTime) >= 15 { waitingTooLong = true }
     for i in 0..<2 { sockets[i].expire(now) }
     powerRatio = rolling.values(at: now)
     if let time = inputTime, now.timeIntervalSince(time) >= 15 {
@@ -200,7 +226,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.9 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.10 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -543,6 +569,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     login = nil
     secure = nil
     authorized = false
+    loginFailed = false
+    waitingTooLong = false
+    loginTime = nil
     busy = false
     access = "No authenticated session"
     wire = [:]
@@ -556,6 +585,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   func fail(_ message: String) {
     reconnectID = nil
     endAccess()
+    loginFailed = true
     access = message
     record(message)
     if connected { status = "Connected · read only" }
@@ -726,6 +756,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
           secure = SecureLink(keys)
           login = nil
           deadline?.invalidate()
+          loginTime = Date()
           authorized = true
           busy = false
           access = "Authenticated"

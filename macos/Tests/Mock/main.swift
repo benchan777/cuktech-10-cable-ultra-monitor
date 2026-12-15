@@ -1,11 +1,13 @@
 import Foundation
 
 let r = Radio()
+precondition(r.connection == .offline && r.signalBars == 0)
 let p = CBPeripheral()
 let m = CBCentralManager(delegate: r, queue: .main)
 r.scan()
 r.centralManagerDidUpdateState(m)
 precondition(r.scanning)
+precondition(r.connection == .scanning)
 func discover(_ prod: UInt8) {
   r.centralManager(
     m, didDiscover: p,
@@ -18,6 +20,7 @@ precondition(r.devices.isEmpty)
 discover(207)
 precondition(r.devices.count == 1)
 r.connect(r.devices[0])
+precondition(r.connection == .connecting)
 r.centralManager(m, didConnect: p)
 let c = CBCharacteristic()
 let s = CBService()
@@ -40,7 +43,11 @@ r.peripheral(p, didDiscoverCharacteristicsFor: s, error: nil)
 r.refresh()
 precondition(sink.isEmpty && !r.busy && !r.authorized)
 let testToken = "000102030405060708090a0b"
+precondition(r.connection == .needsKey && r.signalBars == 3)
+r.fail("Simulated authentication failure")
+precondition(r.connection == .failed)
 r.startLogin(testToken, remember: false)
+precondition(r.connection == .login && !r.loginFailed)
 func deliver(_ id: String, _ b: Bytes) {
   let item = s.characteristics!.first { $0.uuid.uuidString == id }!
   item.value = Data(b)
@@ -93,6 +100,7 @@ func sendPower(_ n: Int, _ id: UInt8, _ text: String, inline: Bool) throws {
   else { push("001B", 0, msg) }
 }
 r.refresh()
+precondition(r.connection == .waiting)
 let inputText = "000300ffff4e200fa0001e"
 let outputText = "004e200bb8232807d00053"
 try sendPower(4, 5, inputText, inline: true)
@@ -107,7 +115,9 @@ try sendPower(7, 12, "1" + outputText.dropFirst(), inline: true)
 precondition(r.live.samples.count == 1)
 r.expireReadings(at: Date().addingTimeInterval(16))
 precondition(r.input == nil && r.output == nil && r.live.samples.count == 1)
+precondition(r.connection == .stale)
 try sendPower(8, 12, outputText, inline: true)
+precondition(r.connection == .live)
 precondition(r.output?.total == 78 && r.live.samples.count == 2)
 print("PASS • encrypted inline and fragmented notifications interleaved with refresh, stale readings, live CSV")
 r.setBrightness(65)
@@ -201,6 +211,8 @@ r.centralManager(m, didDisconnectPeripheral: p, error: nil)
 precondition(savedLive?.isLive == true && savedLive?.samples.count == 3)
 precondition(r.output == nil && r.input == nil && r.live.samples.isEmpty)
 precondition(!r.connected && r.status.contains("Reconnecting"))
+precondition(r.connection == .retrying)
+print("PASS • connection states, authentication retry, signal, stale data and recovery")
 r.stop()
 precondition(r.selected == nil && r.firmware == "—")
 print("Mock lifecycle passed")
@@ -208,6 +220,7 @@ sink = []
 r.scan()
 discover(207)
 r.connect(r.devices[0])
+precondition(r.connection == .connecting)
 r.centralManager(m, didConnect: p)
 r.peripheral(p, didDiscoverCharacteristicsFor: s, error: nil)
 r.firmware = "2.1.1_0016"
@@ -243,6 +256,7 @@ let other = CBPeripheral()
 r.centralManager(m, didDiscover: other, advertisementData: [:], rssi: -42)
 precondition(r.capture.ads == 1)
 r.connect(r.devices[0])
+precondition(r.connection == .listening)
 r.centralManager(m, didConnect: p)
 for id in ["0005", "001C", "0017"] {
   let x = CBCharacteristic()

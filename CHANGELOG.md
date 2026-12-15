@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.10
+
+Compact the dashboard and group collapsible cable controls.
+
+Download **Cuktech-0.10-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`526f5bfd8e66d3c3fb83c19de73386dc0b2bd0f0f4faac6b8ff1e6ebb0895802`
+
 ## 0.9
 
 Improve energy accounting and report sampling coverage.

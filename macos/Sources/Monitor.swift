@@ -20,57 +20,28 @@ struct PortView: View {
   let color: Color
   let reading: Port?
   let energy: Double
-  private var first: Bool { title == "OUT1" }
-  @ViewBuilder private func control(_ label: String, _ key: Property) -> some View {
-    if let n = radio.shown(key) {
-      VStack(spacing: 2) {
-        Toggle(label, isOn: Binding(get: { n == 1 }, set: { radio.apply(key, $0 ? 1 : 0) }))
-          .toggleStyle(.switch).fixedSize()
-          .disabled(radio.busy || radio.settings[key] == nil)
-        if radio.settings[key] == nil { Text("Cached").font(.caption2).foregroundStyle(.secondary) }
-      }
-    } else { Text(label + "  —").foregroundStyle(.secondary) }
-  }
   @EnvironmentObject var radio: Radio
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Image(systemName: "cable.connector").font(.title2)
-        Text(title).font(.headline)
-        Spacer()
-        Text("Session").font(.caption).foregroundStyle(.secondary)
-        Text(number(energy,3) + " Wh").font(.headline).monospacedDigit()
-      }.foregroundStyle(color)
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(number(reading?.watts)).font(.system(size: 44, weight: .medium, design: .rounded))
-          .contentTransition(.numericText())
-        Text("W").font(.title).foregroundStyle(color)
-        Spacer()
-        Text(number(reading?.volts) + " V   " + number(reading?.amps, 2) + " A")
-          .font(.title3).foregroundStyle(.secondary)
-      }.monospacedDigit()
-      if !studio.demo && radio.authorized {
-        let index = title == "OUT1" ? 0 : 1
-        DeviceRow(index: index, color: color, powered: (reading?.volts ?? 0) > 0.5)
-      }
-      GeometryReader { area in
-        Capsule().fill(.white.opacity(0.09)).overlay(alignment: .leading) {
-          Capsule().fill(color.gradient).frame(
-            width: area.size.width * CGFloat(min(1, (reading?.watts ?? 0) / 140)))
+    VStack(spacing: 10) {
+      HStack(spacing: 8) {
+        Label(title, systemImage:"cable.connector").font(.headline).foregroundStyle(color).fixedSize()
+        if !studio.demo && radio.authorized {
+          Divider().frame(height: 15)
+          DeviceRow(index:title == "OUT1" ? 0 : 1, color:color, powered:(reading?.volts ?? 0) > 0.5)
         }
-      }.frame(height: 5)
-      if !studio.demo && radio.authorized {
-        HStack(spacing: 8) {
-          control("Safe charging", first ? .safe1 : .safe2)
-          Spacer(minLength: 2)
-          control("UFCS", first ? .ufcs1 : .ufcs2)
-          if !first {
-            Spacer(minLength: 2)
-            control("SCP", .scp2)
-          }
-        }.controlSize(.small).font(.callout).frame(minHeight: 30)
+        Spacer(minLength: 2)
+        Text("Session").font(.caption).foregroundStyle(.secondary).fixedSize()
+        Text(number(energy,3) + " Wh").font(.headline).foregroundStyle(color).monospacedDigit().fixedSize()
       }
-    }.card()
+      HStack(alignment:.firstTextBaseline,spacing:6) {
+        Text(number(reading?.watts)).font(.system(size:36,weight:.semibold,design:.rounded))
+          .contentTransition(.numericText())
+        Text("W").font(.title2).foregroundStyle(color)
+        Spacer()
+        Text(number(reading?.volts) + " V   ·   " + number(reading?.amps,2) + " A")
+          .font(.title3).foregroundStyle(.secondary)
+      }.monospacedDigit().lineLimit(1)
+    }.padding(.vertical,-4).card()
       .background(
         LinearGradient(
           colors: [color.opacity(0.1), .clear], startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -136,57 +107,48 @@ struct Monitor: View {
     let session = studio.demo ? studio.session : radio.live
     let last = studio.demo ? session.samples.last : radio.output
     VStack(spacing: 16) {
-      HStack(alignment: .top, spacing: 18) {
-        VStack(alignment: .leading, spacing: 4) {
-          metric("Combined output", number(last?.total) + " W")
-          Text(number(session.wattHours,3) + " Wh · session").font(.callout).monospacedDigit().foregroundStyle(.secondary)
-        }
-        if !studio.demo {
-          VStack(alignment: .leading, spacing: 4) {
-            metric("Input", number(radio.input?.watts) + " W")
-            Text(number(radio.input?.volts, 2) + " V · " + number(radio.input?.amps, 2) + " A")
-              .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-          }
-        }
-        if !studio.demo {
-          metric("Efficiency · 5s", number(radio.powerRatio?.efficiency) + "%")
-          metric("Power loss · 5s", number(radio.powerRatio?.loss, 2) + " W")
-        }
-        Spacer()
+      HStack(spacing: 16) {
+        metric("Combined output", number(last?.total) + " W", number(session.wattHours,3) + " Wh this session", Ink.output)
         if studio.demo {
-          Button("Save session") {
-            studio.saveSession()
-            studio.page = .history
-          }.disabled(last == nil)
+          Button("Save session") { studio.saveSession(); studio.page = .history }.disabled(last == nil)
           Button("Export CSV") { studio.export(studio.session) }.disabled(last == nil)
         } else {
-          metric("Firmware", radio.firmware)
-          metric("Signal", radio.signal.map { "\($0) dBm" } ?? "—")
+          Divider()
+          metric("Input", number(radio.input?.watts) + " W", number(radio.input?.volts,2) + " V  ·  " + number(radio.input?.amps,2) + " A", Ink.input)
+          Divider()
+          metric("Efficiency", number(radio.powerRatio?.efficiency) + "%", "5 s average", Ink.efficiency)
+          Divider()
+          metric("Power loss", number(radio.powerRatio?.loss,2) + " W", "5 s average", Ink.loss)
         }
-      }.card()
+      }.fixedSize(horizontal:false,vertical:true).card()
       HStack(spacing: 16) {
         PortView(title: "OUT1", color: aqua, reading: last?.one, energy: session.oneWh)
         PortView(title: "OUT2", color: gold, reading: last?.two, energy: session.twoWh)
       }
+      if radio.authorized && !studio.demo {
+        Curve(samples:session.samples,export:{ studio.export(session,live:true) })
+      } else { Curve(samples:session.samples) }
       if studio.demo || radio.authorized {
         ControlsPanel()
         if !studio.demo { EnergySummary(session:session).card() }
       }
-      if radio.authorized && !studio.demo {
-        Curve(samples: session.samples, export: { studio.export(session, live: true) })
-      } else { Curve(samples: session.samples) }
-      Label(
-        "Efficiency and loss use a rolling 5-second average of paired readings. Energy skips gaps over 5 seconds.", systemImage: "info.circle"
-      )
-      .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
-  func metric(_ label: String, _ value: String) -> some View {
-    VStack(alignment: .leading, spacing: 5) {
-      Text(label).foregroundStyle(.secondary)
-      Text(value).font(.system(size: 21, weight: .medium, design: .rounded)).monospacedDigit()
-    }
+  func metric(_ label:String,_ value:String,_ detail:String,_ color:Color) -> some View {
+    VStack(alignment:.leading,spacing:5) {
+      Text(label).font(.headline).foregroundStyle(.secondary)
+      Text(value).font(.system(size:26,weight:.semibold,design:.rounded)).foregroundStyle(color)
+      Text(detail).font(.callout).foregroundStyle(.secondary)
+    }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+      .frame(minWidth:0,maxWidth:.infinity,alignment:.leading)
   }
+}
+
+enum Ink {
+  static let output = Color(red:0.28, green:0.87, blue:0.90)
+  static let input = Color(red:0.58, green:0.71, blue:1)
+  static let efficiency = Color(red:0.40, green:0.90, blue:0.68)
+  static let loss = Color(red:1, green:0.75, blue:0.38)
 }
 
 extension Accessory: Identifiable {
@@ -213,12 +175,11 @@ struct DeviceRow: View {
             Text(radio.names[device.code] ?? device.name).lineLimit(1)
             Image(systemName: "pencil").foregroundStyle(.secondary)
           }
-        }.buttonStyle(.plain).help("Rename device")
+        }.buttonStyle(.plain).help((radio.names[device.code] ?? device.name) + " · Rename device")
       } else {
         Text((radio.sockets[index].attached ?? powered) ? "Connected device" : "No device")
           .foregroundStyle(.secondary)
       }
-      Spacer(minLength: 4)
       if let level = radio.battery[index] {
         HStack(spacing: 6) {
           HStack(spacing: 1) {
@@ -234,7 +195,7 @@ struct DeviceRow: View {
           Text("\(level)%").monospacedDigit()
         }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("Battery \(level) percent")
       }
-    }.font(.callout).frame(height: 20)
+    }.font(.callout).lineLimit(1).frame(height: 20)
     .popover(item: $editing) { device in
       VStack(alignment: .leading, spacing: 12) {
         Text("Device name").font(.headline)
