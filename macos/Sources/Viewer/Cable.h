@@ -1,0 +1,101 @@
+#pragma once
+#include "GraphCore.h"
+#include <time.h>
+
+// Profile columns are indexed by stable trace slot, not tile order.
+static const int cableMap[4][6]={
+    {4,7,8,11,16,17},{2,3,4,18,16,8},{5,6,7,19,17,8},{9,10,11,8,4,7}
+};
+static void cableProfile(KMGraph *g,int page) {
+    for(int i=0;i<g->count;i++){
+        for(int j=0;j<6;j++){
+            int field=cableMap[page][j];
+            g->rows[i].raw[j]=g->cable[i].text[field];
+            g->rows[i].value[j]=g->cable[i].value[field];
+        }
+    }
+}
+static int cableUTC(const char *s,int64_t *ms){
+    struct tm t={0};int used=0;
+    if(sscanf(s,"%4d-%2d-%2dT%2d:%2d:%2d%n",&t.tm_year,&t.tm_mon,&t.tm_mday,&t.tm_hour,&t.tm_min,&t.tm_sec,&used)!=6 || used!=19)return 0;
+    t.tm_year-=1900;t.tm_mon--;
+    struct tm orig=t;
+    time_t sec=timegm(&t);
+    if(t.tm_year!=orig.tm_year||t.tm_mon!=orig.tm_mon||t.tm_mday!=orig.tm_mday||t.tm_hour!=orig.tm_hour||t.tm_min!=orig.tm_min||t.tm_sec!=orig.tm_sec)return 0;
+    const char *p=s+used;int fraction=0;
+    if(*p=='.'){
+        ++p;size_t n=strspn(p,"0123456789");
+        if(!n||n>9)return 0;
+        for(int i=0;i<3;i++)fraction=fraction*10+(i<n?p[i]-'0':0);
+        p+=n;
+    }
+    *ms=sec*1000LL+fraction;
+    return !strcmp(p,"Z");
+}
+static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNumber) {
+    const char *names[]={"source","utc","out1_V","out1_A","out1_W","out2_V","out2_A","out2_W","total_W","input_V","input_A","input_W","elapsed_s","interval_status","out1_factor","out2_factor","out1_Wh","out2_Wh","out1_battery_pct","out2_battery_pct"};
+    *lineNumber=0;
+    if(!length||length>64*1024*1024||memchr(bytes,0,length))return 0;
+    char *buffer=malloc(length+1);
+    if(!buffer)return 0;
+    memcpy(buffer,bytes,length);buffer[length]=0;
+    g->text=buffer;
+    char *p=buffer;
+    if(length>=3&&!memcmp(p,"\xef\xbb\xbf",3))p+=3;
+    int header=0,capacity=0;
+    int64_t origin=0;
+    while(p && *p){
+        ++*lineNumber;
+        char *cell=strsep(&p,"\n");
+        if(strlen(cell)>1024)goto bad;
+        if(!cell[strspn(cell," \t\r")])continue;
+        char *v[20];
+        for(int j=0;j<20;j++){
+            if(!cell)goto bad;
+            v[j]=kmStrip(strsep(&cell,","));
+            if(!header&&!j&&!strcasecmp(v[j],"Voltage(V)")){
+                kmFree(g);return kmRead(g,bytes,length,lineNumber);
+            }
+            if(!header && strcasecmp(v[j],names[j]))goto bad;
+        }
+        if(cell)goto bad;
+        if(!header){header=1;continue;}
+        int i=g->count;
+        if(i>=100000)goto bad;
+        if(i==capacity){
+            capacity=capacity?capacity*2:256;
+            KMRow *rows=realloc(g->rows,capacity*sizeof(*rows));if(!rows)goto bad;g->rows=rows;
+            CableRow *data=realloc(g->cable,capacity*sizeof(*data));if(!data)goto bad;g->cable=data;
+        }
+        CableRow *data=g->cable+i;
+        for(int j=2;j<20;j++){
+            if(j==13)continue;
+            if(!*v[j]&&((j>=9&&j<=12)||j>=18)){data->value[j]=NAN;data->text[j]="—";continue;}
+            if(!*v[j]||strlen(v[j])>32||v[j][strspn(v[j],"+-0123456789.eE")])goto bad;
+            char *end;
+            double number=strtod(v[j],&end);
+            if(*end||!isfinite(number)||fabs(number)>1e20)goto bad;
+            data->value[j]=number;data->text[j]=v[j];
+        }
+        if(strcmp(v[13],"regular")&&strcmp(v[13],"estimated")&&strcmp(v[13],"excluded")&&strcmp(v[13],"start"))goto bad;
+        int64_t utc;
+        if(!cableUTC(v[1],&utc))goto bad;
+        if(!i)origin=utc;
+        double ms=*v[12]?data->value[12]*1000:utc-origin;
+        if(ms<0||ms>9007199254740991.)goto bad;
+        KMRow *r=g->rows+i;
+        r->gap=!strcmp(v[13],"excluded");r->ms=llround(ms);
+        if(i){
+            int64_t gap=r->ms-g->rows[i-1].ms;
+            if(gap<=0)goto bad;
+            if(i==1||gap<g->minSpan)g->minSpan=gap;
+            if(data->value[8]>g->cable[g->selected].value[8])g->selected=i;
+        }
+        g->count++;
+    }
+    if(!g->count)goto bad;
+    if(g->count==1)g->minSpan=1;
+    cableProfile(g,0);kmReset(g);*lineNumber=0;return 1;
+bad:
+    kmFree(g);return 0;
+}

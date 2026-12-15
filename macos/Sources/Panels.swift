@@ -96,7 +96,10 @@ struct SessionsPanel: View {
     let allowed = eligible
     let checked = selected.intersection(allowed)
     if studio.history.isEmpty {
-      ContentUnavailableView("No saved sessions",systemImage:"clock.arrow.circlepath",description:Text("Cable recordings save automatically."))
+      ContentUnavailableView {
+        Label("No saved sessions",systemImage:"clock.arrow.circlepath")
+      } description: { Text("Cable recordings save automatically.") }
+        actions: { Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass) }
     } else {
       LazyVStack(spacing:12,pinnedViews:[.sectionHeaders]) {
         Section {
@@ -112,6 +115,7 @@ struct SessionsPanel: View {
           HStack(spacing:12) {
             Text("\(checked.count) selected").font(.headline).monospacedDigit()
             Spacer()
+            Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
             Button("Select All") { selected = allowed }.disabled(checked == allowed)
             Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
             Button {
@@ -175,6 +179,11 @@ struct HistoryRow: View {
         Spacer()
         Sparkline(samples:entry.preview).frame(width:120,height:34)
         Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).readingColumn(104)
+        Button {
+          studio.showGraph(entry.id,title:title + " · " + (entry.start?.formatted() ?? "Session"))
+        } label: { Image(systemName:"chart.xyaxis.line") }
+          .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph")
+          .disabled(entry.count == 0)
         Button("CSV") {
           Task {
             do { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
@@ -271,7 +280,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.17")
+        LabeledContent("Cuktech for macOS",value:"0.18")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

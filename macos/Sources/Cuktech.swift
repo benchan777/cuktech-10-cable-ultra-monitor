@@ -26,6 +26,7 @@ struct CuktechApp: App {
     }.defaultSize(width: 1010, height: 820).windowToolbarStyle(.unifiedCompact(showsTitle:false))
     .commands {
       CommandMenu("Navigate") {
+        Button("Open CSV…") { CTOpenGraph() }.keyboardShortcut("o",modifiers:.command)
         Button("Monitor") { studio.page = .monitor }.keyboardShortcut("1",modifiers:.command)
         Button("Sessions") { studio.page = .history }.keyboardShortcut("2",modifiers:.command)
         Button("Settings") { studio.page = .details }.keyboardShortcut("3",modifiers:.command)
@@ -188,7 +189,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.17").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.18").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

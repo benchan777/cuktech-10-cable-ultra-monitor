@@ -154,6 +154,18 @@ final class Studio: ObservableObject {
       io.async { [store] in continuation.resume(with:Result { try store.load(id) }) }
     }
   }
+  func showGraph(_ id:UUID, title:String) {
+    let ticket = CTBeginGraph()
+    io.async { [store] in
+      do {
+        let recording = try store.load(id)
+        let csv = Data(recording.exportCSV(live:recording.isLive == true).utf8)
+        DispatchQueue.main.async { CTShowGraph(ticket,title,csv) }
+      } catch {
+        DispatchQueue.main.async { self.issue = error.localizedDescription }
+      }
+    }
+  }
   func export(_ s: Session, live: Bool = false) {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.commaSeparatedText]

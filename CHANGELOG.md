@@ -1,5 +1,21 @@
 # macOS release archive
 
+## 0.18
+
+Choose the chart button beside a recording in **Sessions** to inspect it in a separate window. Choose **Open CSV** or press Command-O to open a current Cuktech export or a seven-column KM003C CSV offline.
+
+Compare both outputs, OUT1, OUT2 or input with a shared cursor and time range. Click tiles to toggle traces. Option-click to isolate or restore. Hover to inspect, use arrow keys to step, scroll or pinch to zoom and drag the overview to choose a time range.
+
+Each trace has its own automatic scale, full range and editable limits. Dense recordings retain short peaks. Missing readings and excluded intervals break the trace. Save CSV exports the complete session snapshot.
+
+[Viewer guide and previews](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/tree/main/docs/viewer)
+
+Requires Apple silicon and macOS 27.2.1 or later. Cross-compiled, ad hoc signed and not notarized by Apple. Packaging and portable graph tests passed. Physical Mac testing is pending.
+
+SHA-256
+
+`9a501bb3b51c6ed842f4cbaecb75f65b9a9f6291ec97faca2976e16cd14e51b1`
+
 ## 0.17
 
 **Energy by output** replaces device-based energy grouping. Energy stays on the output that delivered it when a device changes ports. Combined session energy, product names and battery readings remain available.
