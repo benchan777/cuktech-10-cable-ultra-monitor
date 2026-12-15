@@ -1,0 +1,65 @@
+package app.cuktech
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import java.io.File
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.*
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class DrawerTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun save(tag: String) {
+        ui.waitForIdle()
+        val bitmap =
+            ui.runOnIdle {
+                val v = ui.activity.window.decorView
+                android.graphics.Bitmap.createBitmap(
+                        v.width,
+                        v.height,
+                        android.graphics.Bitmap.Config.ARGB_8888,
+                    )
+                    .also { v.draw(android.graphics.Canvas(it)) }
+            }
+        File("build/settings-screens")
+            .apply { mkdirs() }
+            .resolve("$tag.png")
+            .outputStream()
+            .use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h720dp-xhdpi")
+    fun compactDrawer() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Dark").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithContentDescription("Close settings").performClick()
+        ui.onNodeWithText("Explore demo").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsInBothThemes() {
+        ui.runOnIdle {
+            ui.activity.m.set("dynamic", false)
+            ui.activity.m.set("theme", "Dark")
+        }
+        ui.onNodeWithText("Explore demo").performClick()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Background recording").assertIsDisplayed()
+        save("dark")
+        ui.onNodeWithText("Light").performScrollTo().performClick()
+        ui.onNodeWithText("Recording activity").performScrollTo().performClick()
+        ui.onNodeWithText("After activity").performScrollTo().assertIsDisplayed()
+        save("light")
+        ui.onNodeWithText("Connection").performScrollTo().performClick()
+        ui.onNodeWithText("Connect on launch").performScrollTo().performClick().assertIsOff()
+        ui.onNodeWithText("About").performScrollTo().performClick()
+        ui.onNodeWithText("Cuktech for Android").performScrollTo().assertIsDisplayed()
+        save("tools")
+    }
+}

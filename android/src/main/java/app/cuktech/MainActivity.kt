@@ -18,7 +18,6 @@ import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -161,22 +160,25 @@ class MainActivity : ComponentActivity() {
                 val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
                 enableEdgeToEdge(style, style)
             }
+            val wallpaper = m.pref("dynamic", true)
             val colors =
-                if (m.pref("dynamic", true)) {
-                    if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-                } else if (dark)
-                    darkColorScheme(
-                        primary = Color(0xff56dbd8),
-                        primaryContainer = Color(0xff004f50),
-                        onPrimary = Color(0xff003737),
-                        onPrimaryContainer = Color(0xffa2fffa),
-                    )
-                else
-                    lightColorScheme(
-                        primary = Color(0xff006a69),
-                        primaryContainer = Color(0xff9af2ee),
-                        onPrimaryContainer = Color(0xff002021),
-                    )
+                remember(wallpaper, dark, LocalConfiguration.current) {
+                    if (wallpaper) {
+                        if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+                    } else if (dark)
+                        darkColorScheme(
+                            primary = Color(0xff56dbd8),
+                            primaryContainer = Color(0xff004f50),
+                            onPrimary = Color(0xff003737),
+                            onPrimaryContainer = Color(0xffa2fffa),
+                        )
+                    else
+                        lightColorScheme(
+                            primary = Color(0xff006a69),
+                            primaryContainer = Color(0xff9af2ee),
+                            onPrimaryContainer = Color(0xff002021),
+                        )
+                }
             CompositionLocalProvider(
                 LocalPulse provides rev,
                 LocalApp provides m,
@@ -304,15 +306,31 @@ fun Line(content: @Composable RowScope.() -> Unit) =
     )
 
 @Composable
-fun Toggle(label: String, on: Boolean, enabled: Boolean = true, action: (Boolean) -> Unit) {
-    Row(full.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(
-            on,
-            action,
-            enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = label },
-        )
+fun Toggle(
+    label: String,
+    on: Boolean,
+    enabled: Boolean = true,
+    detail: String? = null,
+    action: (Boolean) -> Unit,
+) {
+    Row(
+        full
+            .heightIn(min = 48.dp)
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = action),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                color =
+                    if (enabled) LocalContentColor.current
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            )
+            if (detail != null) Small(detail)
+        }
+        Switch(checked = on, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -509,34 +527,65 @@ fun Home() {
     val history = rememberLazyListState()
     val monitor = rememberScrollState()
     val preferences = rememberScrollState()
-    var settings by rememberSaveable { mutableStateOf(false) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val showing = drawer.isOpen || drawer.targetValue == DrawerValue.Open
     var handled by rememberSaveable { mutableIntStateOf(m.monitorRequest) }
     LaunchedEffect(m.monitorRequest) {
         if (handled != m.monitorRequest) {
             handled = m.monitorRequest
-            settings = false
+            drawer.close()
             pager.scrollToPage(0)
         }
     }
     LaunchedEffect(r.active) { if (r.active && m.foreground) host.offerNotification() }
-    BackHandler(settings || pager.currentPage != 0) {
-        if (settings) settings = false else scope.launch { pager.animateScrollToPage(0) }
+    BackHandler(!showing && pager.currentPage != 0) {
+        scope.launch { pager.animateScrollToPage(0) }
     }
     val colors = MaterialTheme.colorScheme
-    Scaffold(
-        containerColor = colors.surface,
-        topBar = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (settings)
-                    TopAppBar(
-                        title = { Text("Settings") },
-                        navigationIcon = {
-                            IconButton({ settings = false }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                            }
-                        },
-                    )
-                else {
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        // Swiping a closed drawer would compete with the pager and chart.
+        gesturesEnabled = drawer.isOpen,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerState = drawer,
+                modifier = Modifier.width(minOf(360.dp, (width - 48.dp).coerceAtLeast(240.dp))),
+                drawerContainerColor = colors.surface,
+            ) {
+                if (showing) {
+                    Row(
+                        full.heightIn(min = 56.dp).padding(start = 20.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        IconButton({ scope.launch { drawer.close() } }) {
+                            Icon(Icons.Default.Close, "Close settings")
+                        }
+                    }
+                    Column(
+                        full
+                            .weight(1f)
+                            .imePadding()
+                            .verticalScroll(preferences)
+                            .padding(12.dp, 4.dp, 12.dp, 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Preferences()
+                    }
+                }
+            }
+        },
+    ) {
+        Scaffold(
+            modifier = if (showing) Modifier.clearAndSetSemantics {} else Modifier,
+            containerColor = colors.surface,
+            topBar = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TopAppBar(
                         expandedHeight = 56.dp,
                         title = {
@@ -571,7 +620,7 @@ fun Home() {
                                 }) {
                                     Text("Scan")
                                 }
-                            IconButton({ settings = true }) {
+                            IconButton({ scope.launch { drawer.open() } }) {
                                 Icon(Icons.Default.Settings, "Settings")
                             }
                         },
@@ -615,22 +664,13 @@ fun Home() {
                         }
                     }
                 }
-            }
-        },
-    ) { pad ->
-        Box(
-            Modifier.padding(pad).fillMaxSize().imePadding(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val content = Modifier.widthIn(max = 840.dp).fillMaxSize()
-            if (settings)
-                Column(
-                    content.verticalScroll(preferences).padding(14.dp, 4.dp, 14.dp, 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Preferences()
-                }
-            else {
+            },
+        ) { pad ->
+            Box(
+                Modifier.padding(pad).fillMaxSize().imePadding(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val content = Modifier.widthIn(max = 840.dp).fillMaxSize()
                 HorizontalPager(state = pager, modifier = content) { page ->
                     if (page == 1) History(history)
                     else

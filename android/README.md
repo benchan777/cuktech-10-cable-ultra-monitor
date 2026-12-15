@@ -23,7 +23,7 @@ Recordings are ordered by time. A shared reading at an automatic segment boundar
 
 Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
-## Monitor in 0.25.0 beta 1
+## Monitor
 
 The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Touch or drag across the graph for exact readings.
 
@@ -33,7 +33,11 @@ Session energy separates five-second readings, session totals and sampling. Save
 
 Voltage sits on the left and current on the right in all three electrical rows. All four wattage readings align with their labels. The smaller W matches the port color on OUT1 and OUT2. Live values use tabular digits and reserved columns. The connection button shows Waiting, Connected or Stale. Tap it to check the last reading. Long names are shortened on the dashboard and remain editable by tapping the card. Graph inspection keeps the control row in place.
 
-Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. The gear opens **Settings**. Back returns to the previous page.
+Tap or swipe between **Monitor** and **Recordings** below the header. Drag inside the graph to inspect a reading. Tap the gear to slide **Settings** in from the left. Swipe left on the drawer, tap outside, use Back or tap × to return to the same tab. Swiping on the monitor still switches tabs or inspects the graph.
+
+The drawer shows background recording status at the top. Expand **Recording activity** to edit the threshold, timeout and buffers. Tap anywhere on a switch row to change it. Settings remembers which groups you leave open.
+
+[Dark theme preview](docs/settings-drawer.png) · [Light theme with recording controls](docs/settings-activity.png)
 
 - Tap **Connected** for authentication status, signal, last reading, **Refresh power** and **Disconnect**. A stale label appears after 15 seconds without a fresh output sample.
 - The summary highlights combined watts and session Wh alongside input watts, volts and amps. Tap a recognized device card to rename the USB product.
@@ -44,7 +48,7 @@ Tap or swipe between **Monitor** and **Recordings** below the header. Drag insid
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.25.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.26.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.

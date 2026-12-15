@@ -10,8 +10,10 @@ import org.junit.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp")
 class UiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -21,8 +23,8 @@ class UiTest {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Background recording").assertIsDisplayed()
         ui.onNodeWithText("Stopped").assertExists()
-        ui.onNodeWithText("Stop recording").assertIsNotEnabled()
-        val background = ui.onNodeWithContentDescription("Keep recording in background")
+        ui.onNodeWithText("Stop recording").assertDoesNotExist()
+        val background = ui.onNodeWithText("Keep recording in background")
         ui.onNodeWithText("Stop when removed from Recents").assertDoesNotExist()
         background.assertIsOn().performClick().assertIsOff().performClick().assertIsOn()
         ui.runOnIdle {
@@ -31,7 +33,7 @@ class UiTest {
         }
         ui.onNodeWithText("Stop recording").performScrollTo().assertIsEnabled().performClick()
         ui.onNodeWithText("Stopped").assertExists()
-        ui.onNodeWithText("Stop recording").assertIsNotEnabled()
+        ui.onNodeWithText("Stop recording").assertDoesNotExist()
     }
 
     @Test
@@ -111,7 +113,7 @@ class UiTest {
         ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
         ui.onNodeWithText("Recordings · 0").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Dark").performClick()
+        ui.onNodeWithText("Dark").performScrollTo().performClick()
         ui.onNodeWithText("Use wallpaper colors").assertExists()
     }
 
@@ -280,7 +282,7 @@ class UiTest {
         }
         ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Close settings").performClick()
         ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
         ui.onNodeWithText("Monitor").performClick()
         ui.onNodeWithText("Cable settings").performClick()
@@ -354,6 +356,7 @@ class UiTest {
     @Test
     fun customTimeoutEditor() {
         ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("0.1 W threshold · 2 min idle timeout").assertExists()
         ui.onNodeWithText("Recording activity").performScrollTo().performClick()
         val option = ui.onNodeWithContentDescription("Idle timeout options")
         option.performScrollTo().performClick()
@@ -365,8 +368,27 @@ class UiTest {
             .performTextReplacement("95")
         ui.onNodeWithText("Save").performScrollTo().performClick()
         ui.runOnIdle { Assert.assertEquals(95000L, ui.activity.m.policy().timeout) }
+        ui.onNodeWithText("0.1 W threshold · 1 min 35 s idle timeout").assertExists()
         option.performScrollTo().performClick()
         ui.onNodeWithText("2 min").performClick()
         ui.runOnIdle { Assert.assertEquals(120000L, ui.activity.m.policy().timeout) }
+    }
+
+    @Test
+    fun settingsDrawerDismissal() {
+        ui.onNodeWithText("Recordings").performClick()
+        fun open() {
+            ui.onNodeWithContentDescription("Settings").performClick()
+            ui.onNodeWithText("Background recording").assertIsDisplayed()
+        }
+        open()
+        ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        open()
+        ui.onRoot().performTouchInput { click(center.copy(x = width - 5f)) }
+        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        open()
+        ui.onRoot().performTouchInput { swipe(center.copy(x = width * 0.75f), center.copy(x = 5f)) }
+        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
     }
 }

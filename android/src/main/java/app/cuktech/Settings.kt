@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -14,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -349,28 +352,166 @@ fun History(scroll: LazyListState) {
 }
 
 @Composable
+private fun SettingsHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, top = 10.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun PreferenceGroup(
+    title: String,
+    icon: Int,
+    summary: String,
+    initiallyOpen: Boolean = false,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    val m = model()
+    val key = "group.$title"
+    val expanded = m.pref(key, initiallyOpen)
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer, modifier = full) {
+        Column {
+            ListItem(
+                modifier =
+                    full
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = if (expanded) "Collapse" else "Expand",
+                        ) {
+                            m.set(key, !expanded)
+                        }
+                        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
+                leadingContent = { Icon(painterResource(icon), null, tint = colors.primary) },
+                headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
+                supportingContent = { Text(summary, style = MaterialTheme.typography.bodyMedium) },
+                trailingContent = {
+                    Icon(
+                        if (expanded) Icons.Default.KeyboardArrowUp
+                        else Icons.Default.KeyboardArrowDown,
+                        null,
+                    )
+                },
+            )
+            if (expanded)
+                Column(
+                    full.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HorizontalDivider()
+                    body()
+                }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundRecording() {
+    val m = model()
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerHigh,
+        modifier = full,
+    ) {
+        Column(full.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = colors.primaryContainer,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.settings_auto_record),
+                        null,
+                        modifier = Modifier.padding(10.dp),
+                        tint = colors.onPrimaryContainer,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Background recording",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        m.recordingStatus(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.primary,
+                    )
+                }
+            }
+            HorizontalDivider()
+            Toggle(
+                "Keep recording in background",
+                m.backgroundEnabled,
+                detail =
+                    if (m.backgroundEnabled)
+                        "Continue with the screen off or after leaving the app."
+                    else "Leaving the app saves the recording and disconnects Bluetooth.",
+            ) {
+                m.allowBackground(it)
+            }
+            if (m.canStop) {
+                FilledTonalButton(onClick = { m.radio.stop() }, modifier = full) {
+                    Text("Stop recording")
+                }
+                Small("Saves the recording and disconnects Bluetooth. Charging continues.")
+            }
+            if (m.saveError)
+                Text(
+                    "Could not save the recording. Free up space and retry before closing the app.",
+                    color = colors.error,
+                )
+        }
+    }
+}
+
+@Composable
 fun Preferences() {
     val m = model()
     val r = m.radio
     val host = LocalHost.current
     var forget by remember { mutableStateOf(false) }
-    Group("Appearance", true) {
-        val options = listOf("System", "Light", "Dark")
-        Choose(options, options.indexOf(m.text("theme", "System"))) { m.set("theme", options[it]) }
-        Toggle("Use wallpaper colors", m.pref("dynamic", true)) { m.set("dynamic", it) }
-    }
-    Group("Recording activity") {
-        val enabled = m.pref("idleEnabled", true)
-        Toggle("Automatic idle detection", enabled) { m.set("idleEnabled", it) }
+    BackgroundRecording()
+    val enabled = m.pref("idleEnabled", true)
+    val threshold = ActivitySetting.Threshold
+    val timeout = ActivitySetting.Timeout
+    PreferenceGroup(
+        "Recording activity",
+        R.drawable.settings_auto_record,
         if (enabled)
-            Small(
-                "Start when either output stays above the threshold for the confirmation time. Choose 0 s to start immediately."
-            )
+            "${threshold.display(m.setting(threshold))} threshold · ${timeout.display(m.setting(timeout))} idle timeout"
+        else "Continuous recording",
+    ) {
+        Toggle(
+            "Automatic idle detection",
+            enabled,
+            detail =
+                if (enabled) "Start when either output stays above the threshold."
+                else "Include idle time in recordings.",
+        ) {
+            m.set("idleEnabled", it)
+        }
+        HorizontalDivider()
         IdleOption(ActivitySetting.Threshold)
         if (enabled) {
             IdleOption(ActivitySetting.Confirmation)
             IdleOption(ActivitySetting.Timeout)
         }
+        HorizontalDivider()
+        Text(
+            "Recording buffers",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() },
+        )
         IdleOption(ActivitySetting.Before)
         IdleOption(ActivitySetting.After)
         if (enabled && m.policy().after > m.policy().timeout)
@@ -385,30 +526,51 @@ fun Preferences() {
             "Trim idle time saves a new copy using this threshold and both buffers, even with automatic detection off."
         )
     }
-    Group("Background recording", true) {
-        Line {
-            Text("Service", Modifier.weight(1f))
-            Text(m.recordingStatus(), color = MaterialTheme.colorScheme.primary)
+    SettingsHeading("Preferences")
+    val theme = m.text("theme", "System")
+    val dynamic = m.pref("dynamic", true)
+    PreferenceGroup(
+        "Appearance",
+        R.drawable.settings_theme,
+        theme + " · " + if (dynamic) "Wallpaper colors" else "Cuktech colors",
+        true,
+    ) {
+        val options = listOf("System", "Light", "Dark")
+        BoxWithConstraints(full) {
+            if (maxWidth < scaled(16) * 16) {
+                Column(full.selectableGroup()) {
+                    options.forEach { option ->
+                        Row(
+                            full
+                                .heightIn(min = 48.dp)
+                                .selectable(
+                                    selected = option == theme,
+                                    role = Role.RadioButton,
+                                    onClick = { m.set("theme", option) },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            RadioButton(selected = option == theme, onClick = null)
+                            Text(option)
+                        }
+                    }
+                }
+            } else Choose(options, options.indexOf(theme)) { m.set("theme", options[it]) }
         }
-        Toggle("Keep recording in background", m.backgroundEnabled) { m.allowBackground(it) }
-        Small(
-            if (m.backgroundEnabled)
-                "Recording continues when you switch apps, lock your phone or swipe Cuktech away from Recents."
-            else
-                "Leaving the app or locking your phone saves the session and disconnects Bluetooth."
-        )
-        HorizontalDivider()
-        FilledTonalButton(onClick = { r.stop() }, enabled = m.canStop, modifier = full) {
-            Text("Stop recording")
+        Toggle(
+            "Use wallpaper colors",
+            dynamic,
+            detail = "Wallpaper colors apply to controls. Readings keep their own colors.",
+        ) {
+            m.set("dynamic", it)
         }
-        Small("Saves the session and disconnects Bluetooth. Charging continues.")
-        if (m.saveError)
-            Text(
-                "Could not save the session. Free up space and retry before closing the app.",
-                color = MaterialTheme.colorScheme.error,
-            )
     }
-    Group("Connection", true) {
+    PreferenceGroup(
+        "Connection",
+        R.drawable.settings_bluetooth,
+        if (m.pref("reconnect", true)) "Automatic reconnect on" else "Automatic reconnect off",
+    ) {
         Toggle("Connect on launch", m.pref("launch", true)) { m.set("launch", it) }
         Toggle("Automatically reconnect", m.pref("reconnect", true)) {
             m.set("reconnect", it)
@@ -419,9 +581,8 @@ fun Preferences() {
             "The ongoing notification displays power while connected. Bluetooth loss does not imply charging has stopped."
         )
     }
-    Group("Device") {
+    PreferenceGroup("Device", R.drawable.settings_cable, "C2C615U · Firmware ${r.firmware}") {
         Title("CUKTECH 10 Cable Ultra")
-        Text("C2C615U · Firmware ${r.firmware}")
         Small(r.target?.info ?: "No cable selected")
         Small(if (r.saved) "Token saved with Android Keystore" else "No saved key for this cable")
         TextButton({ forget = true }, enabled = r.saved) { Text("Forget saved key") }
@@ -435,7 +596,13 @@ fun Preferences() {
         ) {
             r.forget()
         }
-    Group("Output calibration") {
+    SettingsHeading("Tools and information")
+    PreferenceGroup(
+        "Output calibration",
+        R.drawable.settings_calibration,
+        if (!r.active) "Connect your cable to adjust readings"
+        else "OUT1 ×${m.factor(1).f(3)} · OUT2 ×${m.factor(2).f(3)}",
+    ) {
         if (!r.active) Small("Authenticate to adjust future power and energy readings.")
         else {
             Small(
@@ -445,9 +612,23 @@ fun Preferences() {
                 var draft by remember { mutableIntStateOf((m.factor(i) * 1000).roundToInt()) }
                 Text("OUT$i · ×${(draft/1000.0).f(3)}")
                 Slider(draft.toFloat(), { draft = it.roundToInt() }, valueRange = 800f..1200f)
-                Line {
-                    TextButton({ draft-- }, enabled = draft > 800) { Text("−") }
-                    TextButton({ draft++ }, enabled = draft < 1200) { Text("+") }
+                FlowRow(full, horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(
+                        { draft-- },
+                        enabled = draft > 800,
+                        modifier =
+                            Modifier.semantics { contentDescription = "Decrease OUT$i calibration" },
+                    ) {
+                        Text("−")
+                    }
+                    TextButton(
+                        { draft++ },
+                        enabled = draft < 1200,
+                        modifier =
+                            Modifier.semantics { contentDescription = "Increase OUT$i calibration" },
+                    ) {
+                        Text("+")
+                    }
                     TextButton({
                         draft = 1000
                         m.set("factor.${r.address}.$i", "1.0")
@@ -461,9 +642,9 @@ fun Preferences() {
             }
         }
     }
-    Group("Diagnostics") {
+    PreferenceGroup("Diagnostics", R.drawable.settings_report, "Connection log and reports") {
         Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
-        Line {
+        FlowRow(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({
                 m.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("Cuktech", r.report()))
@@ -505,9 +686,8 @@ fun Preferences() {
             }
         }
     }
-    Group("About") {
+    PreferenceGroup("About", R.drawable.settings_about_app, "Version ${BuildConfig.VERSION_NAME}") {
         Title("Cuktech for Android")
-        Text("Version ${BuildConfig.VERSION_NAME}")
         Small("For CUKTECH 10 Cable Ultra · C2C615U")
     }
 }
@@ -559,16 +739,24 @@ private fun IdleOption(option: ActivitySetting) {
         }
         return
     }
-    Line {
-        Text(option.label, Modifier.weight(1f))
-        Box {
-            TextButton(
-                { open = true },
-                Modifier.semantics { contentDescription = option.label + " options" },
-            ) {
-                Text(option.display(current))
-                Icon(Icons.Default.ArrowDropDown, null)
-            }
+    Box {
+        Row(
+            full
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = "Choose value") { open = true }
+                .semantics { contentDescription = option.label + " options" },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(option.label, Modifier.weight(1f))
+            Text(
+                option.display(current),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
+        }
+        Box(Modifier.align(Alignment.BottomEnd)) {
             DropdownMenu(open, { open = false }) {
                 option.presets.forEach { v ->
                     DropdownMenuItem(
