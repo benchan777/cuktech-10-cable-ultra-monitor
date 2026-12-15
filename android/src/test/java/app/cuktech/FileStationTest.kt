@@ -200,4 +200,50 @@ class FileStationTest {
             }
         }
     }
+
+    @Test
+    fun metadataFolderListingAndUpload() {
+        val sub = target.folder + "/" + METADATA_DIR
+        val transport = NasTransport { _, fields, file ->
+            val data = JSONObject()
+            when (fields["method"]) {
+                "query" ->
+                    for (api in fields.getValue("query").split(",")) data.put(
+                        api,
+                        JSONObject("""{"minVersion":1,"maxVersion":7,"path":"entry.cgi"}"""),
+                    )
+                "login" -> data.put("sid", "sid")
+                "list" -> {
+                    val root = fields["folder_path"] == JSONObject.quote(target.folder)
+                    if (!root) assertEquals(JSONObject.quote(sub), fields["folder_path"])
+                    data
+                        .put("total", 1)
+                        .put(
+                            "files",
+                            JSONArray()
+                                .put(
+                                    JSONObject()
+                                        .put("name", if (root) METADATA_DIR else "test.idx")
+                                        .put("isdir", root)
+                                ),
+                        )
+                }
+                "upload" -> {
+                    assertEquals("true", fields["create_parents"])
+                    assertEquals(sub, fields["path"])
+                    assertEquals("test.name", file!!.first)
+                }
+                "delete" ->
+                    assertEquals(JSONArray().put(sub + "/test.idx").toString(), fields["path"])
+                "logout" -> Unit
+                else -> error("Unexpected request")
+            }
+            JSONObject().put("success", true).put("data", data).toString().toByteArray()
+        }
+        FileStation(target, transport).synchronize(password, "", "mock-device", {}) {
+            assertEquals(setOf("$METADATA_DIR/test.idx"), it.names())
+            it.put("$METADATA_DIR/test.name", byteArrayOf(1))
+            it.remove("$METADATA_DIR/test.idx")
+        }
+    }
 }

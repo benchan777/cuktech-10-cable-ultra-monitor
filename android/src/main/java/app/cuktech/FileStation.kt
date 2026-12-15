@@ -383,6 +383,13 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
 
     override fun names(): Set<String> {
         val result = mutableSetOf<String>()
+        if (listFiles(target.folder, "", result))
+            listFiles(target.folder + "/" + METADATA_DIR, METADATA_DIR + "/", result)
+        return result
+    }
+
+    private fun listFiles(folder: String, prefix: String, result: MutableSet<String>): Boolean {
+        var metadata = false
         var offset = 0
         do {
             val data =
@@ -391,7 +398,7 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
                         list,
                         "list",
                         mapOf(
-                            "folder_path" to JSONObject.quote(target.folder),
+                            "folder_path" to JSONObject.quote(folder),
                             "limit" to "100",
                             "offset" to offset.toString(),
                             "sort_by" to "name",
@@ -404,13 +411,21 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
             require(total in 0..100000 && data.optInt("offset", offset) == offset)
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
-                if (!item.getBoolean("isdir")) result.add(item.getString("name"))
+                val name = item.getString("name")
+                if (item.getBoolean("isdir")) {
+                    if (name == METADATA_DIR) metadata = true
+                } else {
+                    if (prefix.isEmpty() && name == METADATA_DIR)
+                        throw NasError("A file is blocking the Cuktech Metadata folder.")
+                    require('/' !in name)
+                    result.add(prefix + name)
+                }
             }
             offset += items.length()
             if (offset >= total) break
             require(items.length() > 0)
         } while (true)
-        return result
+        return metadata
     }
 
     private fun remotePath(name: String) = JSONArray().put(target.folder + "/" + name).toString()
@@ -426,12 +441,16 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
     }
 
     override fun put(name: String, bytes: ByteArray) {
+        val helper = name.startsWith("$METADATA_DIR/")
+        val folder = if (helper) target.folder + "/" + METADATA_DIR else target.folder
+        val leaf = if (helper) name.substringAfter('/') else name
+        require('/' !in leaf && leaf != "." && leaf != "..")
         parse(
             request(
                 upload,
                 "upload",
-                mapOf("path" to target.folder, "create_parents" to "false"),
-                name to bytes,
+                mapOf("path" to folder, "create_parents" to helper.toString()),
+                leaf to bytes,
             )
         )
     }

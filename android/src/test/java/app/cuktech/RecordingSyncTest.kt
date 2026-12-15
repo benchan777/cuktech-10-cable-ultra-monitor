@@ -68,6 +68,7 @@ class RecordingSyncTest {
         b.run(remote)
         assertArrayEquals(original, f.readBytes())
         assertEquals("Pixel", app.recordingName(id))
+        assertTrue(remote.names().single { it.endsWith(".name") }.startsWith("$METADATA_DIR/"))
         app.renameRecording(id, "Tablet")
         b.rename(id)
         b.run(remote)
@@ -83,7 +84,10 @@ class RecordingSyncTest {
         remote.offline = false
         library().run(remote)
         assertEquals(0, library().pending())
-        assertEquals(setOf("unrelated.csv", "cuktech-v1-$id.deleted"), remote.data.keys)
+        assertEquals(
+            setOf("unrelated.csv", "$METADATA_DIR/cuktech-v1-$id.deleted"),
+            remote.data.keys,
+        )
         f.writeBytes(original)
         b.run(remote)
         assertFalse(f.exists())
@@ -161,7 +165,7 @@ class RecordingSyncTest {
         time++
         device("a").run(remote)
         val idx = remote.names().single()
-        assertTrue(idx.endsWith(".idx"))
+        assertTrue(idx.startsWith("$METADATA_DIR/") && idx.endsWith(".idx"))
         for (id in listOf(first, second)) assertTrue(
             remote.fetch(idx).decodeToString().contains(id)
         )
@@ -182,7 +186,7 @@ class RecordingSyncTest {
         var time = 1700000000000L
         val a = RecordingSync(app, app.getSharedPreferences("legacy", 0)) { time }
         a.run(remote)
-        assertEquals(setOf(name), remote.names())
+        assertEquals(setOf("$METADATA_DIR/$name"), remote.names())
         time += 7L * 86400000
         val broken =
             object : SyncFolder by remote {
@@ -190,10 +194,10 @@ class RecordingSyncTest {
                     if (name.endsWith(".idx")) byteArrayOf(1) else remote.fetch(name)
             }
         assertThrows(NasError::class.java) { a.run(broken) }
-        assertArrayEquals(marker, remote.fetch(name))
+        assertArrayEquals(marker, remote.fetch("$METADATA_DIR/$name"))
         a.run(remote)
         assertTrue(remote.names().single().endsWith(".idx"))
-        assertEquals(1, remote.writes)
+        assertEquals(2, remote.writes)
     }
 
     @Test
@@ -213,72 +217,101 @@ class RecordingSyncTest {
         a.run(remote)
         assertTrue(app.history().isEmpty())
         val idx = remote.names().single { it != unrelated }
-        assertTrue(idx.endsWith(".idx"))
+        assertTrue(idx.startsWith("$METADATA_DIR/") && idx.endsWith(".idx"))
         assertArrayEquals(byteArrayOf(9), remote.fetch(unrelated))
         for (id in ids) assertTrue(remote.fetch(idx).decodeToString().contains(id))
     }
 
-    @Test
-    fun readableMigrationRenameRestoreDelete() {
-        val a = library()
-        val id = record()
-        val f = File(app.files, "$id.bin")
-        val original = f.readBytes()
-        a.run(remote)
-        val legacy = remote.names().single()
-        a.runNamed(remote)
-        assertFalse(legacy in remote.data)
-        val before = remote.names().single { it.endsWith(".bin") }
-        assertTrue(before.startsWith("2023-11-14 22-13 UTC · Recording · "))
-        app.renameRecording(id, "Pixel / dock")
-        a.rename(id)
-        a.runNamed(remote)
-        val after = remote.names().single { it.endsWith(".bin") }
-        assertEquals(before.replace("Recording", "Pixel dock"), after)
-        assertArrayEquals(original, remote.fetch(after))
-        val writes = remote.writes
-        a.runNamed(remote)
-        assertEquals(writes, remote.writes)
-        f.delete()
-        app.renameRecording(id, "")
-        val b = library("second")
-        b.runNamed(remote)
-        assertArrayEquals(original, f.readBytes())
-        assertEquals("Pixel / dock", app.recordingName(id))
-        remote.data["unrelated.bin"] = byteArrayOf(9)
-        assertTrue(b.deleteLocal(id))
-        b.runNamed(remote)
-        assertEquals(setOf("unrelated.bin", "cuktech-v1-$id.deleted"), remote.names())
+    private fun beta4(id: String): Triple<String, String, String> {
+        val bytes = File(app.files, "$id.bin").readBytes()
+        val key = "cuktech-v1-$id-${bytes.digest()}.bin"
+        val ref = key.removeSuffix(".bin") + ".ref"
+        val readable = "2023-11-14 22-13 UTC · Pixel · ${key.toByteArray().digest().take(12)}.bin"
+        remote.data[ref] = key.toByteArray()
+        remote.data[readable] = bytes
+        return Triple(key, ref, readable)
     }
 
     @Test
-    fun interruptedRenameKeepsOldUntilVerified() {
-        val a = library()
+    fun beta4RestoreFromNasAndRenameWithoutRef() {
         val id = record()
-        a.runNamed(remote)
-        val old = remote.names().single { it.endsWith(".bin") }
+        val (key, ref, readable) = beta4(id)
+        val bytes = remote.fetch(readable)
+        val title = "title:Pixel".toByteArray()
+        remote.data["cuktech-v1-$id-001700000000000-${title.digest()}.name"] = title
+        val f = File(app.files, "$id.bin")
+        assertTrue(f.delete())
+        val a = library()
+        a.run(remote)
+        assertArrayEquals(bytes, f.readBytes())
+        assertEquals("Pixel", app.recordingName(id))
+        assertFalse(ref in remote.data || readable in remote.data)
         app.renameRecording(id, "Tablet")
         a.rename(id)
+        a.run(remote)
+        assertEquals(listOf(key), remote.names().filterNot { it.endsWith(".name") })
+        assertArrayEquals(bytes, remote.fetch(key))
+        val writes = remote.writes
+        a.run(remote)
+        assertEquals(writes, remote.writes)
+    }
+
+    @Test
+    fun failedReadbackPreservesBeta4UntilRetry() {
+        val (key, ref, readable) = beta4(record())
         val bad =
             object : SyncFolder by remote {
                 override fun fetch(name: String) =
-                    if (name.contains("Tablet")) byteArrayOf(0) else remote.fetch(name)
+                    if (name == key) byteArrayOf(0) else remote.fetch(name)
             }
-        assertThrows(NasError::class.java) { a.runNamed(bad) }
-        assertTrue(old in remote.data)
-        a.runNamed(remote)
-        assertEquals(
-            old.replace("Recording", "Tablet"),
-            remote.names().single { it.endsWith(".bin") },
-        )
+        val a = library()
+        assertThrows(NasError::class.java) { a.run(bad) }
+        assertEquals(setOf(key, ref, readable), remote.names())
+        remote.data[readable.replace("Pixel", "Tablet")] = remote.fetch(readable)
+        a.run(remote)
+        assertEquals(setOf(key), remote.names())
     }
 
     @Test
-    fun duplicateSanitizedNamesStayDistinct() {
-        repeat(2) { app.renameRecording(record(), "USB: / ? * " + "測".repeat(100)) }
-        library().runNamed(remote)
-        val bins = remote.names().filter { it.endsWith(".bin") }
-        assertEquals(2, bins.size)
-        assertTrue(bins.all { it.contains("USB 測") && it.toByteArray().size <= 255 })
+    fun damagedReferenceOrCopyNeverReplacesData() {
+        val (key, ref, readable) = beta4(record())
+        val a = library()
+        remote.data[ref] = byteArrayOf(1)
+        assertThrows(NasError::class.java) { a.run(remote) }
+        remote.data[ref] = key.toByteArray()
+        remote.data[readable] = byteArrayOf(2)
+        assertThrows(NasError::class.java) { a.run(remote) }
+        assertEquals(setOf(ref, readable), remote.names())
+    }
+
+    @Test
+    fun cleanupAfterInterruptedRemoval() {
+        val (key, ref, readable) = beta4(record())
+        remote.data[key] = remote.data.remove(readable)!!
+        remote.data["other.ref"] = byteArrayOf(1)
+        library().run(remote)
+        assertFalse(ref in remote.data)
+        assertEquals(setOf(key, "other.ref"), remote.names())
+    }
+
+    @Test
+    fun interruptedHelperMigrationIsRetriedBeforeApplyingDeletion() {
+        val id = record()
+        val name = "cuktech-v1-$id.deleted"
+        val marker = "Cuktech deletion v1 $id".toByteArray()
+        remote.data[name] = marker
+        val dest = "$METADATA_DIR/$name"
+        val broken =
+            object : SyncFolder by remote {
+                override fun fetch(name: String) =
+                    if (name == dest) byteArrayOf(9) else remote.fetch(name)
+            }
+        val a = library()
+        assertThrows(NasError::class.java) { a.run(broken) }
+        assertArrayEquals(marker, remote.fetch(name))
+        assertTrue(File(app.files, "$id.bin").exists())
+        a.run(remote)
+        assertEquals(setOf(dest), remote.names())
+        assertFalse(File(app.files, "$id.bin").exists())
     }
 }
