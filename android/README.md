@@ -2,7 +2,7 @@
 
 A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Extended background recording still needs an overnight test on a physical phone.
 
-## Monitor in 0.16.0 beta 1
+## Monitor in 0.17.0 beta 1
 
 Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside the graph to inspect a reading. The gear opens **Settings**. Back returns to the previous page.
 
@@ -15,7 +15,7 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.16.0-beta1) on Android 12 or later. Use **Explore demo** to try the UI without Bluetooth permissions.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.17.0-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
@@ -25,11 +25,11 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 ## Using the app
 
 - **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
-- **Chart** offers power, cumulative energy, voltage, current and signal. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth. Demo recordings have no signal data.
-- **Sessions** records locally, saving the first sample, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect. Demo data is separate and unsaved demo changes are discarded on exit.
+- **Chart** offers power, cumulative energy, voltage, current and signal. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
+- **Sessions** records locally, saving the first sample, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
 - **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. Calibration applies per cable to future output watts and Wh. Voltage, current and input remain unadjusted.
-- **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, calibration, diagnostics and demo tools. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
-- **Capture** starts with Scan → Listen. Mark load changes, optionally connect in passive mode, then export the capture CSV. It contains payloads from the selected cable. The known MiBeacon address field is masked. Review before sharing. Copied diagnostic reports omit token, raw telemetry, addresses and aliases.
+- **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, output calibration, diagnostics and version information. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
+- **Diagnostics** keeps a local event log. Copy or clear it here. When authenticated, you can check Interface lock and Locked page manually. Reports omit the token, Bluetooth addresses, raw telemetry, packet counters and device aliases.
 
 Session files, preferences and keys are local to each installation. An APK signed with a different key cannot update this installation in place. Export important sessions before uninstalling.
 
@@ -38,7 +38,7 @@ Session files, preferences and keys are local to each installation. An APK signe
 Open **Settings → Background recording** to check service status or tap **Stop recording**. Stopping saves the current session, disconnects Bluetooth and leaves the app open. Charging continues. To start another session, return to Monitor and scan again.
 
 - **Keep recording in background** is on by default. Turn it off to save and disconnect when the app leaves the screen, including when you lock the phone. Rotating the screen keeps the session running.
-- **Stop when removed from Recents** is off by default. Turn it on to keep recording when you switch apps or lock the phone and stop when you swipe Cuktech away in Recents. This preference is remembered while background recording is disabled.
+- With background recording enabled, swiping Cuktech away from Recents keeps monitoring active, even if you previously chose to stop on dismissal. Tap **Disconnect** in the notification or **Stop recording** in Settings to end the session.
 
 Connect and wait for live power before locking your phone or switching apps. Allow notifications to see both outputs and total energy, reopen Monitor or tap **Disconnect**. Denying notification permission hides these controls from the notification drawer. Connection loss alerts are optional.
 
@@ -50,6 +50,8 @@ To check a Pixel, compare a foreground run against a steady load for at least 70
 
 ## Build and test
 
+**Explore demo** is available only in debug builds. Previously saved demo sessions remain labeled in history.
+
 Use JDK 17 or 21 with Android SDK platform 35 and Build Tools 35.0.0. Set ANDROID_HOME or use Android Studio to open this directory.
 
 ~~~sh
@@ -58,6 +60,6 @@ Use JDK 17 or 21 with Android SDK platform 35 and Build Tools 35.0.0. Set ANDROI
 
 The debug APK is in `build/outputs/apk/debug/`. For distribution, run `./gradlew assembleRelease` and sign the resulting unsigned APK with your own Android signing key. No signing key is in Git.
 
-Tests cover Standard BLE proof and CCM compatibility with the Mac client, altered and duplicate messages, field decoding, request encoding, energy accounting, saved recordings, USB battery expiry, capture masking and a simulated Compose interaction flow. They cannot confirm physical Bluetooth timing, phone-specific background restrictions or cable firmware behavior.
+Tests cover Standard BLE proof and CCM compatibility with the Mac client, altered and duplicate messages, field decoding, request encoding, energy accounting, saved recordings, USB battery expiry, report privacy, Recents behavior and simulated Compose interactions. They cannot confirm physical Bluetooth timing, phone-specific background restrictions or cable firmware behavior.
 
 The power field interpretation follows the macOS implementation, informed by [tsunglung/esphome-cuktech-ble](https://github.com/tsunglung/esphome-cuktech-ble) revision 00c0d8f.

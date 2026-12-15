@@ -19,12 +19,8 @@ class UiTest {
         ui.onNodeWithText("Stopped").assertExists()
         ui.onNodeWithText("Stop recording").assertIsNotEnabled()
         val background = ui.onNodeWithContentDescription("Keep recording in background")
-        val removal = ui.onNodeWithContentDescription("Stop when removed from Recents")
-        removal.assertIsOff().performClick()
-        background.assertIsOn().performClick()
-        removal.assertIsNotEnabled()
-        background.performClick()
-        removal.assertIsEnabled().assertIsOn()
+        ui.onNodeWithText("Stop when removed from Recents").assertDoesNotExist()
+        background.assertIsOn().performClick().assertIsOff().performClick().assertIsOn()
         ui.runOnIdle {
             ui.activity.m.radio.running = true
             ui.activity.m.changed()
@@ -32,6 +28,31 @@ class UiTest {
         ui.onNodeWithText("Stop recording").performScrollTo().assertIsEnabled().performClick()
         ui.onNodeWithText("Stopped").assertExists()
         ui.onNodeWithText("Stop recording").assertIsNotEnabled()
+    }
+
+    @Test
+    fun diagnosticsAndAbout() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Output calibration").assertExists()
+        ui.onNodeWithText("Troubleshooting").assertDoesNotExist()
+        ui.onNodeWithText("Copy report").assertDoesNotExist()
+        ui.runOnIdle {
+            val m = ui.activity.m
+            m.radio.target = Found("A1:B2:C3:D4:E5:F6", -50, 30415, 0x59)
+            m.radio.counts["Verified test packet"] = 12
+            m.record("Connection test")
+            val report = m.radio.report()
+            Assert.assertTrue(report.contains("Connection test"))
+            Assert.assertFalse(report.contains("A1:B2:C3:D4:E5:F6"))
+            Assert.assertFalse(report.contains("Verified test packet"))
+            Assert.assertFalse(report.contains("0000fe95"))
+        }
+        ui.onNodeWithText("Diagnostics").performScrollTo().performClick()
+        ui.onNodeWithText("Copy report").assertExists()
+        ui.onNodeWithText("Clear log").performScrollTo().performClick()
+        ui.runOnIdle { Assert.assertTrue(ui.activity.m.log.isEmpty()) }
+        ui.onNodeWithText("About").performScrollTo().performClick()
+        ui.onNodeWithText("Version ${BuildConfig.VERSION_NAME}").assertExists()
     }
 
     @Test

@@ -29,7 +29,7 @@ fun History(scroll: LazyListState) {
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         Title("Sessions · ${files.size}")
         if (files.isEmpty())
-            Small("Cable sessions save automatically. Use Reset session to save a demo.")
+            Small("Cable sessions save automatically.")
         else
             Line {
                 TextButton(
@@ -122,28 +122,6 @@ fun History(scroll: LazyListState) {
 }
 
 @Composable
-fun CapturePanel() {
-    val m = model()
-    val r = m.radio
-    val host = LocalHost.current
-    Panel {
-        Title("Passive capture")
-        Small(
-            "Only this cable’s advertisements and selected GATT values are recorded. No login or charging commands. Review payloads before sharing."
-        )
-        if (r.scanning)
-            r.target?.let { item -> Button({ r.connect(item) }) { Text("Connect & listen") } }
-        val options = listOf("Idle", "OUT1", "OUT2", "Both")
-        Choose(options, options.indexOf(r.capture.load)) { r.mark(options[it]) }
-        Text("${r.capture.lines.size} rows · ${r.capture.load}")
-        Line {
-            TextButton({ r.stop() }) { Text("End capture") }
-            TextButton({ host.export(r.capture.csv(), "Capture") }) { Text("Export CSV") }
-        }
-    }
-}
-
-@Composable
 fun Preferences() {
     val m = model()
     val r = m.radio
@@ -161,13 +139,11 @@ fun Preferences() {
         }
         Toggle("Keep recording in background", m.backgroundEnabled) { m.allowBackground(it) }
         Small(
-            if (m.backgroundEnabled) "Recording continues when you switch apps or lock your phone."
+            if (m.backgroundEnabled)
+                "Recording continues when you switch apps, lock your phone or swipe Cuktech away from Recents."
             else
                 "Leaving the app or locking your phone saves the session and disconnects Bluetooth."
         )
-        Toggle("Stop when removed from Recents", m.stopOnRemoval, enabled = m.backgroundEnabled) {
-            m.set("stopOnRemoval", it)
-        }
         HorizontalDivider()
         FilledTonalButton(onClick = { r.stop() }, enabled = m.canStop, modifier = full) {
             Text("Stop recording")
@@ -194,10 +170,8 @@ fun Preferences() {
         Title("CUKTECH 10 Cable Ultra")
         Text("C2C615U · Firmware ${r.firmware}")
         Small(r.target?.info ?: "No cable selected")
-        TextButton({ r.firmware() }, enabled = r.ready && !r.busy) { Text("Read firmware") }
         Small(if (r.saved) "Token saved with Android Keystore" else "No saved key for this cable")
         TextButton({ forget = true }, enabled = r.saved) { Text("Forget saved key") }
-        if (r.info.isNotEmpty()) Small(r.info)
     }
     if (forget)
         Confirm(
@@ -208,10 +182,7 @@ fun Preferences() {
         ) {
             r.forget()
         }
-    Group("Measurements") {
-        if (m.live.rows.isNotEmpty()) Stats(m.live)
-        HorizontalDivider()
-        Title("Output calibration")
+    Group("Output calibration") {
         if (!r.active) Small("Authenticate to adjust future power and energy readings.")
         else {
             Small(
@@ -237,7 +208,7 @@ fun Preferences() {
             }
         }
     }
-    Group("Diagnostics & logs") {
+    Group("Diagnostics") {
         Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
         Line {
             FilledTonalButton({
@@ -263,18 +234,14 @@ fun Preferences() {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (r.raw.isNotEmpty()) {
-            Title("Raw telemetry · local only")
-            r.raw.forEach { (key, value) -> Small("${key/100}.${key%100}  $value") }
-        }
-    }
-    Group("Troubleshooting") {
         if (r.active) {
-            Title("Manual setting checks")
+            HorizontalDivider()
+            Title("Screen lock checks")
             Small(
                 "Read one property without changing it. Lock and page may not respond on firmware 2.1.1_0016."
             )
-            settings.forEach { (k, label) ->
+            for (k in 213..214) {
+                val label = settings.getValue(k)
                 Line {
                     Column(Modifier.weight(1f)) {
                         Text(label)
@@ -284,18 +251,10 @@ fun Preferences() {
                 }
             }
         }
-        if (r.passive) CapturePanel()
-        else {
-            Small("For passive capture, disconnect and choose Scan, then Listen beside your cable.")
-            if (r.capture.lines.isNotEmpty())
-                TextButton({ host.export(r.capture.csv(), "Capture") }) {
-                    Text("Export last capture")
-                }
-        }
-        FilledTonalButton({ m.demo(!m.demo) }, enabled = !r.running) {
-            Text(if (m.demo) "Exit demo" else "Start demo")
-        }
-        Small("Demo data is simulated. Exiting discards the unsaved segment.")
     }
-    Small("Cuktech for Android · 0.16.0 beta 1")
+    Group("About") {
+        Title("Cuktech for Android")
+        Text("Version ${BuildConfig.VERSION_NAME}")
+        Small("For CUKTECH 10 Cable Ultra · C2C615U")
+    }
 }

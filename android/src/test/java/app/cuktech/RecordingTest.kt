@@ -64,11 +64,10 @@ class RecordingTest {
     }
 
     @Test
-    fun removalPolicy() {
+    fun recentsIgnoresLegacyStopPreference() {
         val app = m
         val controller = startRecording()
         assertTrue(app.backgroundEnabled)
-        assertFalse(app.stopOnRemoval)
         app.leaveScreen(false)
         controller.get().onTaskRemoved(null)
         assertTrue(app.radio.running)
@@ -77,6 +76,9 @@ class RecordingTest {
         app.leaveScreen(false)
         assertTrue(app.radio.running)
         controller.get().onTaskRemoved(null)
+        assertTrue(app.radio.running)
+        assertTrue(org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock().isHeld)
+        app.radio.stop()
         assertFalse(app.radio.running)
         assertFalse(org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock().isHeld)
         assertEquals(1, app.load(app.history().single()).samples)

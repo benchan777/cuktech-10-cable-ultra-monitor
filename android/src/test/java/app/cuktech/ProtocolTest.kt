@@ -176,13 +176,6 @@ class ProtocolTest {
     }
 
     @Test
-    fun capturePrivacy() {
-        val c = Capture()
-        c.add("FE95", bytes(16, 89, 207, 118, 0, 1, 2, 3, 4, 5, 6))
-        assertFalse(c.csv().contains("010203040506"))
-    }
-
-    @Test
     fun battery() {
         val s = Socket()
         s.identify("05AC:7522", 1, 1000)

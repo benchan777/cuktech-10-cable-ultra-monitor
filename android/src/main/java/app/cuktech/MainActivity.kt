@@ -575,11 +575,9 @@ fun Connect() {
             Text("C2C615U  ·  2-in-1", style = MaterialTheme.typography.labelLarge)
             Text("Power the cable and disconnect Xiaomi Home or the Mac app before scanning.")
             Button(onClick = host::scan, modifier = full) { Text("Scan for cable") }
-            if (m.live.rows.isEmpty())
-                TextButton(onClick = { m.demo(true) }, modifier = full) { Text("Explore demo") }
+            DemoButton(m)
         }
-    } else if (r.passive) CapturePanel()
-    else if (r.scanning)
+    } else if (r.scanning)
         Panel {
             LinearProgressIndicator(modifier = full)
             Title("Nearby cables")
@@ -587,10 +585,7 @@ fun Connect() {
             r.nearby.values.toList().forEach { item ->
                 Text("C2C615U · …${item.addr.takeLast(5)} · ${item.rssi} dBm")
                 Small(item.info)
-                Line {
-                    Button({ r.connect(item) }) { Text("Connect") }
-                    if (item.product == 30415) TextButton({ r.listen(item) }) { Text("Listen") }
-                }
+                Button({ r.connect(item) }) { Text("Connect") }
             }
         }
     else if (!r.ready || r.busy && !r.active)

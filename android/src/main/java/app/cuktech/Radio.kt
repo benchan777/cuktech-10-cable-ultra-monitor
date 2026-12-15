@@ -7,7 +7,6 @@ import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.Intent
 import android.os.ParcelUuid
-import java.time.Instant
 import java.util.UUID
 import org.json.JSONObject
 
@@ -43,7 +42,6 @@ fun allowed(key: Int, n: Int) =
 
 fun uuid(n: Int) = UUID.fromString("%08x-0000-1000-8000-00805f9b34fb".format(n))
 
-val vendor = UUID.fromString("efcdab89-6745-2301-efcd-ab8967452301")
 val endpoints = listOf(0x10, 0x19, 0x1a, 0x1b)
 
 data class Found(val addr: String, val rssi: Int, val product: Int, val flags: Int) {
@@ -99,32 +97,6 @@ class Socket {
     }
 }
 
-class Capture {
-    val lines = ArrayDeque<String>()
-    var load = "Idle"
-    private val previous = mutableMapOf<String, ByteArray>()
-    private val baseline = mutableMapOf<String, ByteArray>()
-
-    fun add(source: String, data: ByteArray = byteArrayOf()) {
-        val b = data.copyOf()
-        if (source == "FE95" && b.size >= 11 && b.u(0) and 16 != 0) b.fill(0, 5, 11)
-        fun differences(old: ByteArray?) =
-            if (old == null) ""
-            else
-                (0 until maxOf(old.size, b.size))
-                    .filter { old.getOrNull(it) != b.getOrNull(it) }
-                    .joinToString(" ")
-        val first = baseline.getOrPut(source) { b }
-        val last = previous.put(source, b)
-        if (lines.size >= 12000) lines.removeFirst()
-        lines.add(
-            "${Instant.now()},$load,$source,${b.hex()},${differences(last)},${differences(first)}"
-        )
-    }
-
-    fun csv() = "utc,load,source,hex,changed_offsets,baseline_offsets\n" + lines.joinToString("\n")
-}
-
 data class Request(
     val key: Int,
     val value: Int? = null,
@@ -152,46 +124,16 @@ class Radio(val m: Monitor) {
     var running = false
     var scanning = false
     var ready = false
-    var passive = false
     var target: Found? = null
     var wanted: String? = null
     val nearby = linkedMapOf<String, Found>()
     var firmware = "—"
     var rssi: Int? = null
-    var info = ""
-    var capture = Capture()
     var sockets = Array(2) { Socket() }
     var ratioStart = 0L
     val values = mutableMapOf<Int, Int>()
     val results = mutableMapOf<Int, String>()
-    val raw = mutableMapOf<Int, String>()
     val counts = mutableMapOf<String, Int>()
-    private val previous = mutableMapOf<Int, ByteArray>()
-    private val changedOffsets = mutableMapOf<Int, MutableSet<Int>>()
-
-    private fun inspect(field: Field) {
-        val key = field.key
-        if (field.data.size > 256 || previous.size >= 64 && key !in previous) return
-        val data =
-            if (key in listOf(205, 209, 212))
-                runCatching { field.data.decodeToString().checked(if (key == 209) 14 else 11) }
-                    .getOrDefault(field.data)
-            else field.data
-        val offsets =
-            when (key) {
-                209 -> listOf(0, 5, 6, 11, 12)
-                205 -> listOf(0, 2, 9)
-                212 -> listOf(0, 9)
-                else -> data.indices.toList()
-            }
-        val changes = changedOffsets.getOrPut(key) { sortedSetOf() }
-        previous.put(key, data)?.let { prior ->
-            changes.addAll(
-                offsets.filter { it < data.size && it < prior.size && data[it] != prior[it] }
-            )
-        }
-    }
-
     private val newest = mutableMapOf<Int, Int>()
     private val chars = mutableMapOf<Int, BluetoothGattCharacteristic>()
     private val queue = ArrayDeque<() -> Boolean>()
@@ -231,15 +173,9 @@ class Radio(val m: Monitor) {
     }
 
     fun report() = buildString {
-        appendLine("Cuktech Android 0.16.0 beta 1 · C2C615U · $state")
-        appendLine("Firmware $firmware · ${target?.info.orEmpty()}\n$info")
-        previous.forEach { (k, data) ->
-            appendLine(
-                "${k/100}.${k%100} · ${data.size} B · changed offsets ${changedOffsets[k]?.joinToString()}"
-            )
-        }
+        appendLine("Cuktech Android ${BuildConfig.VERSION_NAME} · C2C615U · $state")
+        appendLine("Firmware $firmware · ${target?.info.orEmpty()}")
         results.forEach { (k, v) -> appendLine("${settings[k]} · $v") }
-        counts.forEach { (k, v) -> appendLine("$k · $v") }
         append(m.log.joinToString("\n"))
     }
 
@@ -305,27 +241,11 @@ class Radio(val m: Monitor) {
                 if (product != 30415 && result.scanRecord?.deviceName != "C2C615U") return
                 val addr = result.device.address
                 val found = Found(addr, result.rssi, product, if (product == 0) 0 else data.u(1))
-                if (passive) {
-                    if (addr == address) {
-                        capture.add("FE95", data)
-                        m.changed()
-                    }
-                    return
-                }
                 nearby[addr] = found
                 m.changed()
                 if (addr == wanted && found.standard) connect(found)
             }
         }
-
-    fun listen(item: Found) {
-        if (!scanning || item.product != 30415) return
-        passive = true
-        target = item
-        wanted = null
-        capture = Capture()
-        status("Listening · advertisements")
-    }
 
     fun connect(item: Found) {
         if (!scanning) return
@@ -334,7 +254,6 @@ class Radio(val m: Monitor) {
         target = item
         rssi = item.rssi
         firmware = "—"
-        info = ""
         status("Connecting")
         try {
             gatt =
@@ -390,9 +309,6 @@ class Radio(val m: Monitor) {
         sockets = Array(2) { Socket() }
         values.clear()
         results.clear()
-        raw.clear()
-        changedOffsets.clear()
-        previous.clear()
         note = ""
         m.service?.syncPower()
     }
@@ -402,7 +318,6 @@ class Radio(val m: Monitor) {
         clear()
         if (!m.demo && m.save()) m.segment = Recording()
         m.endRecovery()
-        passive = false
         running = false
         wanted = null
         nearby.clear()
@@ -413,7 +328,7 @@ class Radio(val m: Monitor) {
     private fun lost(reason: String) {
         if (!running) return
         if (ready && m.pref("notify")) runCatching { m.notices.notify(2, m.notification(true)) }
-        if (passive || !m.pref("reconnect", true)) {
+        if (!m.pref("reconnect", true)) {
             stop(reason)
             return
         }
@@ -452,18 +367,6 @@ class Radio(val m: Monitor) {
         enqueue { gatt!!.readCharacteristic(c) }
     }
 
-    fun firmware() {
-        read(4)
-    }
-
-    fun mark(load: String) {
-        capture.load = load
-        capture.add("Mark")
-        read(5)
-        read(-1)
-        m.changed()
-    }
-
     private fun subscribe(id: Int) {
         val c = chars[id] ?: return
         enqueue {
@@ -482,8 +385,7 @@ class Radio(val m: Monitor) {
         }
     }
 
-    private fun code(c: BluetoothGattCharacteristic) =
-        if (c.uuid == vendor) -1 else c.uuid.toString().substring(4, 8).toInt(16)
+    private fun code(c: BluetoothGattCharacteristic) = c.uuid.toString().substring(4, 8).toInt(16)
 
     private val callback =
         object : BluetoothGattCallback() {
@@ -502,41 +404,14 @@ class Radio(val m: Monitor) {
                     lost("Discovery error · $s")
                     return
                 }
-                info = buildString {
-                    for (service in g.services) {
-                        appendLine(service.uuid)
-                        for (c in service.characteristics) {
-                            val id = code(c)
-                            if (
-                                (service.uuid == uuid(0xfe95) && c.uuid == uuid(id)) ||
-                                    (service.uuid == vendor && (id == -1 || c.uuid == uuid(0x5f01)))
-                            )
-                                chars[id] = c
-                            val props =
-                                mapOf(
-                                    2 to "read",
-                                    4 to "write NR",
-                                    8 to "write",
-                                    16 to "notify",
-                                    32 to "indicate",
-                                )
-                            appendLine(
-                                "  ${c.uuid}  " +
-                                    props
-                                        .filterKeys { c.properties and it != 0 }
-                                        .values
-                                        .joinToString()
-                            )
-                        }
-                    }
+                val service = g.getService(uuid(0xfe95))
+                for (id in endpoints + 4) service?.getCharacteristic(uuid(id))?.let {
+                    chars[id] = it
                 }
                 ready = true
-                status(if (passive) "Listening · GATT" else "Connected · read only")
-                firmware()
-                if (passive) {
-                    listOf(5, 26, 27, 28, 0x5f01).forEach { subscribe(it) }
-                    mark(capture.load)
-                } else if (saved && failedKey != address && target?.standard == true)
+                status("Connected · read only")
+                read(4)
+                if (saved && failedKey != address && target?.standard == true)
                     authenticate("", false)
             }
 
@@ -551,8 +426,7 @@ class Radio(val m: Monitor) {
                     firmware =
                         c.value.decodeToString().substringBefore('\u0000').filter { it in ' '..'~' }
                     m.record("Firmware $firmware")
-                } else if (s == 0 && passive) capture.add("Read %04X".format(id), c.value)
-                else m.record("Read error · $s")
+                } else m.record("Read error · $s")
                 done()
             }
 
@@ -571,11 +445,10 @@ class Radio(val m: Monitor) {
 
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, s: Int) {
                 if (g !== gatt) return
-                if (s != 0 && !passive) {
+                if (s != 0) {
                     stop("Subscription failed · $s")
                     return
                 }
-                m.record("Subscription %04X · status $s".format(code(d.characteristic)))
                 done()
             }
 
@@ -626,7 +499,7 @@ class Radio(val m: Monitor) {
     }
 
     fun authenticate(text: String, save: Boolean) {
-        if (!ready || busy || active || passive || target?.standard != true) return
+        if (!ready || busy || active || target?.standard != true) return
         if (!endpoints.all { chars[it]?.properties?.and(20) == 20 }) {
             status("Missing Xiaomi characteristics")
             return
@@ -650,10 +523,6 @@ class Radio(val m: Monitor) {
     }
 
     private fun receive(id: Int, b: ByteArray) {
-        if (passive) {
-            capture.add("Notify %04X".format(id), b)
-            return
-        }
         val flow = login
         if (flow != null) {
             try {
@@ -775,10 +644,9 @@ class Radio(val m: Monitor) {
                 }
                 continue
             }
-            if (k !in settings) inspect(f)
+            if (k != 205 && k != 206 && k != 209 && k != 212) continue
             if (f.type != 10 || f.data.size > 512) continue
             val text = f.data.decodeToString()
-            raw[k] = text
             runCatching {
                     when (k) {
                         209 -> {

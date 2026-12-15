@@ -162,9 +162,6 @@ class Monitor : Application() {
     val backgroundEnabled
         get() = pref("backgroundRecording", true)
 
-    val stopOnRemoval
-        get() = pref("stopOnRemoval")
-
     val canStop
         get() = radio.running || service?.recovering == true
 
@@ -311,7 +308,7 @@ class Monitor : Application() {
     }
 
     fun demo(enable: Boolean) {
-        if (radio.running || demo == enable) return
+        if (!BuildConfig.DEBUG || radio.running || demo == enable) return
         if (!demo && !save()) return
         demo = enable
         live = Recording(demo)
@@ -449,7 +446,7 @@ class CableService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (m.stopOnRemoval || !m.backgroundEnabled) {
+        if (!m.backgroundEnabled) {
             scope.cancel()
             recovering = false
             m.radio.stop()

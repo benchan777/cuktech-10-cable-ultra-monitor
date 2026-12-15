@@ -251,6 +251,7 @@ fun Controls() {
             if (k == 214 && r.values[213] != 1 || k == 203 && r.values[213] == 1) continue
             if (k == 201 || k == 406) HorizontalDivider()
             val v = r.values[k]
+            if (k in 213..214 && v == null) continue
             val label = settings.getValue(k)
             val enabled = !r.busy
             when {
