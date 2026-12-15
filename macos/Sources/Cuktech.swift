@@ -34,16 +34,26 @@ struct CuktechApp: App {
     MenuBarExtra {
       QuickPanel().environmentObject(radio).environmentObject(studio).preferredColorScheme(scheme)
     } label: {
-      if studio.demo {
-        Text("Demo " + number(studio.session.samples.last?.total) + " W")
-      } else {
-        if let sample = radio.output {
-          Text(number(sample.total) + " W")
-        } else {
-          Image(systemName: radio.connected ? "bolt.circle.fill" : "bolt.circle")
-        }
-      }
+      let watts = studio.demo ? studio.session.samples.last?.total : radio.output?.total
+      let title = (studio.demo ? "Demo " : "") + number(watts) + " W"
+      Image(nsImage: Self.statusImage(title, demo:studio.demo))
+        .accessibilityLabel("Cuktech " + title)
     }.menuBarExtraStyle(.window)
+  }
+
+  // MenuBarExtra sizes its status item from the label's intrinsic image size.
+  private static func statusImage(_ title:String, demo:Bool) -> NSImage {
+    let size = NSSize(width:demo ? 106 : 62,height:18)
+    let image = NSImage(size:size,flipped:false) { rect in
+      let text = NSAttributedString(string:title,attributes:[
+        .font:NSFont.monospacedDigitSystemFont(ofSize:13,weight:.regular),
+        .foregroundColor:NSColor.black
+      ])
+      text.draw(at:NSPoint(x:rect.maxX-text.size().width-2,y:floor((rect.height-text.size().height)/2)))
+      return true
+    }
+    image.isTemplate = true
+    return image
   }
 }
 struct QuickPanel: View {
@@ -59,14 +69,10 @@ struct QuickPanel: View {
         LabeledContent("OUT2", value: number(studio.session.samples.last?.two.watts) + " W")
       } else {
         Text(radio.status)
-        if let input = radio.input {
-          LabeledContent("Input", value: number(input.watts) + " W")
-        }
-        if let s = radio.output {
-          LabeledContent("Combined", value: number(s.total) + " W")
-          LabeledContent("OUT1", value: number(s.one.watts) + " W")
-          LabeledContent("OUT2", value: number(s.two.watts) + " W")
-        }
+        LabeledContent("Input", value: number(radio.input?.watts) + " W")
+        LabeledContent("Combined", value: number(radio.output?.total) + " W")
+        LabeledContent("OUT1", value: number(radio.output?.one.watts) + " W")
+        LabeledContent("OUT2", value: number(radio.output?.two.watts) + " W")
         LabeledContent("Session energy", value: number(radio.live.wattHours,3) + " Wh").foregroundStyle(Ink.output)
       }
       Divider()
@@ -78,7 +84,7 @@ struct QuickPanel: View {
         Spacer()
         Button("Quit") { radio.finishRecording(); NSApp.terminate(nil) }
       }
-    }.padding().frame(width: 280)
+    }.monospacedDigit().padding().frame(width: 280)
   }
 }
 struct Dashboard: View {
@@ -179,7 +185,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.15.1").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.15.2").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)
@@ -251,7 +257,7 @@ struct ConnectionMenu: View {
               .frame(width:3,height:CGFloat(2*n+2))
           }
         }.accessibilityHidden(true)
-        Text(radio.signal.map { "\($0) dBm" } ?? "— dBm").monospacedDigit()
+        Text(radio.signal.map { "\($0) dBm" } ?? "— dBm").readingColumn(65)
       }.foregroundStyle(TileInk.secondary).fixedSize().help("Bluetooth signal strength")
     }
   }

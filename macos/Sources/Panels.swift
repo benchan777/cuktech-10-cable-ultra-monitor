@@ -154,7 +154,7 @@ struct HistoryRow: View {
         }
         Spacer()
         Sparkline(samples:entry.samples).frame(width:120,height:34)
-        Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).fixedSize()
+        Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).readingColumn(104)
         Button("CSV") { studio.export(entry,live:entry.isLive == true) }
         if !active { Button(role:.destructive,action:remove) { Image(systemName:"trash") }.help("Delete session") }
       }
@@ -167,8 +167,8 @@ struct HistoryRow: View {
         }
       } label: {
         HStack(spacing:16) {
-          Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua)
-          Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold)
+          Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(160,alignment:.leading)
+          Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(160,alignment:.leading)
           Text("\(entry.samples.count) samples").foregroundStyle(TileInk.secondary)
         }.monospacedDigit()
       }
@@ -237,7 +237,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.15.1")
+        LabeledContent("Cuktech for macOS",value:"0.15.2")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -382,22 +382,36 @@ struct AccessPanel: View {
 struct LiveControls: View {
   @EnvironmentObject var radio: Radio
   @State private var level = 50.0
-  @ViewBuilder func toggle(_ title: String, _ key: Property) -> some View {
-    if let value = radio.shown(key) {
-      Toggle(title + (radio.settings[key] == nil ? " · cached" : ""), isOn: Binding(get: { value == 1 }, set: { radio.apply(key, $0 ? 1 : 0) }))
-        .disabled(radio.settings[key] == nil)
-    } else { LabeledContent(title, value: "—").foregroundStyle(TileInk.secondary) }
+  private func settingLabel(_ title:String,_ key:Property) -> some View {
+    HStack(spacing:5) {
+      Text(title)
+      Text("Cached").font(.caption2).foregroundStyle(TileInk.secondary)
+        .opacity(radio.settings[key] == nil && radio.shown(key) != nil ? 1 : 0)
+    }.fixedSize()
+  }
+  private func toggle(_ title:String,_ key:Property) -> some View {
+    HStack {
+      settingLabel(title,key)
+      if let value = radio.shown(key) {
+        Toggle(title,isOn:Binding(get:{ value == 1 },set:{ radio.apply(key,$0 ? 1 : 0) }))
+          .labelsHidden().accessibilityLabel(title).disabled(radio.settings[key] == nil)
+      } else { Text("—").foregroundStyle(TileInk.secondary) }
+    }.frame(height:24)
   }
   @AppStorage("cableSettingsExpanded") private var expanded = true
-  @ViewBuilder private func cell(_ title:String,_ key:Property) -> some View {
-    if let value = radio.shown(key) {
-      VStack(spacing:1) {
+  private func cell(_ title:String,_ key:Property) -> some View {
+    VStack(spacing:1) {
+      if let value = radio.shown(key) {
         Toggle(title,isOn:Binding(get:{ value == 1 },set:{ radio.apply(key,$0 ? 1 : 0) }))
           .labelsHidden().accessibilityLabel(title).help(title)
           .disabled(radio.settings[key] == nil)
-        if radio.settings[key] == nil { Text("Cached").font(.caption2).foregroundStyle(TileInk.secondary) }
-      }
-    } else { Text("—").foregroundStyle(TileInk.secondary) }
+      } else { Text("—").foregroundStyle(TileInk.secondary) }
+    }.frame(width:50,height:20)
+      .overlay(alignment:.bottom) {
+        if radio.shown(key) != nil && radio.settings[key] == nil {
+          Text("Cached").font(.caption2).foregroundStyle(TileInk.secondary).offset(y:11)
+        }
+      }.padding(.bottom,7)
   }
   private var charging: some View {
     Grid(horizontalSpacing:16,verticalSpacing:9) {
@@ -430,31 +444,34 @@ struct LiveControls: View {
         toggle("Screen display", .display)
         if let current = radio.shown(.brightness) {
           HStack {
-            Text(radio.settings[.brightness] == nil ? "Brightness · cached" : "Brightness")
+            settingLabel("Brightness",.brightness)
             Slider(value: $level, in: 10...100, step: 1)
-            Text("\(Int(level))%").monospacedDigit()
+            Text("\(Int(level))%").readingColumn(42)
             Button("Apply") { radio.setBrightness(Int(level)) }.disabled(current == Int(level) || radio.settings[.brightness] == nil)
           }.disabled(radio.settings[.brightness] == nil).onAppear { level = Double(max(10,current)) }
             .onChange(of: current) { _, n in level = Double(max(10,n)) }
-        } else { LabeledContent("Brightness", value: "—") }
+          .frame(height:26)
+        } else { LabeledContent("Brightness", value: "—").frame(height:26) }
         if radio.shown(.lock) != nil { toggle("Lock screen interface", .lock) }
         if radio.shown(.lock) == 1, let page = radio.shown(.page) {
-          Picker(radio.settings[.page] == nil ? "Screen · cached" : "Screen", selection: Binding(get: {page}, set: {radio.apply(.page,$0)})) {
+          Picker(selection: Binding(get: {page}, set: {radio.apply(.page,$0)})) {
             Text("Main").tag(0)
             Text("OUT1 + OUT2").tag(1)
-          }.pickerStyle(.segmented).disabled(radio.settings[.page] == nil || radio.settings[.lock] != 1)
+          } label: { settingLabel("Screen",.page) }.pickerStyle(.segmented).disabled(radio.settings[.page] == nil || radio.settings[.lock] != 1)
         } else if let interval = radio.shown(.interval) {
-          Picker(radio.settings[.interval] == nil ? "Rotation · cached" : "Rotation", selection: Binding(get: {interval}, set: {radio.apply(.interval,$0)})) {
+          Picker(selection: Binding(get: {interval}, set: {radio.apply(.interval,$0)})) {
             if interval == 0 { Text("Off").tag(0) }
             ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
-          }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1 || radio.settings[.interval] == nil)
+          } label: { settingLabel("Rotation",.interval) }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1 || radio.settings[.interval] == nil)
         }
         Text("Changing charging protocols may briefly interrupt power. Unavailable settings show a dash.").font(.callout).foregroundStyle(TileInk.secondary)
       }.padding(.top,8).disabled(radio.busy)
     } label: {
       HStack {
         Label("Cable settings",systemImage:"slider.horizontal.3").font(.headline)
-        if radio.busy { ProgressView().controlSize(.small) }
+        Color.clear.frame(width:16,height:16).overlay {
+          if radio.busy { ProgressView().controlSize(.small) }
+        }
         Text(radio.settingNote).lineLimit(1).foregroundStyle(TileInk.secondary)
         Spacer()
         if expanded { Button("Refresh settings") { radio.loadSettings() }.disabled(radio.busy) }

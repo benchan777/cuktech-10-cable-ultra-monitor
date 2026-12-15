@@ -1,5 +1,20 @@
 # macOS release archive
 
+## 0.15.2
+
+This update keeps the Mac dashboard steady as measurements change.
+
+- OUT1 and OUT2 reserve separate space for watts, volts, amps and battery percentage. Narrow cards keep the Wh total visible and may hide its Session label.
+- The graph reserves space for axis labels and hover details. Automatic scaling and live scrolling continue to work.
+- The menu bar and Bluetooth signal use fixed widths. Missing readings show a dash, including in the menu bar popover.
+- Session history reserves room for energy totals. The brightness slider, cached setting labels and progress indicator keep their space during refreshes.
+
+Requires Apple silicon and macOS 27.2.1 or later. Ad hoc signed and not notarized by Apple. Visual verification on macOS is pending.
+
+SHA-256
+
+`49cefde978841fd543e07ae76ca184955f1a59b49034a77b48cd80ef13bbac65`
+
 ## 0.15.1
 
 The graph time selector now uses three fixed-width buttons. Custom zoom durations appear alongside the presets so the buttons stay in place as the graph updates.

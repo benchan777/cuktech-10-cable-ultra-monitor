@@ -97,6 +97,13 @@ func number(_ x: Double?, _ places: Int = 1) -> String {
   guard let x else { return "—" }
   return x.formatted(.number.precision(.fractionLength(places)))
 }
+extension View {
+  func readingColumn(_ width: CGFloat, alignment: Alignment = .trailing) -> some View {
+    self.monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+      .frame(width:width,alignment:alignment)
+  }
+}
+
 struct PortView: View {
   @EnvironmentObject var studio: Studio
   let title: String
@@ -111,18 +118,28 @@ struct PortView: View {
         if !studio.demo && radio.authorized {
           Divider().frame(height: 15)
           DeviceRow(index:title == "OUT1" ? 0 : 1, color:color, powered:(reading?.volts ?? 0) > 0.5)
-        }
-        Spacer(minLength: 2)
-        Text("Session").font(.caption).foregroundStyle(TileInk.secondary).fixedSize()
-        Text(number(energy,3) + " Wh").font(.headline).foregroundStyle(color).monospacedDigit().fixedSize()
+            .frame(minWidth:178,maxWidth:.infinity)
+        } else { Spacer() }
+        let total = Text(number(energy,3) + " Wh").font(.headline).foregroundStyle(color)
+          .readingColumn(84).help("Session energy")
+        ViewThatFits(in:.horizontal) {
+          HStack(spacing:4) {
+            Text("Session").font(.caption).foregroundStyle(TileInk.secondary)
+            total
+          }.fixedSize()
+          total
+        }.layoutPriority(1)
       }
       HStack(alignment:.firstTextBaseline,spacing:6) {
         Text(number(reading?.watts)).font(.system(size:36,weight:.semibold,design:.rounded))
-          .contentTransition(.numericText())
+          .contentTransition(.numericText()).readingColumn(110)
         Text("W").font(.title2).foregroundStyle(color)
         Spacer()
-        Text(number(reading?.volts) + " V   ·   " + number(reading?.amps,2) + " A")
-          .font(.title3).foregroundStyle(TileInk.secondary)
+        HStack(spacing:8) {
+          Text(number(reading?.volts) + " V").readingColumn(58)
+          Text("·")
+          Text(number(reading?.amps,2) + " A").readingColumn(58)
+        }.font(.title3).foregroundStyle(TileInk.secondary)
       }.monospacedDigit().lineLimit(1)
     }.padding(.vertical,-4).card(tint:color)
   }
@@ -280,7 +297,7 @@ struct MeasurementPlot:View {
       Text(row.time.formatted(date:.omitted,time:.standard))
       Text((kind == .signal ? "Signal   " : "OUT1   ") + value(row.one)).foregroundStyle(firstColor)
       if let second = row.two { Text("OUT2   " + value(second)).foregroundStyle(gold) }
-    }.monospacedDigit().font(.callout).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
+    }.font(.callout).readingColumn(152,alignment:.leading).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
   }
   var body:some View {
     let focus = pointer.flatMap { window.nearest($0) }
@@ -297,9 +314,13 @@ struct MeasurementPlot:View {
       }
     }.chartYScale(domain:window.bounds).chartXScale(domain:window.start...window.end)
     .chartYAxis {
-      AxisMarks(position:.leading,values:.automatic(desiredCount:5)) {
+      AxisMarks(position:.leading,values:.automatic(desiredCount:5)) { mark in
         AxisGridLine(stroke:StrokeStyle(dash:[3,4])).foregroundStyle(Color.primary.opacity(contrast == .increased ? 0.5 : 0.14))
-        AxisValueLabel()
+        AxisValueLabel {
+          if let tick = mark.as(Double.self) {
+            Text(tick,format:.number.precision(.fractionLength(0...6))).readingColumn(58)
+          }
+        }
       }
     }.chartXAxis { AxisMarks(values:.automatic(desiredCount:5)) { AxisValueLabel(format:.dateTime.hour().minute().second()) } }
     .chartOverlay { proxy in
@@ -418,22 +439,27 @@ struct DeviceRow: View {
         Text((radio.sockets[index].attached ?? powered) ? "Connected device" : "No device")
           .foregroundStyle(TileInk.secondary)
       }
-      if let level = radio.battery[index] {
-        HStack(spacing: 6) {
-          HStack(spacing: 1) {
-            RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary, lineWidth: 1)
-              .frame(width: 29, height: 14)
-              .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 1.5)
-                  .fill(level <= 20 ? Color.red : Color.green)
-                  .frame(width: 25 * CGFloat(level) / 100, height: 10).padding(.leading, 2)
-              }
-            Capsule().fill(.secondary).frame(width: 2, height: 6)
-          }.accessibilityHidden(true)
-          Text("\(level)%").monospacedDigit()
-        }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("Battery \(level) percent")
-      }
-    }.font(.callout).lineLimit(1).frame(height: 20)
+      Spacer(minLength:0)
+      Group {
+        if let level = radio.battery[index] {
+          HStack(spacing: 6) {
+            HStack(spacing: 1) {
+              RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary, lineWidth: 1)
+                .frame(width: 29, height: 14)
+                .overlay(alignment: .leading) {
+                  RoundedRectangle(cornerRadius: 1.5)
+                    .fill(level <= 20 ? Color.red : Color.green)
+                    .frame(width: 25 * CGFloat(level) / 100, height: 10).padding(.leading, 2)
+                }
+              Capsule().fill(.secondary).frame(width: 2, height: 6)
+            }.accessibilityHidden(true)
+            Text("\(level)%").readingColumn(37)
+          }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("Battery \(level) percent")
+        } else {
+          Color.clear.accessibilityHidden(true)
+        }
+      }.frame(width:75,height:20)
+    }.font(.callout).lineLimit(1).frame(maxWidth:.infinity).frame(height:20)
     .popover(item: $editing) { device in
       VStack(alignment: .leading, spacing: 12) {
         Text("Device name").font(.headline)
