@@ -69,7 +69,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
-In **Recordings**, long-press one completed recording and tap **Rename**. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. **Delete** remains available. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+In **Recordings**, long-press one completed recording and tap the pencil to rename it. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. The trash icon still opens a delete confirmation. On narrow screens, the overflow menu holds Select all and Merge. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
@@ -106,7 +106,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta2) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta3) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

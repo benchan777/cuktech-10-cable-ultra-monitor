@@ -44,6 +44,30 @@ class DrawerTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h720dp-xhdpi")
+    fun compactActivityDescriptions() {
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Recording activity").performScrollTo().performClick()
+        for (text in
+            listOf(
+                "Start and stop recordings",
+                "Either output counts",
+                "Power must stay",
+                "End the recording",
+                "before the first active",
+                "after the last active",
+                "Skip recordings",
+            )) {
+            ui.onNodeWithText(text, substring = true).performScrollTo().assertIsDisplayed()
+        }
+        ui.onNodeWithText("Automatic idle detection").performScrollTo().performClick()
+        ui.onNodeWithText("Record continuously", substring = true).assertExists()
+        ui.onNodeWithText("Start confirmation").assertDoesNotExist()
+        ui.onNodeWithText("Idle timeout").assertDoesNotExist()
+        ui.onNodeWithText("Discard idle-only recordings").assertDoesNotExist()
+    }
+
+    @Test
     fun nasTestIsOptIn() {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Recording sync").performScrollTo().performClick()

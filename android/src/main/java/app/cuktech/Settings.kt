@@ -91,50 +91,98 @@ fun History(scroll: LazyListState) {
                 if (eligible.isNotEmpty()) TextButton({ selecting = true }) { Text("Select") }
             }
         } else {
-            Line {
-                IconButton({ cancelSelection() }) { Icon(Icons.Default.Close, "Exit selection") }
-                Title("${selected.size} selected", Modifier.weight(1f))
-                TextButton(
-                    {
-                        renameId = null
-                        chosen = if (selected == eligible) emptySet() else eligible
-                    },
-                    enabled = !m.merging && eligible.isNotEmpty(),
-                ) {
-                    Text(if (selected == eligible) "Deselect all" else "Select all")
+            val editing = renameId != null && selected.singleOrNull() == renameId
+            val all = selected == eligible && eligible.isNotEmpty()
+            val bulkLabel = if (all) "Deselect all" else "Select all"
+            val toggleAll: () -> Unit = { chosen = if (all) emptySet() else eligible }
+            BoxWithConstraints(full) {
+                val compact = maxWidth < 144.dp + scaled(204)
+                val overflow = maxWidth < 144.dp + scaled(136)
+                val count = "${selected.size} selected"
+                Row(full, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ cancelSelection() }) {
+                        Icon(Icons.Default.Close, "Exit selection")
+                    }
+                    Text(
+                        if (compact) selected.size.toString() else count,
+                        modifier =
+                            Modifier.weight(1f)
+                                .then(
+                                    if (compact)
+                                        Modifier.clearAndSetSemantics { contentDescription = count }
+                                    else Modifier
+                                ),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!editing) {
+                        if (overflow) {
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton({ menu = true }, enabled = !m.merging) {
+                                    Icon(Icons.Default.MoreVert, "Selection actions")
+                                }
+                                DropdownMenu(menu, { menu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(bulkLabel) },
+                                        enabled = eligible.isNotEmpty(),
+                                        onClick = {
+                                            menu = false
+                                            toggleAll()
+                                        },
+                                    )
+                                    if (selected.size >= 2)
+                                        DropdownMenuItem(
+                                            text = { Text("Merge") },
+                                            onClick = {
+                                                menu = false
+                                                mergeRequest = selected
+                                            },
+                                        )
+                                }
+                            }
+                        } else {
+                            TextButton(
+                                toggleAll,
+                                enabled = !m.merging && eligible.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Text(bulkLabel)
+                            }
+                            if (selected.size >= 2)
+                                TextButton(
+                                    { mergeRequest = selected },
+                                    enabled = !m.merging,
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                ) {
+                                    Text("Merge")
+                                }
+                        }
+                        if (selected.size == 1)
+                            IconButton({ renameId = selected.single() }, enabled = !m.merging) {
+                                Icon(Icons.Default.Edit, "Rename")
+                            }
+                        IconButton(
+                            { confirm = true },
+                            enabled = !m.merging && selected.isNotEmpty(),
+                            colors =
+                                IconButtonDefaults.iconButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                        ) {
+                            Icon(Icons.Default.Delete, "Delete")
+                        }
+                    }
                 }
             }
-            if (renameId != null && selected.singleOrNull() == renameId) {
+            if (editing)
                 RenameEditor(
                     selected.single(),
                     "Enter a name",
                     { renameId = null },
                     { cancelSelection() },
                 )
-            } else
-                FlowRow(full, horizontalArrangement = Arrangement.End) {
-                    if (selected.size == 1)
-                        TextButton({ renameId = selected.single() }, enabled = !m.merging) {
-                            Text("Rename")
-                        }
-                    else
-                        TextButton(
-                            { mergeRequest = selected },
-                            enabled = selected.size >= 2 && !m.merging,
-                        ) {
-                            Text(if (m.merging) "Merging…" else "Merge")
-                        }
-                    TextButton(
-                        { confirm = true },
-                        enabled = !m.merging && selected.isNotEmpty(),
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            ),
-                    ) {
-                        Text("Delete")
-                    }
-                }
         }
         if (files.isEmpty()) Small("Cable sessions save automatically.")
         LazyColumn(
@@ -591,8 +639,8 @@ fun SettingsDetail(page: SettingsPage, back: () -> Unit) {
                         "Automatic idle detection",
                         enabled,
                         detail =
-                            if (enabled) "Start when either output stays above the threshold."
-                            else "Include idle time in recordings.",
+                            if (enabled) "Start and stop recordings based on power use."
+                            else "Record continuously, even when both outputs are idle.",
                     ) {
                         m.set("idleEnabled", it)
                     }
@@ -616,11 +664,15 @@ fun SettingsDetail(page: SettingsPage, back: () -> Unit) {
                             "Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer."
                         )
                     if (enabled)
-                        Toggle("Discard idle-only recordings", m.pref("idleDiscard", true)) {
+                        Toggle(
+                            "Discard idle-only recordings",
+                            m.pref("idleDiscard", true),
+                            detail = "Skip recordings that never reach confirmed activity.",
+                        ) {
                             m.set("idleDiscard", it)
                         }
                     Small(
-                        "Trim idle time saves a new copy using this threshold and both buffers, even with automatic detection off."
+                        "Trim idle time uses the same threshold and buffers, even when automatic detection is off."
                     )
                 }
             }
@@ -786,13 +838,23 @@ private fun IdleOption(option: ActivitySetting) {
     val m = model()
     var open by remember { mutableStateOf(false) }
     var draft by rememberSaveable(option.key) { mutableStateOf<String?>(null) }
+    val description =
+        when (option) {
+            ActivitySetting.Threshold -> "Either output counts as active above this wattage."
+            ActivitySetting.Confirmation ->
+                "Power must stay above the threshold this long to start recording."
+            ActivitySetting.Timeout -> "End the recording after both outputs stay idle this long."
+            ActivitySetting.Before -> "Keep this much time before the first active reading."
+            ActivitySetting.After -> "Keep this much time after the last active reading."
+        }
     val current = m.setting(option)
     val raw = draft
     if (raw != null) {
         val parsed = option.parse(raw)
         val watts = option == ActivitySetting.Threshold
         androidx.activity.compose.BackHandler { draft = null }
-        Column(full) {
+        Column(full, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Small(description)
             OutlinedTextField(
                 modifier = full,
                 value = raw,
@@ -837,7 +899,10 @@ private fun IdleOption(option: ActivitySetting) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(option.label, Modifier.weight(1f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                Small(description)
+            }
             Text(
                 option.display(current),
                 style = MaterialTheme.typography.labelLarge,

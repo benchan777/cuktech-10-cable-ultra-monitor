@@ -114,7 +114,7 @@ class UiTest {
         Assert.assertEquals(collapsed, expand.fetchSemanticsNode().boundsInRoot.height, 1f)
         ui.onNodeWithText("Select").performClick()
         ui.onNodeWithText("Select all").performClick()
-        ui.onNodeWithText("Delete").performClick()
+        ui.onNodeWithContentDescription("Delete").performClick()
         ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
         ui.onNodeWithText("Recordings · 0").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
@@ -342,11 +342,23 @@ class UiTest {
         ui.onAllNodesWithContentDescription("Expand session")[0].performTouchInput { longClick() }
         ui.onNodeWithText("1 selected").assertExists()
         ui.onNodeWithText("Merge").assertDoesNotExist()
-        ui.onNodeWithText("Delete").assertIsEnabled()
-        ui.onNodeWithText("Rename").performClick()
+        ui.onNodeWithContentDescription("Delete").assertIsEnabled()
+        val actions =
+            listOf(
+                    ui.onNodeWithContentDescription("Exit selection"),
+                    ui.onNodeWithText("Select all"),
+                    ui.onNodeWithContentDescription("Rename"),
+                    ui.onNodeWithContentDescription("Delete"),
+                )
+                .map { it.fetchSemanticsNode().boundsInRoot }
+        Assert.assertTrue(
+            actions.all { kotlin.math.abs(it.center.y - actions.first().center.y) < 2f }
+        )
+        Assert.assertTrue(actions.zipWithNext().all { (a, b) -> a.right <= b.left })
+        ui.onNodeWithContentDescription("Rename").performClick()
         ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithText("1 selected").assertExists()
-        ui.onNodeWithText("Rename").performClick()
+        ui.onNodeWithContentDescription("Rename").performClick()
         ui.onNode(hasSetTextAction() and hasText("Recording name"))
             .performTextReplacement("Morning")
         ui.onNodeWithText("Save").performClick()
@@ -354,7 +366,7 @@ class UiTest {
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         ui.onNodeWithText("Select").performClick()
         ui.onNodeWithText("Select all").performClick()
-        ui.onNodeWithText("Rename").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Rename").assertDoesNotExist()
         ui.onNodeWithText("Merge").performClick()
         ui.onNodeWithText("Merge 2 sessions?").assertExists()
         ui.onNodeWithText("Remove gaps").assertIsOff().performClick()
