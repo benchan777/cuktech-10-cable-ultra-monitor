@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.3
+
+Add passive Bluetooth capture.
+
+Download **Cuktech-0.3-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`2c8814223660be687da55d6a8da69769219dc7b94bd016e86dfe81f26344bab8`
+
 ## 0.2
 
 Rename Current to Cuktech and update the app icon.

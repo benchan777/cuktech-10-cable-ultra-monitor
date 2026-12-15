@@ -21,6 +21,33 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published var log = [String]()
   @Published var retry = true
   @Published var alerts = false
+  @Published var access = "No authenticated session"
+  @Published var busy = false
+  @Published var authorized = false
+  @Published var hasKey = false
+  @Published var readings = [Int: String]()
+  @Published var brightness: Int?
+  @Published var live = Session()
+  @Published var sampling = false
+  private var pendingKey: Bytes?
+  private var login: Login?
+  private var secure: SecureLink?
+  private var chars = [String: CBCharacteristic]()
+  private var subscriptions = Set<String>()
+  private var wire = [String: Channel]()
+  private var queue = [(CBCharacteristic, Data)]()
+  private var deadline: Timer?
+  private var poll: Timer?
+  private var tid = 0
+  private var pendingOp: Int?
+  private var reconnectID: UUID?
+  @Published var listening: UUID?
+  @Published var capture = Capture()
+  @Published var subscribed = [String: String]()
+  @Published var updates = 0
+  private var observeChars = [String: CBCharacteristic]()
+  private var pendingReads = Set<String>()
+  private let vendor = "EFCDAB89-6745-2301-EFCD-AB8967452301"
   private var central: CBCentralManager?
   private var interval: Timer?
   private var timeout: Timer?
@@ -31,11 +58,12 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Current • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
     for key in services.keys.sorted() { lines += [key] + (services[key] ?? []) }
+    lines.append(access)
     return (lines + log).joined(separator: "\n")
   }
   func record(_ text: String) {
@@ -87,7 +115,19 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     let data = (ad[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data])?[mi]
     let beacon = data.flatMap { Beacon($0) }
     let name = ad[CBAdvertisementDataLocalNameKey] as? String ?? p.name
-    guard beacon?.matches ?? (name == "C2C615U") else { return }
+    guard beacon?.matches ?? (name == "C2C615U" || listening == p.identifier) else { return }
+    if let id = listening {
+      guard p.identifier == id else { return }
+      var fields = [String: Data]()
+      for (key, value) in (ad[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data]) ?? [:] {
+        fields[key.uuidString] = value
+      }
+      if let manufacturer = ad[CBAdvertisementDataManufacturerDataKey] as? Data {
+        fields["Manufacturer"] = manufacturer
+      }
+      capture.advertisement(fields)
+      updates &+= 1
+    }
     let idx = devices.firstIndex { $0.id == p.identifier }
     let item = Nearby(
       peripheral: p, beacon: beacon ?? idx.flatMap { devices[$0].beacon }, signal: rssi.intValue)
@@ -97,10 +137,14 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       devices.append(item)
       record("Found C2C615U • \(item.beacon?.auth ?? "name match")")
     }
-    if wanted == item.id { connect(item) }
+    if wanted == item.id && selected == nil { connect(item) }
   }
   func connect(_ item: Nearby) {
     guard central?.state == .poweredOn, !connected else { return }
+    if let id = listening {
+      guard item.id == id else { return }
+      capture.event("Connecting for notifications")
+    }
     central?.stopScan()
     wantsScan = false
     scanning = false
@@ -117,6 +161,17 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     }
   }
   private func clearLink() {
+    if listening != nil {
+      capture.event("Link closed")
+      updates &+= 1
+    }
+    observeChars = [:]
+    pendingReads = []
+    subscribed = [:]
+    endAccess()
+    chars = [:]
+    hasKey = false
+    live = Session()
     timeout?.invalidate()
     interval?.invalidate()
     retryWork?.cancel()
@@ -127,6 +182,12 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     services = [:]
   }
   func stop() {
+    if listening != nil {
+      capture.event("Stopped")
+      listening = nil
+      updates &+= 1
+    }
+    reconnectID = nil
     wanted = nil
     wantsScan = false
     attempts = 0
@@ -146,7 +207,11 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     timeout?.invalidate()
     connected = true
     attempts = 0
-    state("Connected · read only")
+    state(listening == nil ? "Connected · read only" : "Listening · connected")
+    if listening != nil {
+      capture.event("Connected")
+      updates &+= 1
+    }
     p.delegate = self
     p.discoverServices(nil)
     p.readRSSI()
@@ -217,6 +282,22 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     ]
     var rows = [String]()
     for c in service.characteristics ?? [] {
+      if service.uuid == mi { chars[c.uuid.uuidString] = c }
+      if listening != nil {
+        let uuid = c.uuid.uuidString
+        if (key == "FE95" && ["0005", "001A", "001B", "001C"].contains(uuid))
+          || (key == vendor && [vendor, "5F01"].contains(uuid))
+        {
+          let label = uuid == vendor ? "Vendor" : uuid
+          observeChars[label] = c
+          if c.properties.contains(.notify) || c.properties.contains(.indicate) {
+            subscribed[label] = "Pending"
+            p.setNotifyValue(true, for: c)
+          } else if c.properties.contains(.read) {
+            snapshot(label)
+          }
+        }
+      }
       let codes = flags.filter { c.properties.contains($0.0) }.map { $0.1 }
       rows.append(c.uuid.uuidString + "   " + codes.joined(separator: " · "))
       if service.uuid == mi && c.uuid == CBUUID(string: "0004") && c.properties.contains(.read) {
@@ -225,6 +306,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       }
     }
     services[key] = rows
+    if service.uuid == mi && listening == nil {
+      hasKey = Vault.load(p.identifier) != nil
+      if reconnectID == p.identifier, hasKey { startLogin("", remember: true) }
+    }
     record("\(key) • \(rows.count) characteristics")
   }
   func readFirmware() {
@@ -235,12 +320,305 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     selected?.peripheral.readValue(for: fw)
   }
   func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
-    guard wanted == p.identifier, connected, c === fw else { return }
+    guard wanted == p.identifier, connected else { return }
+    if listening == p.identifier, let id = observeChars.first(where: { $0.value === c })?.key {
+      let read = pendingReads.remove(id) != nil
+      if let error {
+        capture.event("Data error " + id + " code " + String((error as NSError).code))
+      } else if let data = c.value {
+        capture.sample((read ? (c.isNotifying ? "Sample " : "Read ") : "Notify ") + id, data)
+      } else {
+        capture.event("No value " + id)
+      }
+      updates &+= 1
+      return
+    }
+    if c !== fw {
+      guard chars[c.uuid.uuidString] === c, login != nil || secure != nil else { return }
+      guard error == nil, let data = c.value else {
+        fail("Notification failed")
+        return
+      }
+      receive(c.uuid.uuidString, Bytes(data))
+      return
+    }
     guard error == nil, let bytes = c.value, let result = firmwareText(bytes) else {
       record("Firmware unavailable or malformed")
       return
     }
     firmware = result
     record("Firmware " + result)
+  }
+  func endAccess() {
+    deadline?.invalidate()
+    poll?.invalidate()
+    pendingKey = nil
+    login = nil
+    secure = nil
+    authorized = false
+    busy = false
+    sampling = false
+    access = "No authenticated session"
+    wire = [:]
+    queue = []
+    subscriptions = []
+    pendingOp = nil
+    readings = [:]
+    brightness = nil
+    live = Session()
+  }
+  func fail(_ message: String) {
+    reconnectID = nil
+    endAccess()
+    access = message
+    record(message)
+    if connected { status = "Connected · read only" }
+  }
+  private func watchdog(_ stage: String) {
+    deadline?.invalidate()
+    deadline = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+      self?.fail(stage + " timed out. Reconnect to retry.")
+    }
+  }
+  func forget() {
+    guard let id = selected?.id else { return }
+    if Vault.forget(id) {
+      hasKey = false
+      reconnectID = nil
+      record("Removed saved device key")
+    } else {
+      record("Keychain removal failed")
+    }
+  }
+  func startLogin(_ text: String, remember: Bool) {
+    guard listening == nil, connected, !busy, !authorized, let item = selected,
+      let beacon = item.beacon,
+      beacon.matches, beacon.mode == 2, beacon.registered
+    else { return }
+    guard let secret = text.isEmpty ? Vault.load(item.id) : hexToken(text) else {
+      access = "Enter the 24 hexadecimal characters of the device token."
+      return
+    }
+    let endpoints = ["0010", "0019", "001A", "001B"]
+    guard
+      endpoints.allSatisfy({
+        chars[$0]?.properties.contains([.notify, .writeWithoutResponse]) == true
+      })
+    else {
+      access = "Waiting for Xiaomi characteristics"
+      return
+    }
+    reconnectID = nil
+    endAccess()
+    busy = true
+    login = Login(secret)
+    pendingKey = remember ? secret : nil
+    access = "Enabling notifications"
+    record(access)
+    watchdog(access)
+    for id in endpoints { if let c = chars[id], !c.isNotifying { subscriptions.insert(id) } }
+    let needed = subscriptions
+    for id in needed { if let c = chars[id] { item.peripheral.setNotifyValue(true, for: c) } }
+    if needed.isEmpty { beginLogin() }
+  }
+  func peripheral(
+    _ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?
+  ) {
+    if listening == p.identifier, connected,
+      let name = observeChars.first(where: { $0.value === c })?.key
+    {
+      let state = error == nil && c.isNotifying ? "On" : "Unavailable"
+      subscribed[name] = state
+      capture.event(name + " notifications " + state)
+      updates &+= 1
+      if name == "0005" { snapshot(name) }
+      return
+    }
+    let id = c.uuid.uuidString
+    guard connected, wanted == p.identifier, chars[id] === c, subscriptions.remove(id) != nil else {
+      return
+    }
+    guard error == nil, c.isNotifying else {
+      fail("Unable to subscribe to " + id)
+      return
+    }
+    if subscriptions.isEmpty { beginLogin() }
+  }
+  private func beginLogin() {
+    guard var flow = login, let command = try? flow.begin() else {
+      fail("Login unavailable")
+      return
+    }
+    login = flow
+    access = "Waiting for cable proof"
+    record(access)
+    watchdog(access)
+    write("0010", [0x24, 0, 0, 0])
+    write("0019", command)
+  }
+  private func write(_ id: String, _ data: Bytes) {
+    guard listening == nil else { return }
+    guard let c = chars[id], queue.count < 256 else {
+      fail("Channel unavailable")
+      return
+    }
+    queue.append((c, Data(data)))
+    drain()
+  }
+  private func drain() {
+    guard connected, let p = selected?.peripheral else { return }
+    while !queue.isEmpty && p.canSendWriteWithoutResponse {
+      let (c, data) = queue.removeFirst()
+      guard data.count <= p.maximumWriteValueLength(for: .withoutResponse) else {
+        fail("Packet too long")
+        return
+      }
+      p.writeValue(data, for: c, type: .withoutResponse)
+    }
+  }
+  func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) {
+    if wanted == p.identifier { drain() }
+  }
+  private func receive(_ id: String, _ data: Bytes) {
+    do {
+      if var flow = login {
+        if id == "0019" {
+          let responses = try flow.process(data)
+          login = flow
+          if flow.phase == .approval { access = "Cable verified · awaiting approval" }
+          for fragment in responses { write(id, fragment) }
+        } else if id == "0010" {
+          try flow.accept(data)
+          guard let keys = flow.keys, let id = selected?.id else { throw SessionError.invalid }
+          secure = SecureLink(keys)
+          login = nil
+          deadline?.invalidate()
+          authorized = true
+          busy = false
+          access = "Authenticated"
+          state("Authenticated · Standard")
+          if let token = pendingKey {
+            hasKey = Vault.save(token, id)
+            if hasKey { reconnectID = id } else { record("Keychain unavailable. Session only.") }
+          }
+          pendingKey = nil
+          request(240, [])
+        }
+        return
+      }
+      guard secure != nil, id == "001A" || id == "001B" else { return }
+      var channel = wire[id] ?? Channel()
+      let output = try channel.receive(data)
+      wire[id] = channel
+      for part in output.writes { write(id, part) }
+      guard let encrypted = output.message, let frame = try secure?.read(encrypted) else { return }
+      if frame.opcode == 4 || frame.opcode == 7 { return }
+      guard frame.transaction == tid, let op = pendingOp else { return }
+      guard frame.version == 2, frame.opcode == (op == 240 ? 240 : op + 1) else {
+        fail("Unexpected MIoT version or reply")
+        return
+      }
+      deadline?.invalidate()
+      pendingOp = nil
+      busy = false
+      if op == 240 {
+        record("MIoT v2 confirmed")
+        refresh()
+        return
+      }
+      if op == 0 {
+        let ok = frame.body == [1, 2, 2, 0, 0, 0]
+        record(
+          ok ? "Brightness acknowledged. Reading back." : "Brightness unconfirmed. Reading back.")
+        refresh()
+        return
+      }
+      guard let props = frame.properties() else { throw SessionError.invalid }
+      var fresh = [Int: String]()
+      var value: Int?
+      for item in props where item.key.service == 2 && item.status == 0 {
+        if item.key.id == 2, item.type == 1, item.bytes.count == 1, item.bytes[0] <= 100 {
+          value = Int(item.bytes[0])
+        }
+        if [5, 6, 12].contains(item.key.id), let text = item.string {
+          fresh[item.key.id] = String(text.prefix(512))
+        }
+      }
+      readings = fresh
+      brightness = value
+      if let sample = Sample.decodePower(fresh[6]) {
+        live.add(sample)
+        if live.samples.count > 3600 { live.samples.removeFirst() }
+      } else {
+        live = Session()
+      }
+      access = "Authenticated · last read " + Date().formatted(date: .omitted, time: .standard)
+      if !sampling { record("Read \(fresh.count) power fields") }
+    } catch {
+      fail(
+        authorized
+          ? "Invalid or unverifiable device reply. Reconnect."
+          : "Login failed. Check the device token and reconnect.")
+    }
+  }
+  private func request(_ op: Int, _ body: Bytes) {
+    guard authorized, !busy, secure != nil else { return }
+    do {
+      tid = tid % 65534 + 1
+      var frame = word(0x2000 + 5 + body.count)
+      frame += word(tid)
+      frame.append(UInt8(op))
+      frame += body
+      guard let bytes = try secure?.send(frame) else { return }
+      var channel = wire["001A"] ?? Channel()
+      let header = try channel.begin(0, bytes)
+      wire["001A"] = channel
+      pendingOp = op
+      busy = true
+      watchdog("MIoT request")
+      write("001A", header)
+    } catch { fail("Channel busy or counter exhausted. Reconnect.") }
+  }
+  func refresh() { request(2, [4, 2, 2, 0, 2, 5, 0, 2, 6, 0, 2, 12, 0]) }
+  func setBrightness(_ percent: Int) {
+    guard brightness != nil, (10...100).contains(percent) else { return }
+    request(0, [1, 2, 2, 0, 1, 16, UInt8(percent)])
+  }
+  func togglePolling() {
+    guard authorized else { return }
+    sampling.toggle()
+    poll?.invalidate()
+    if sampling {
+      refresh()
+      poll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        self?.refresh()
+      }
+    }
+  }
+
+  func listen(_ item: Nearby) {
+    guard scanning, selected == nil, listening == nil, item.beacon?.matches == true else { return }
+    capture = Capture()
+    listening = item.id
+    reconnectID = nil
+    devices = [item]
+    capture.event("Listening for advertisements")
+    state("Listening · advertisements")
+  }
+  private func snapshot(_ id: String) {
+    guard let p = selected?.peripheral, connected, listening == p.identifier,
+      let c = observeChars[id], c.properties.contains(.read),
+      pendingReads.insert(id).inserted
+    else { return }
+    capture.event("Read requested " + id)
+    p.readValue(for: c)
+  }
+  func mark(_ load: String) {
+    guard listening != nil, Capture.loads.contains(load) else { return }
+    capture.load = load
+    capture.event("Load marked")
+    updates &+= 1
+    snapshot("Vendor")
+    snapshot("0005")
   }
 }

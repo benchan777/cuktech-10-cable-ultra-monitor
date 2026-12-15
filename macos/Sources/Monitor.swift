@@ -15,6 +15,7 @@ func number(_ x: Double?, _ places: Int = 1) -> String {
   return x.formatted(.number.precision(.fractionLength(places)))
 }
 struct PortView: View {
+  @EnvironmentObject var studio: Studio
   let title: String
   let color: Color
   let reading: Port?
@@ -24,8 +25,9 @@ struct PortView: View {
         Image(systemName: "cable.connector").font(.title2)
         Text(title).font(.headline)
         Spacer()
-        Text(reading == nil ? "Awaiting data" : "Simulated").foregroundStyle(.secondary).font(
-          .caption)
+        Text(reading == nil ? "Awaiting data" : (studio.demo ? "Simulated" : "Measured"))
+          .foregroundStyle(.secondary).font(
+            .caption)
       }.foregroundStyle(color)
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Text(number(reading?.watts)).font(.system(size: 44, weight: .medium, design: .rounded))
@@ -102,11 +104,12 @@ struct Monitor: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
   var body: some View {
-    let last = studio.session.samples.last
+    let session = studio.demo ? studio.session : radio.live
+    let last = session.samples.last
     VStack(spacing: 16) {
       HStack(spacing: 30) {
         metric("Combined output", number(last?.total) + " W")
-        metric("Energy", number(last == nil ? nil : studio.session.wattHours, 3) + " Wh")
+        metric("Energy", number(last == nil ? nil : session.wattHours, 3) + " Wh")
         Spacer()
         if studio.demo {
           Button("Save session") {
@@ -123,7 +126,7 @@ struct Monitor: View {
         PortView(title: "OUT1", color: aqua, reading: last?.one)
         PortView(title: "OUT2", color: gold, reading: last?.two)
       }
-      Curve(samples: studio.session.samples)
+      Curve(samples: session.samples)
       Label(
         "OUT1 supports USB data up to 480 Mbps when OUT2 is unused.", systemImage: "info.circle"
       )

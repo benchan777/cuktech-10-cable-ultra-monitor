@@ -53,3 +53,18 @@ final class UNUserNotificationCenter {
   static func current() -> UNUserNotificationCenter { Self.init() }
   func add(_ req: UNNotificationRequest, withCompletionHandler: ((Error?) -> Void)?) {}
 }
+enum TestWrite { case withoutResponse }
+extension CBCharacteristic { var isNotifying: Bool { properties.contains(.notify) || properties.contains(.indicate) } }
+extension CBPeripheral {
+  var canSendWriteWithoutResponse: Bool { true }
+  func maximumWriteValueLength(for type: TestWrite) -> Int { 20 }
+  func writeValue(_ data: Data, for c: CBCharacteristic, type: TestWrite) {
+    sink.append((c.uuid.uuidString, Bytes(data)))
+  }
+  func setNotifyValue(_ on: Bool, for c: CBCharacteristic) {
+    if on { enabledNotifications.append(c.uuid.uuidString) }
+  }
+}
+var sink = [(String, Bytes)]()
+let CBAdvertisementDataManufacturerDataKey = "manufacturer"
+var enabledNotifications = [String]()

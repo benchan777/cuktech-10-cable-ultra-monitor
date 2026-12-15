@@ -1,61 +1,61 @@
 {
   "images": [
     {
-      "filename": "Current-16@1x.png",
+      "filename": "Cuktech-16@1x.png",
       "idiom": "mac",
       "size": "16x16",
       "scale": "1x"
     },
     {
-      "filename": "Current-16@2x.png",
+      "filename": "Cuktech-16@2x.png",
       "idiom": "mac",
       "size": "16x16",
       "scale": "2x"
     },
     {
-      "filename": "Current-32@1x.png",
+      "filename": "Cuktech-32@1x.png",
       "idiom": "mac",
       "size": "32x32",
       "scale": "1x"
     },
     {
-      "filename": "Current-32@2x.png",
+      "filename": "Cuktech-32@2x.png",
       "idiom": "mac",
       "size": "32x32",
       "scale": "2x"
     },
     {
-      "filename": "Current-128@1x.png",
+      "filename": "Cuktech-128@1x.png",
       "idiom": "mac",
       "size": "128x128",
       "scale": "1x"
     },
     {
-      "filename": "Current-128@2x.png",
+      "filename": "Cuktech-128@2x.png",
       "idiom": "mac",
       "size": "128x128",
       "scale": "2x"
     },
     {
-      "filename": "Current-256@1x.png",
+      "filename": "Cuktech-256@1x.png",
       "idiom": "mac",
       "size": "256x256",
       "scale": "1x"
     },
     {
-      "filename": "Current-256@2x.png",
+      "filename": "Cuktech-256@2x.png",
       "idiom": "mac",
       "size": "256x256",
       "scale": "2x"
     },
     {
-      "filename": "Current-512@1x.png",
+      "filename": "Cuktech-512@1x.png",
       "idiom": "mac",
       "size": "512x512",
       "scale": "1x"
     },
     {
-      "filename": "Current-512@2x.png",
+      "filename": "Cuktech-512@2x.png",
       "idiom": "mac",
       "size": "512x512",
       "scale": "2x"

@@ -2,11 +2,31 @@ import SwiftUI
 import UserNotifications
 
 struct ControlsPanel: View {
+  @EnvironmentObject var radio: Radio
+  @State private var level = 50.0
   @EnvironmentObject var studio: Studio
   @State private var reset = false
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      if !studio.demo {
+      if !studio.demo && radio.authorized {
+        VStack(alignment: .leading, spacing: 14) {
+          Text("Cable display").font(.headline)
+          if let value = radio.brightness {
+            Text("Last read  ·  " + String(value) + "%")
+            HStack {
+              Slider(value: $level, in: 10...100, step: 1)
+              Text(String(Int(level)) + "%").monospacedDigit()
+              Button("Apply brightness") { radio.setBrightness(Int(level)) }.disabled(
+                radio.busy || Int(level) == value)
+            }.onAppear { level = Double(max(10, value)) }
+          } else {
+            Text("Waiting for a valid brightness reading.")
+          }
+          Button("Refresh settings") { radio.refresh() }.disabled(radio.busy)
+          Text("Charging protocol changes remain disabled pending hardware verification.")
+            .foregroundStyle(.secondary)
+        }.card()
+      } else if !studio.demo {
         ContentUnavailableView(
           "Settings unavailable", systemImage: "lock",
           description: Text(
@@ -153,6 +173,18 @@ struct Diagnostics: View {
             }
           }
       }.card()
+      if radio.authorized {
+        VStack(alignment: .leading, spacing: 10) {
+          Text("Power fields  ·  local only").font(.headline)
+          Text("Excluded from Copy report. Unknown formats stay unconverted.").foregroundStyle(
+            .secondary)
+          ForEach([5, 6, 12], id: \.self) { key in
+            Text("2." + String(key) + "    " + (radio.readings[key] ?? "Unavailable")).font(
+              .body.monospaced()
+            ).textSelection(.enabled)
+          }
+        }.card()
+      }
       ForEach(radio.services.keys.sorted(), id: \.self) { key in
         VStack(alignment: .leading, spacing: 9) {
           Text(key == "FE95" ? "FE95  ·  Xiaomi" : key).foregroundStyle(aqua)
@@ -170,6 +202,158 @@ struct Diagnostics: View {
         Text(radio.log.isEmpty ? "No events" : radio.log.reversed().joined(separator: "\n")).font(
           .system(.callout, design: .monospaced)
         ).textSelection(.enabled)
+      }.card()
+    }
+  }
+}
+
+struct AccessPanel: View {
+  @EnvironmentObject var radio: Radio
+  @State private var secret = ""
+  @State private var remember = false
+  @State private var expanded = false
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Label(radio.access, systemImage: radio.authorized ? "lock.open.fill" : "lock.fill")
+        Spacer()
+        if radio.authorized {
+          Button("Refresh") { radio.refresh() }.disabled(radio.busy)
+          Button(radio.sampling ? "Stop sampling" : "Sample every 2s") { radio.togglePolling() }
+        } else if !radio.busy {
+          Button(expanded ? "Hide" : "Authorize…") {
+            expanded.toggle()
+            secret = ""
+          }
+        }
+        if radio.hasKey { Button("Forget saved key") { radio.forget() }.disabled(radio.busy) }
+      }
+      if radio.authorized && !radio.readings.isEmpty && radio.live.samples.isEmpty {
+        Text("Power payload received. See Diagnostics for the undecoded fields.").foregroundStyle(
+          gold)
+      }
+      if expanded && !radio.authorized && !radio.busy {
+        Text(
+          "Use the 12-byte Standard BLE device token for this cable. A Xiaomi account password or a 16-byte beacon key will not work. Keep this private."
+        ).foregroundStyle(.secondary)
+        HStack {
+          SecureField("24 hexadecimal characters", text: $secret).textFieldStyle(.roundedBorder)
+          Button("Authenticate") {
+            radio.startLogin(secret, remember: remember)
+            secret = ""
+          }
+          .disabled(hexToken(secret) == nil)
+          if radio.hasKey {
+            Button("Use saved key") {
+              secret = ""
+              radio.startLogin("", remember: true)
+            }
+          }
+        }
+        Toggle("Save verified key in Keychain and reuse on reconnect", isOn: $remember)
+      }
+    }.card().onDisappear { secret = "" }
+  }
+}
+
+struct PassivePanel: View {
+  @EnvironmentObject var radio: Radio
+  @EnvironmentObject var studio: Studio
+  @State private var copied = false
+  var body: some View {
+    let trace = radio.capture
+    let active = radio.listening != nil
+    let _ = radio.updates
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Label("Passive capture", systemImage: "waveform.path.ecg").font(.title2.bold())
+        Spacer()
+        if active { Button("End capture") { radio.stop() } }
+        if !trace.rows.isEmpty {
+          Button(copied ? "Copied" : "Copy CSV") {
+            NSPasteboard.general.clearContents()
+            copied = NSPasteboard.general.setString(trace.csv, forType: .string)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+          }
+          Button("Save CSV") { studio.exportCapture(trace) }
+        }
+      }
+      if !active {
+        Text(
+          radio.selected != nil
+            ? "Disconnect first, then scan and choose Listen."
+            : "Scan and choose Listen beside your cable. Starting a new capture replaces the previous one."
+        ).foregroundStyle(.secondary)
+      } else {
+        Text(
+          radio.connected
+            ? "Mark each load again while connected. The cable may be silent until it receives a request."
+            : "Keep the cable powered. Mark each load and wait about 15 seconds. Then choose Connect & listen above."
+        ).foregroundStyle(.secondary)
+        HStack {
+          Text("Mark load").bold()
+          ForEach(Capture.loads, id: \.self) { load in
+            Button(load) { radio.mark(load) }.buttonStyle(.borderedProminent)
+              .tint(trace.load == load ? aqua : Color.gray.opacity(0.4))
+          }
+          Spacer()
+          Text("Marked  ·  " + trace.load).foregroundStyle(aqua)
+        }
+      }
+      HStack(spacing: 24) {
+        Label("\(trace.ads) advertisements", systemImage: "antenna.radiowaves.left.and.right")
+        Label("\(trace.notifications) notifications", systemImage: "waveform")
+        Text("\(trace.rows.count) rows").foregroundStyle(.secondary)
+      }.monospacedDigit()
+      if radio.connected && active {
+        HStack {
+          ForEach(radio.subscribed.keys.sorted(), id: \.self) { id in
+            Text(id + "  " + (radio.subscribed[id] ?? "—")).font(.caption.monospaced())
+              .foregroundStyle(radio.subscribed[id] == "On" ? aqua : gold)
+          }
+        }
+      }
+      if trace.dropped > 0 {
+        Text("Buffer rolled over. \(trace.dropped) earlier rows omitted.").foregroundStyle(gold)
+      }
+      Text(
+        "No login or charging commands. Connecting enables Bluetooth notifications and reads accessible data. CSV includes device payloads. Review it before sharing."
+      ).font(.callout).foregroundStyle(.secondary)
+    }.card()
+    if !trace.latest.isEmpty {
+      VStack(alignment: .leading, spacing: 12) {
+        Text("Latest payloads").font(.headline)
+        Text(
+          "Byte positions start at zero. Changes exclude the MiBeacon counter and masked address. A change alone cannot establish wattage."
+        ).foregroundStyle(.secondary)
+        ForEach(trace.latest.keys.sorted(), id: \.self) { key in
+          if let row = trace.latest[key] {
+            Divider()
+            HStack {
+              Text(key).bold().foregroundStyle(aqua)
+              Spacer()
+              Text(
+                "\(trace.packets[key,default:0]) samples  ·  \(trace.changes[key,default:0]) changes"
+              )
+            }
+            Text(row.hex).font(.body.monospaced()).textSelection(.enabled)
+            Text(row.change).font(.callout).foregroundStyle(.secondary)
+          }
+        }
+      }.card()
+    }
+    if !trace.rows.isEmpty {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Recent activity").font(.headline)
+        ForEach(Array(trace.rows.suffix(12).reversed())) { row in
+          HStack {
+            Text(row.date.formatted(date: .omitted, time: .standard)).foregroundStyle(.secondary)
+            Text(row.load).foregroundStyle(gold)
+            Text(row.source)
+            Text(row.source == "Event" ? row.hex : row.change).lineLimit(1).foregroundStyle(
+              .secondary)
+          }.font(.callout.monospaced())
+        }
       }.card()
     }
   }

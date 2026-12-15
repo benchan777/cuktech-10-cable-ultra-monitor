@@ -4,12 +4,14 @@ import UniformTypeIdentifiers
 
 enum Page: String, CaseIterable {
   case monitor = "Monitor"
+  case passive = "Passive"
   case controls = "Controls"
   case history = "Sessions"
   case details = "Diagnostics"
   var symbol: String {
     switch self {
     case .monitor: return "waveform.path.ecg"
+    case .passive: return "waveform"
     case .controls: return "slider.horizontal.3"
     case .history: return "clock.arrow.circlepath"
     case .details: return "antenna.radiowaves.left.and.right"
@@ -82,11 +84,23 @@ final class Studio: ObservableObject {
   func export(_ s: Session) {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.commaSeparatedText]
-    panel.nameFieldStringValue = "Current-Demo.csv"
+    panel.nameFieldStringValue = "Cuktech-Demo.csv"
     if panel.runModal() == .OK, let url = panel.url {
       do { try s.csv.write(to: url, atomically: true, encoding: .utf8) } catch {
         issue = error.localizedDescription
       }
+    }
+  }
+}
+
+extension Studio {
+  func exportCapture(_ capture: Capture) {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.commaSeparatedText]
+    panel.nameFieldStringValue = "Cuktech-Capture.csv"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do { try capture.csv.write(to: url, atomically: true, encoding: .utf8) } catch {
+      issue = error.localizedDescription
     }
   }
 }

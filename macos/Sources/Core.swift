@@ -136,3 +136,106 @@ struct Session: Codable, Identifiable {
       }.joined()
   }
 }
+
+// Accept only explicit per-port values in V and A. Preserve unknown strings for local inspection.
+extension Sample {
+  static func decodePower(_ raw: String?) -> Sample? {
+    guard let raw,
+      let root = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
+    else { return nil }
+    func port(_ label: String) -> Port? {
+      guard let p = root[label] as? [String: Any],
+        let v = p["volts"] as? Double, let a = p["amps"] as? Double,
+        (0...60).contains(v), (0...10).contains(a), v * a <= 260
+      else { return nil }
+      return Port(volts: v, amps: a)
+    }
+    guard let one = port("OUT1"), let two = port("OUT2") else { return nil }
+    return Sample(time: Date(), one: one, two: two)
+  }
+}
+
+struct CaptureRow: Identifiable {
+  let id: Int
+  let date: Date
+  let load, source, hex, change: String
+}
+final class Capture {
+  static let loads = ["Idle", "OUT1", "OUT2", "Both"]
+  var load = "Unmarked"
+  private(set) var rows = [CaptureRow]()
+  private(set) var packets = [String: Int]()
+  private(set) var changes = [String: Int]()
+  private(set) var latest = [String: CaptureRow]()
+  private(set) var serial = 0
+  private(set) var ads = 0
+  private(set) var notifications = 0
+  private var previous = [String: [Int]]()
+  private var baseline = [String: [Int]]()
+  private var address = [UInt8]()
+  var dropped: Int { serial - rows.count }
+  func event(_ text: String) { append("Event", text, "") }
+  private func append(_ source: String, _ hex: String, _ change: String) {
+    serial += 1
+    if rows.count >= 12000 { rows.removeFirst(1000) }
+    let item = CaptureRow(
+      id: serial, date: Date(), load: load, source: source, hex: hex, change: change)
+    rows.append(item)
+    if source != "Event" { latest[source] = item }
+  }
+  func advertisement(_ fields: [String: Data]) {
+    ads += 1
+    if fields.isEmpty {
+      append("ADV", "No service or manufacturer data", "")
+      return
+    }
+    for key in fields.keys.sorted() {
+      if let data = fields[key] { sample("ADV " + key, data) }
+    }
+  }
+  func sample(_ source: String, _ data: Data) {
+    if source.hasPrefix("Notify ") { notifications += 1 }
+    packets[source, default: 0] += 1
+    let bytes = Array(data)
+    var values = bytes.map { Int($0) }
+    let mi = source == "ADV FE95"
+    if mi && bytes.count >= 5 && bytes[0] & 16 != 0 {
+      if bytes.count >= 11 { address = Array(bytes[5...10]) }
+      for i in 5..<min(11, bytes.count) { values[i] = -1 }
+    }
+    if !address.isEmpty && bytes.count >= 6 {
+      for i in 0...(bytes.count - 6) {
+        let part = bytes[i..<(i + 6)]
+        if part.elementsEqual(address) || part.elementsEqual(address.reversed()) {
+          for j in i..<(i + 6) { values[j] = -1 }
+        }
+      }
+    }
+    let text = values.map { $0 < 0 ? "XX" : String(format: "%02X", $0) }.joined(separator: " ")
+    if mi && values.count >= 5 { values[4] = -2 }
+    func delta(_ before: [Int]) -> String {
+      let offsets = (0..<max(before.count, values.count)).filter { i in
+        i >= before.count || i >= values.count || before[i] != values[i]
+      }
+      return offsets.isEmpty ? "same" : "bytes " + offsets.map { String($0) }.joined(separator: " ")
+    }
+    let change = previous[source].map(delta) ?? "first"
+    if change.hasPrefix("bytes") { changes[source, default: 0] += 1 }
+    previous[source] = values
+    if load == "Idle" { baseline[source] = values }
+    let idle = baseline[source].map { " • vs idle " + delta($0) } ?? ""
+    append(source, text.isEmpty ? "(empty)" : text, change + idle)
+  }
+  var csv: String {
+    let fmt = ISO8601DateFormatter()
+    fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    var text = "sequence,utc,load,source,hex_or_event,changes_zero_based\n"
+    for row in rows {
+      text +=
+        [String(row.id), fmt.string(from: row.date), row.load, row.source, row.hex, row.change].map
+      { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: ",")
+        + "\n"
+    }
+    return text
+  }
+}

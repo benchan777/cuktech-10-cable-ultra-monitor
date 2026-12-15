@@ -37,3 +37,63 @@ precondition(copy.csv == session.csv && copy.csv.contains("demo,1970"))
 print(
   "PASS • MiBeacon, firmware, MIoT envelopes and property responses, controls, energy, history and CSV"
 )
+let syntheticProof: Bytes = [
+  153, 147, 111, 28, 154, 10, 29, 205, 163, 115, 208, 20, 23, 44, 203, 244, 101, 100, 38, 141, 43,
+  86, 192, 47, 14, 243, 236, 110, 173, 84, 67, 51,
+]
+let syntheticReply: Bytes = [
+  110, 173, 139, 131, 81, 21, 161, 74, 121, 149, 116, 118, 197, 250, 198, 226, 149, 106, 137, 110,
+  226, 57, 85, 179, 82, 24, 239, 212, 13, 104, 70, 49,
+]
+let incoming: Bytes = [0, 0, 175, 10, 189, 193, 98, 160, 83, 144, 176]
+let outgoing: Bytes = [0, 0, 125, 119, 10, 189, 192, 75, 203, 128, 117]
+let local = Bytes(0..<16)
+let peer = Bytes(16..<32)
+let tok = Bytes(0..<12)
+func runLogin(_ token: Bytes) throws -> Login {
+  var login = Login(token, nonce: local)
+  let start = try login.begin()
+  precondition(start == [0, 0, 0, 11, 1, 0])
+  let frames = try login.process([0, 0, 1, 1])
+  precondition(frames == [[1, 0] + local])
+  _ = try login.process([0, 0, 1, 0])
+  _ = try login.process([0, 0, 0, 13, 1, 0])
+  _ = try login.process([1, 0] + peer)
+  _ = try login.process([0, 0, 0, 12, 2, 0])
+  _ = try login.process([1, 0] + syntheticProof.prefix(18))
+  let response = try login.process([2, 0] + syntheticProof.suffix(14))
+  precondition(response == [[0, 0, 1, 0], [0, 0, 0, 10, 2, 0]])
+  let proof = try login.process([0, 0, 1, 1])
+  precondition(proof.flatMap { $0.dropFirst(2) } == syntheticReply)
+  _ = try login.process([0, 0, 1, 0])
+  try login.accept([33, 0, 0, 0])
+  return login
+}
+precondition((try? runLogin(Bytes(repeating: 42, count: 12))) == nil)
+let flow = try runLogin(tok)
+var link = SecureLink(flow.keys!)
+let packet = try link.send([5, 32, 1, 0, 240])
+precondition(packet == outgoing)
+var altered = incoming
+altered[3] ^= 1
+precondition((try? link.read(altered)) == nil)
+let valid = try link.read(incoming)
+precondition(valid.opcode == 240)
+precondition((try? link.read(incoming)) == nil)
+precondition(hexToken("00112233445566778899aabb")?.count == 12 && hexToken("hello") == nil)
+precondition(Sample.decodePower("54 14") == nil)
+print(
+  "PASS • independent HKDF/HMAC and CCM vectors, login state, invalid key, altered packets and replay"
+)
+let trace = Capture()
+trace.load = "Idle"
+trace.advertisement(["FE95":Data([16,89,207,118,0,1,2,3,4,5,6])])
+trace.load = "Both"
+trace.advertisement(["FE95":Data([16,89,207,118,1,1,2,3,4,5,6])])
+precondition(trace.changes.isEmpty)
+trace.advertisement(["FE95":Data([16,89,207,118,1,1,2,3,4,5,6,10])])
+precondition(trace.changes["ADV FE95"] == 1 && trace.csv.contains("vs idle bytes 11"))
+precondition(!trace.csv.contains("01 02 03 04 05 06"))
+for _ in 0..<12000 { trace.event("Buffer") }
+precondition(trace.rows.count<=12000 && trace.dropped>0)
+print("PASS • advertisement filtering, address masking and bounded capture")

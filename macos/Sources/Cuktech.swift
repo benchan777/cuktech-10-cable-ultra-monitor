@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 @main
-struct CurrentApp: App {
+struct CuktechApp: App {
   @StateObject private var radio = Radio()
   @StateObject private var studio = Studio()
   var body: some Scene {
-    Window("Current", id: "main") {
+    Window("Cuktech", id: "main") {
       Dashboard().environmentObject(radio).environmentObject(studio)
         .onReceive(NotificationCenter.default.publisher(for: .showMonitor)) { _ in
           studio.page = .monitor
@@ -19,7 +19,11 @@ struct CurrentApp: App {
       if studio.demo {
         Text("Demo " + number(studio.session.samples.last?.total) + " W")
       } else {
-        Image(systemName: radio.connected ? "bolt.circle.fill" : "bolt.circle")
+        if let sample = radio.live.samples.last {
+          Text(number(sample.total) + " W")
+        } else {
+          Image(systemName: radio.connected ? "bolt.circle.fill" : "bolt.circle")
+        }
       }
     }.menuBarExtraStyle(.window)
   }
@@ -30,18 +34,22 @@ struct QuickPanel: View {
   @Environment(\.openWindow) var openWindow
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label("Current  ·  C2C615U", systemImage: "bolt.fill").font(.headline)
+      Label("Cuktech  ·  C2C615U", systemImage: "bolt.fill").font(.headline)
       if studio.demo {
         Text("Simulated power").foregroundStyle(.orange)
         LabeledContent("OUT1", value: number(studio.session.samples.last?.one.watts) + " W")
         LabeledContent("OUT2", value: number(studio.session.samples.last?.two.watts) + " W")
       } else {
         Text(radio.status)
+        if let s = radio.live.samples.last {
+          LabeledContent("OUT1", value: number(s.one.watts) + " W")
+          LabeledContent("OUT2", value: number(s.two.watts) + " W")
+        }
         LabeledContent("Firmware", value: radio.firmware)
       }
       Divider()
       HStack {
-        Button("Open Current") {
+        Button("Open Cuktech") {
           openWindow(id: "main")
           NSApp.activate(ignoringOtherApps: true)
         }
@@ -61,7 +69,7 @@ struct Dashboard: View {
           width: 40, height: 40
         ).background(aqua.gradient, in: RoundedRectangle(cornerRadius: 13))
         VStack(alignment: .leading, spacing: 2) {
-          Text("Current").font(.title2.bold())
+          Text("Cuktech").font(.title2.bold())
           Text("CUKTECH 10 Cable Ultra   /   C2C615U").foregroundStyle(.secondary)
         }
         Spacer()
@@ -70,7 +78,9 @@ struct Dashboard: View {
         Text(studio.demo ? "Demo" : radio.status).lineLimit(2)
         if !studio.demo {
           if radio.selected != nil || radio.scanning {
-            Button(radio.connected ? "Disconnect" : "Stop") { radio.stop() }
+            Button(radio.listening != nil ? "Stop" : (radio.connected ? "Disconnect" : "Stop")) {
+              radio.stop()
+            }
           } else {
             Button("Scan") { radio.scan() }.buttonStyle(.borderedProminent)
           }
@@ -106,7 +116,21 @@ struct Dashboard: View {
                 Text(device.beacon == nil ? "Name only" : "Product 30415")
                 Spacer()
                 Text("\(device.signal) dBm")
-                Button("Connect") { radio.connect(device) }
+                if radio.listening == nil {
+                  Button("Listen") {
+                    radio.listen(device)
+                    studio.page = .passive
+                  }.disabled(device.beacon?.matches != true).buttonStyle(.borderedProminent)
+                  Button("Connect") {
+                    radio.connect(device)
+                    studio.page = .monitor
+                  }
+                } else if radio.listening == device.id {
+                  Button("Connect & listen") {
+                    radio.connect(device)
+                    studio.page = .passive
+                  }.buttonStyle(.borderedProminent)
+                }
               }.card()
             }
           }
@@ -114,16 +138,24 @@ struct Dashboard: View {
             Label(
               "Demo • Simulated values only. Save samples before exiting.", systemImage: "flask"
             ).foregroundStyle(gold)
+          } else if radio.listening != nil && studio.page != .passive {
+            Button("View passive capture") { studio.page = .passive }
           } else if studio.page == .monitor {
-            Label(
-              radio.connected
-                ? "Bluetooth is connected. Live power and settings require Xiaomi authentication."
-                : "Scan to read cable information or choose Demo to preview charging data.",
-              systemImage: radio.connected ? "lock" : "info.circle"
-            ).foregroundStyle(.secondary)
+            if radio.connected {
+              AccessPanel().id(radio.selected?.id)
+            } else {
+              Label(
+                radio.connected
+                  ? "Bluetooth is connected. Live power and settings require Xiaomi authentication."
+                  : "Scan, then choose Listen to capture Bluetooth data without signing in.",
+                systemImage: radio.connected ? "lock" : "info.circle"
+              ).foregroundStyle(.secondary)
+            }
           }
           switch studio.page {
           case .monitor: Monitor()
+          case .passive:
+            if studio.demo { Text("Exit Demo to use passive capture.") } else { PassivePanel() }
           case .controls: ControlsPanel()
           case .history: SessionsPanel()
           case .details: Diagnostics()
@@ -141,7 +173,7 @@ struct Dashboard: View {
         ).ignoresSafeArea()
       )
       .alert(
-        "Current",
+        "Cuktech",
         isPresented: Binding(get: { studio.issue != nil }, set: { if !$0 { studio.issue = nil } })
       ) {
         Button("OK") { studio.issue = nil }
