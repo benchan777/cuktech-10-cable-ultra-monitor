@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.3 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.4 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -28,9 +28,9 @@ Disconnect, then choose Demo. A one-minute synthetic history is followed by one 
 
 ## Protocol status
 
-Monitor → Authorize accepts an existing 12-byte Xiaomi Standard BLE token as 24 hexadecimal characters. This app cannot enroll a new owner or obtain this token from Xiaomi. Keep it private. Only save a verified key in Keychain if desired. Forget removes the local copy. Disconnect ends the session. Device credentials and raw power strings are excluded from Copy report.
+Monitor → Authorize accepts an existing 12-byte Xiaomi Standard BLE token as 24 hexadecimal characters. Type it in the secure field or choose a plain text file containing only the token. The file remains on disk. Choose Authenticate to start verification. This app cannot enroll a new owner or obtain this token from Xiaomi. Keep it private. Only save a verified key in Keychain if desired. Forget removes the local copy. Disconnect ends the session. Device credentials and raw power strings are excluded from Copy report.
 
-The handshake, encrypted MIoT v2 reads, optional two-second polling and brightness control are experimental. Unknown formats remain visible as raw text in Diagnostics. The chart currently expects a JSON object with OUT1 and OUT2 objects containing numeric volts and amps. That format is a hypothesis, pending a real response. The cable has not been tested with this implementation. Other writes and reset are disabled. App Intents metadata requires an Xcode build.
+The handshake, encrypted MIoT v2 reads, optional two-second polling and brightness control are experimental. Unknown formats remain visible as raw text in Diagnostics. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Save this CSV before disconnecting. Energy spans the current session. The cable has not been tested with this implementation. Other writes and reset are disabled. App Intents metadata requires an Xcode build.
 
 ## Passive capture
 

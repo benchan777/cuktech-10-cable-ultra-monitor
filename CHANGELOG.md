@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.4
+
+Add authenticated monitoring, Keychain storage and brightness control.
+
+Download **Cuktech-0.4-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`b7847992ba75f55b28fab189390271d20884557e668862c69d17fcd2d60346b6`
+
 ## 0.3
 
 Add passive Bluetooth capture.

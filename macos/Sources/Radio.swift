@@ -28,6 +28,17 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published var readings = [Int: String]()
   @Published var brightness: Int?
   @Published var live = Session()
+  @Published private(set) var input: Port?
+  @Published private(set) var output: Sample?
+  private var inputTime: Date?
+  private var freshness: Timer?
+  func expireReadings(at now: Date) {
+    if let time = inputTime, now.timeIntervalSince(time) >= 15 {
+      input = nil
+      inputTime = nil
+    }
+    if let sample = output, now.timeIntervalSince(sample.time) >= 15 { output = nil }
+  }
   @Published var sampling = false
   private var pendingKey: Bytes?
   private var login: Login?
@@ -352,6 +363,11 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   func endAccess() {
     deadline?.invalidate()
     poll?.invalidate()
+    freshness?.invalidate()
+    freshness = nil
+    input = nil
+    inputTime = nil
+    output = nil
     pendingKey = nil
     login = nil
     secure = nil
@@ -377,7 +393,17 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private func watchdog(_ stage: String) {
     deadline?.invalidate()
     deadline = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
-      self?.fail(stage + " timed out. Reconnect to retry.")
+      guard let self else { return }
+      if self.authorized, self.pendingOp == 2 {
+        self.busy = false
+        self.pendingOp = nil
+        self.wire["001A"] = nil
+        self.sampling = false
+        self.poll?.invalidate()
+        self.record("Read timed out. Still listening for power updates.")
+        return
+      }
+      self.fail(stage + " timed out. Reconnect to retry.")
     }
   }
   func forget() {
@@ -502,7 +528,11 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
             if hasKey { reconnectID = id } else { record("Keychain unavailable. Session only.") }
           }
           pendingKey = nil
-          request(240, [])
+          freshness = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.expireReadings(at: Date())
+          }
+          // Power arrives independently. Only ask for display brightness at startup.
+          request(2, [1, 2, 2, 0, 1, 16, 0])
         }
         return
       }
@@ -512,20 +542,19 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       wire[id] = channel
       for part in output.writes { write(id, part) }
       guard let encrypted = output.message, let frame = try secure?.read(encrypted) else { return }
-      if frame.opcode == 4 || frame.opcode == 7 { return }
+      if frame.opcode == 4 {
+        if frame.version == 2, let fields = frame.properties() { update(fields) }
+        return
+      }
+      if frame.opcode == 7 { return }
       guard frame.transaction == tid, let op = pendingOp else { return }
-      guard frame.version == 2, frame.opcode == (op == 240 ? 240 : op + 1) else {
+      guard frame.version == 2, frame.opcode == op + 1 else {
         fail("Unexpected MIoT version or reply")
         return
       }
       deadline?.invalidate()
       pendingOp = nil
       busy = false
-      if op == 240 {
-        record("MIoT v2 confirmed")
-        refresh()
-        return
-      }
       if op == 0 {
         let ok = frame.body == [1, 2, 2, 0, 0, 0]
         record(
@@ -533,32 +562,46 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         refresh()
         return
       }
-      guard let props = frame.properties() else { throw SessionError.invalid }
-      var fresh = [Int: String]()
-      var value: Int?
-      for item in props where item.key.service == 2 && item.status == 0 {
-        if item.key.id == 2, item.type == 1, item.bytes.count == 1, item.bytes[0] <= 100 {
-          value = Int(item.bytes[0])
-        }
-        if [5, 6, 12].contains(item.key.id), let text = item.string {
-          fresh[item.key.id] = String(text.prefix(512))
-        }
+      guard let props = frame.properties() else {
+        record("Unsupported read response. Still listening for power updates.")
+        return
       }
-      readings = fresh
-      brightness = value
-      if let sample = Sample.decodePower(fresh[6]) {
-        live.add(sample)
-        if live.samples.count > 3600 { live.samples.removeFirst() }
-      } else {
-        live = Session()
-      }
-      access = "Authenticated · last read " + Date().formatted(date: .omitted, time: .standard)
-      if !sampling { record("Read \(fresh.count) power fields") }
+      update(props)
     } catch {
       fail(
         authorized
           ? "Invalid or unverifiable device reply. Reconnect."
           : "Login failed. Check the device token and reconnect.")
+    }
+  }
+  private func update(_ fields: [SpecFrame.Result]) {
+    guard authorized else { return }
+    let now = Date()
+    expireReadings(at: now)
+    var power = [Int: String]()
+    for field in fields where field.key.service == 2 && field.status == 0 {
+      if field.key.id == 2, field.type == 1, field.bytes.count == 1, field.bytes[0] <= 100 {
+        brightness = Int(field.bytes[0])
+      }
+      if [5, 6, 12].contains(field.key.id), let text = field.string, text.utf8.count <= 512 {
+        power[field.key.id] = text
+      }
+    }
+    guard !power.isEmpty else { return }
+    readings.merge(power) { _, next in next }
+    if let raw = power[5], let port = CablePower(raw)?.input {
+      inputTime = now
+      input = port
+    }
+    var decoded = power[12].flatMap { CablePower($0)?.outputs(at: now) }
+    if decoded == nil, power[12] == nil { decoded = Sample.decodePower(power[6]) }
+    if var sample = decoded {
+      if let time = inputTime, abs(now.timeIntervalSince(time)) <= 2 { sample.input = input }
+      if live.samples.isEmpty { record("First output measurement received") }
+      output = sample
+      live.add(sample)
+      if live.samples.count > 3600 { live.samples.removeFirst() }
+      access = "Authenticated · output at " + now.formatted(date: .omitted, time: .standard)
     }
   }
   private func request(_ op: Int, _ body: Bytes) {

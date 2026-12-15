@@ -57,7 +57,7 @@ struct SpecFrame {
     var string: String? { type == 10 ? String(bytes: bytes, encoding: .utf8) : nil }
   }
   func properties() -> [Result]? {
-    guard opcode == 3, let count = body.first else { return nil }
+    guard (opcode == 3 || opcode == 4), let count = body.first, count > 0 else { return nil }
     var index = 1
     func number(_ width: Int) -> Int? {
       guard index + width <= body.count else { return nil }
@@ -66,7 +66,7 @@ struct SpecFrame {
     }
     var values = [Result]()
     for _ in 0..<Int(count) {
-      guard let s = number(1), let p = number(version), let status = number(2) else { return nil }
+      guard let s = number(1), let p = number(version), let status = (opcode == 4 ? 0 : number(2)) else { return nil }
       var type: Int?
       var bytes = [UInt8]()
       if status == 0 {
@@ -102,6 +102,7 @@ struct Port: Codable {
 struct Sample: Codable, Identifiable {
   let time: Date
   let one, two: Port
+  var input: Port? = nil
   var id: Date { time }
   var total: Double { one.watts + two.watts }
   static func example(_ time: Date, _ tick: Int) -> Sample {
@@ -123,16 +124,18 @@ struct Session: Codable, Identifiable {
     }
     samples.append(s)
   }
-  var csv: String {
+  var csv: String { exportCSV(live: false) }
+  func exportCSV(live: Bool) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W\n"
+    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W\n"
       + samples.map { s in
         let numbers = [
           s.one.volts, s.one.amps, s.one.watts, s.two.volts, s.two.amps, s.two.watts, s.total,
         ]
-        return "demo," + fmt.string(from: s.time) + ","
-          + numbers.map { String($0) }.joined(separator: ",") + "\n"
+        let input = s.input.map { [String($0.volts), String($0.amps), String($0.watts)] } ?? ["","",""]
+        let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input
+        return row.joined(separator: ",") + "\n"
       }.joined()
   }
 }
@@ -237,5 +240,36 @@ final class Capture {
         + "\n"
     }
     return text
+  }
+}
+
+// C2C615U power fields. Layout based on the community ESPHome component
+// tsunglung/esphome-cuktech-ble, revision 00c0d8f. Never parse raw GATT as telemetry.
+struct CablePower {
+  private let data: [UInt8]
+  init?(_ text: String) {
+    let hex = Array(text.utf8)
+    guard hex.count == 22, hex.allSatisfy({
+      (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+    }) else { return nil }
+    var bytes = [UInt8]()
+    for i in stride(from: 0, to: 22, by: 2) {
+      guard let byte = UInt8(String(decoding: hex[i..<(i+2)], as: UTF8.self), radix: 16)
+      else { return nil }
+      bytes.append(byte)
+    }
+    guard bytes.dropLast().reduce(UInt8(0), &+) == bytes.last else { return nil }
+    data = bytes
+  }
+  private func port(_ i: Int) -> Port? {
+    func scaled(_ n: Int) -> Double { Double(Int(data[n]) * 256 + Int(data[n+1])) / 1000 }
+    let v = scaled(i), a = scaled(i+2)
+    guard v <= 60, a <= 10, v * a <= 260 else { return nil }
+    return Port(volts: v, amps: a)
+  }
+  var input: Port? { port(5) }
+  func outputs(at time: Date) -> Sample? {
+    guard let a = port(1), let b = port(5) else { return nil }
+    return Sample(time: time, one: a, two: b)
   }
 }

@@ -81,12 +81,12 @@ final class Studio: ObservableObject {
       return false
     }
   }
-  func export(_ s: Session) {
+  func export(_ s: Session, live: Bool = false) {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.commaSeparatedText]
-    panel.nameFieldStringValue = "Cuktech-Demo.csv"
+    panel.nameFieldStringValue = live ? "Cuktech-Power.csv" : "Cuktech-Demo.csv"
     if panel.runModal() == .OK, let url = panel.url {
-      do { try s.csv.write(to: url, atomically: true, encoding: .utf8) } catch {
+      do { try s.exportCSV(live: live).write(to: url, atomically: true, encoding: .utf8) } catch {
         issue = error.localizedDescription
       }
     }

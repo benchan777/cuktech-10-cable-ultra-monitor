@@ -56,7 +56,7 @@ struct Curve: View {
   var body: some View {
     let end = samples.last?.time ?? Date()
     let start = end.addingTimeInterval(-Double(seconds))
-    let visible = samples.suffix(seconds + 1).filter { $0.time >= start }
+    let visible = samples.filter { $0.time >= start }
     VStack(spacing: 18) {
       HStack {
         Text("Power over time").font(.headline)
@@ -105,11 +105,11 @@ struct Monitor: View {
   @EnvironmentObject var radio: Radio
   var body: some View {
     let session = studio.demo ? studio.session : radio.live
-    let last = session.samples.last
+    let last = studio.demo ? session.samples.last : radio.output
     VStack(spacing: 16) {
       HStack(spacing: 30) {
         metric("Combined output", number(last?.total) + " W")
-        metric("Energy", number(last == nil ? nil : session.wattHours, 3) + " Wh")
+        metric("Energy", number(session.samples.isEmpty ? nil : session.wattHours, 3) + " Wh")
         Spacer()
         if studio.demo {
           Button("Save session") {
@@ -118,6 +118,7 @@ struct Monitor: View {
           }.disabled(last == nil)
           Button("Export CSV") { studio.export(studio.session) }.disabled(last == nil)
         } else {
+          metric("Input", number(radio.input?.watts) + " W")
           metric("Firmware", radio.firmware)
           metric("Signal", radio.signal.map { "\($0) dBm" } ?? "—")
         }
@@ -125,6 +126,18 @@ struct Monitor: View {
       HStack(spacing: 16) {
         PortView(title: "OUT1", color: aqua, reading: last?.one)
         PortView(title: "OUT2", color: gold, reading: last?.two)
+      }
+      if radio.authorized && !studio.demo {
+        HStack {
+          Label("Input", systemImage: "arrow.down.circle").foregroundStyle(aqua)
+          Text(number(radio.input?.volts, 2) + " V   " + number(radio.input?.amps, 2) + " A").monospacedDigit()
+          Spacer()
+          if last == nil {
+            Text(session.samples.isEmpty ? "Waiting for output data" : "No recent output data")
+              .foregroundStyle(.secondary)
+          }
+          Button("Export CSV") { studio.export(session, live: true) }.disabled(session.samples.isEmpty)
+        }
       }
       Curve(samples: session.samples)
       Label(

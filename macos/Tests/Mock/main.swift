@@ -70,13 +70,15 @@ precondition(r.authorized && !r.report.contains(testToken))
 func reply(_ n: Int, _ op: UInt8, _ payload: Bytes) throws {
   ack("001A")
   var frame = word(8192 + 5 + payload.count)
-  frame += word(n + 1)
+  frame += word(n < 4 ? n + 1 : 5)
   frame.append(op)
   frame += payload
   let sealed = try PacketCipher(keys.device, keys.deviceIV, n).seal(frame)
   push("001B", 0, word(n) + sealed)
 }
-try reply(0, 240, [])
+try reply(0, 3, [1, 2, 2, 0, 0, 0, 1, 16, 55])
+precondition(r.brightness == 55)
+r.refresh()
 try reply(1, 3, [1, 2, 2, 0, 0, 0, 1, 16, 60])
 precondition(r.brightness == 60)
 r.setBrightness(80)
@@ -84,7 +86,33 @@ try reply(2, 1, [1, 2, 2, 0, 0, 0])
 try reply(3, 3, [1, 2, 2, 0, 0, 0, 1, 16, 80])
 precondition(r.brightness == 80 && !r.busy)
 print("Authenticated mock transport and brightness read-back passed")
+func sendPower(_ n: Int, _ id: UInt8, _ text: String, inline: Bool) throws {
+  let frame: Bytes = [33,32,5,0,4,1,2,id,0,22,160] + Array(text.utf8)
+  let sealed = try PacketCipher(keys.device, keys.deviceIV, n).seal(frame)
+  let msg = word(n) + sealed
+  if inline { deliver("001B", [0,0,2,0] + msg) }
+  else { push("001B", 0, msg) }
+}
+r.refresh()
+let inputText = "000300ffff4e200fa0001e"
+let outputText = "004e200bb8232807d00053"
+try sendPower(4, 5, inputText, inline: true)
+precondition(r.input?.watts == 80 && r.output == nil && r.busy)
+try sendPower(5, 12, outputText, inline: false)
+precondition(r.output?.one.watts == 60 && r.output?.two.watts == 18 && r.busy)
+precondition(r.live.samples.last?.input?.watts == 80)
+precondition(!r.report.contains(outputText) && r.live.exportCSV(live:true).contains("cable,"))
+try reply(6, 3, [1, 2, 2, 0, 0, 0, 1, 16, 75])
+precondition(r.brightness == 75 && !r.busy && r.output?.total == 78)
+try sendPower(7, 12, "1" + outputText.dropFirst(), inline: true)
+precondition(r.live.samples.count == 1)
+r.expireReadings(at: Date().addingTimeInterval(16))
+precondition(r.input == nil && r.output == nil && r.live.samples.count == 1)
+try sendPower(8, 12, outputText, inline: true)
+precondition(r.output?.total == 78 && r.live.samples.count == 2)
+print("PASS • encrypted inline and fragmented notifications interleaved with refresh, stale readings, live CSV")
 r.centralManager(m, didDisconnectPeripheral: p, error: nil)
+precondition(r.output == nil && r.input == nil && r.live.samples.isEmpty)
 precondition(!r.connected && r.status.contains("Reconnecting"))
 r.stop()
 precondition(r.selected == nil && r.firmware == "—")

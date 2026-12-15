@@ -1,3 +1,5 @@
+import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 import UserNotifications
 
@@ -210,6 +212,24 @@ struct Diagnostics: View {
 struct AccessPanel: View {
   @EnvironmentObject var radio: Radio
   @State private var secret = ""
+  @State private var importIssue = false
+  private func importToken() {
+    let panel = NSOpenPanel()
+    panel.title = "Choose a text file containing only this cable’s token"
+    panel.allowedContentTypes = [.plainText]
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    secret = ""
+    importIssue = true
+    guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+          info.isRegularFile == true, let size = info.fileSize, (24...64).contains(size),
+          let file = try? FileHandle(forReadingFrom: url) else { return }
+    defer { try? file.close() }
+    guard let data = try? file.read(upToCount: 65), let token = singleToken(data) else { return }
+    secret = token
+    importIssue = false
+  }
   @State private var remember = false
   @State private var expanded = false
   var body: some View {
@@ -219,7 +239,7 @@ struct AccessPanel: View {
         Spacer()
         if radio.authorized {
           Button("Refresh") { radio.refresh() }.disabled(radio.busy)
-          Button(radio.sampling ? "Stop sampling" : "Sample every 2s") { radio.togglePolling() }
+          Button(radio.sampling ? "Stop polling" : "Poll every 2s") { radio.togglePolling() }
         } else if !radio.busy {
           Button(expanded ? "Hide" : "Authorize…") {
             expanded.toggle()
@@ -228,8 +248,8 @@ struct AccessPanel: View {
         }
         if radio.hasKey { Button("Forget saved key") { radio.forget() }.disabled(radio.busy) }
       }
-      if radio.authorized && !radio.readings.isEmpty && radio.live.samples.isEmpty {
-        Text("Power payload received. See Diagnostics for the undecoded fields.").foregroundStyle(
+      if radio.authorized && radio.readings[12] != nil && radio.live.samples.isEmpty {
+        Text("Output data could not be verified. See Diagnostics for the latest fields.").foregroundStyle(
           gold)
       }
       if expanded && !radio.authorized && !radio.busy {
@@ -238,6 +258,7 @@ struct AccessPanel: View {
         ).foregroundStyle(.secondary)
         HStack {
           SecureField("24 hexadecimal characters", text: $secret).textFieldStyle(.roundedBorder)
+          Button("Open token file…") { importToken() }
           Button("Authenticate") {
             radio.startLogin(secret, remember: remember)
             secret = ""
@@ -250,6 +271,10 @@ struct AccessPanel: View {
             }
           }
         }
+        if importIssue && secret.isEmpty {
+          Text("Choose a plain text file with just one 24-character hex token.").foregroundStyle(gold)
+        }
+        Text("Cuktech works locally. It cannot retrieve a token from your Xiaomi account.").font(.caption)
         Toggle("Save verified key in Keychain and reuse on reconnect", isOn: $remember)
       }
     }.card().onDisappear { secret = "" }

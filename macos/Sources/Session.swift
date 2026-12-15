@@ -259,3 +259,10 @@ enum Vault {
     static func forget(_ id: UUID) -> Bool { false }
   #endif
 }
+
+// One user-selected text file containing only the cable's Standard BLE token.
+func singleToken(_ data: Data) -> String? {
+  guard data.count <= 64, let text = String(data: data, encoding: .utf8),
+        hexToken(text) != nil else { return nil }
+  return text.trimmingCharacters(in: .whitespacesAndNewlines)
+}

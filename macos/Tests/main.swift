@@ -97,3 +97,30 @@ precondition(!trace.csv.contains("01 02 03 04 05 06"))
 for _ in 0..<12000 { trace.event("Buffer") }
 precondition(trace.rows.count<=12000 && trace.dropped>0)
 print("PASS • advertisement filtering, address masking and bounded capture")
+
+func powerField(_ values: [Int]) -> String {
+  var b: Bytes = [0]
+  for n in values { b += [UInt8(n/256), UInt8(n%256)] }
+  b += [0, b.reduce(UInt8(0), &+)]
+  return b.map { String(format: "%02X", $0) }.joined()
+}
+for (v1,a1,v2,a2,w) in [(0,0,0,0,0.0),(20000,3000,0,0,60.0),
+                         (0,0,9000,2000,18.0),(20000,3000,9000,2000,78.0)] {
+  let hex = powerField([v1,a1,v2,a2])
+  let event: Bytes = [33,32,1,0,4,1,2,12,0,22,160] + Array(hex.utf8)
+  let field = SpecFrame(event)!.properties()!.first!
+  precondition(field.key == Property(2,12) && field.string == hex)
+  precondition(CablePower(hex)?.outputs(at: Date())?.total == w)
+  precondition(CablePower(hex.lowercased())?.input?.watts == Double(v2*a2)/1e6)
+  precondition(CablePower("1" + hex.dropFirst()) == nil)
+  precondition(CablePower(String(hex.dropLast())) == nil)
+}
+precondition(CablePower(powerField([0,0,65535,0]))?.outputs(at: Date()) == nil)
+precondition(CablePower(String(repeating: "g", count: 22)) == nil)
+let tokenString = "0123456789abcdef01234567"
+precondition(singleToken(Data((tokenString + "\n").utf8)) == tokenString)
+for rejected in [tokenString + "\n" + tokenString, String(repeating: " ", count: 99) + tokenString,
+                 tokenString + "1", "invalid", "", "{\"token\":\"" + tokenString + "\"}"] {
+  precondition(singleToken(Data(rejected.utf8)) == nil)
+}
+print("PASS • four load states, power checksum and range, single-token import")

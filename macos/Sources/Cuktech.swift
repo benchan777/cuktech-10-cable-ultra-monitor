@@ -19,7 +19,7 @@ struct CuktechApp: App {
       if studio.demo {
         Text("Demo " + number(studio.session.samples.last?.total) + " W")
       } else {
-        if let sample = radio.live.samples.last {
+        if let sample = radio.output {
           Text(number(sample.total) + " W")
         } else {
           Image(systemName: radio.connected ? "bolt.circle.fill" : "bolt.circle")
@@ -41,7 +41,11 @@ struct QuickPanel: View {
         LabeledContent("OUT2", value: number(studio.session.samples.last?.two.watts) + " W")
       } else {
         Text(radio.status)
-        if let s = radio.live.samples.last {
+        if let input = radio.input {
+          LabeledContent("Input", value: number(input.watts) + " W")
+        }
+        if let s = radio.output {
+          LabeledContent("Combined", value: number(s.total) + " W")
           LabeledContent("OUT1", value: number(s.one.watts) + " W")
           LabeledContent("OUT2", value: number(s.two.watts) + " W")
         }
@@ -147,7 +151,7 @@ struct Dashboard: View {
               Label(
                 radio.connected
                   ? "Bluetooth is connected. Live power and settings require Xiaomi authentication."
-                  : "Scan, then choose Listen to capture Bluetooth data without signing in.",
+                  : "Choose Scan → Connect → Authorize for live power. Listen opens passive diagnostics.",
                 systemImage: radio.connected ? "lock" : "info.circle"
               ).foregroundStyle(.secondary)
             }
