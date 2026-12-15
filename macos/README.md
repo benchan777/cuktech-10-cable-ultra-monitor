@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.18.1 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.19 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -24,7 +24,7 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 
 ## Merge sessions
 
-In **Sessions**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
+In **Recordings**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
 Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. Time between separate recordings is marked as excluded, even for short gaps. It affects duration and coverage without adding energy. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
 
@@ -32,7 +32,11 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 ## Version 0.16
 
-Session energy groups live averages, totals for both outputs, energy by output and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
+The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Hover over the graph for exact readings.
+
+The monitor uses cyan for combined power, purple for session energy, blue for input power, green for input voltage and amber for input current.
+
+Session energy groups live averages, totals for both outputs and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
 
 On first launch, Cuktech migrates Sessions.json into individual compressed recordings in Current/Recordings-v1 under Application Support. The original file stays as a backup, including copies of any earlier sessions later deleted from the new history. History reads previews until you expand or export a recording. Periodic checkpoints and exports run in the background. Reset, rollover and disconnect wait for storage.
 
@@ -67,7 +71,7 @@ Click the pencil to name a recognized device. Names apply to the same USB vendor
 
 Automatic telemetry drives the monitor. Refresh requests one update of power and brightness. The recurring poll has been removed.
 
-Open Sampling under Session energy in Monitor or Sessions. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
+Open Sampling under Session energy in Monitor or Recordings. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
 
 Energy stays with the output that delivered it, including when the connected device changes ports. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
 
@@ -83,7 +87,7 @@ The monitor shows combined output in cyan, input in blue, efficiency in mint and
 
 The Monitor toolbar and range controls use SwiftUI glass. Appearance defaults to System. Settings lets you choose Light or Dark. The app respects macOS contrast, transparency and motion preferences. Hover over a chart to read the nearest sample for both ports. Its vertical range follows the visible peak. Gaps longer than five seconds break the curves.
 
-Sessions shows device names and small power charts. Expand each recording for measured energy, sampling and the full chart. Use the checkboxes or Select All, then Delete Selected. Review the count before confirming. The active recording is locked. The history lists each saved segment separately. Identifiers and names represent USB product pairs and may be shared across devices. Older sessions without identifiers show Unidentified device.
+Recordings shows device names and small power charts. Expand each recording for measured energy, sampling and the full chart. Use the checkboxes or Select All, then Delete Selected. Review the count before confirming. The active recording is locked. The history lists each saved segment separately. Identifiers and names represent USB product pairs and may be shared across devices. Older sessions without identifiers show Unidentified device.
 
 Settings includes connection and notification preferences. Use Device for firmware information and Keychain management.
 

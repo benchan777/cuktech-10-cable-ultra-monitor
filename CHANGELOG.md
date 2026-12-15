@@ -1,5 +1,18 @@
 # macOS release archive
 
+## 0.19
+
+- Find saved sessions and CSV import under Recordings. Existing recordings stay in place.
+- Collapse the shorter live graph with its chevron. The graph starts expanded and remembers your choice. Status and elapsed time stay visible while recording continues.
+- Hover for exact readings. Scroll to zoom, or choose a preset to reset the range. Saved graphs keep their original height.
+- The Monitor now uses the same five metric colors as Android in light and dark mode.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Automated checks passed. Physical Mac and cable testing remains pending.
+
+## SHA-256
+
+`06bf65b9056f55a95ca0569daa07f60315056e397f0e701a480eb6784c93e36c`
+
 ## 0.18.1
 
 - Set either Y-axis limit independently. Blank fields show Auto with the calculated value and follow the visible data. Setting both still fixes the entire scale.

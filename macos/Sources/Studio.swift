@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 enum Page: String, CaseIterable {
   case monitor = "Monitor"
-  case history = "Sessions"
+  case history = "Recordings"
   case details = "Settings"
   var symbol: String {
     switch self {

@@ -236,6 +236,26 @@ struct Curve:View {
   var reset:(()->Void)? = nil
   @AppStorage("graphKind") private var kind = GraphKind.power
   @State private var visible = true
+  @AppStorage("liveGraphExpanded") private var expanded = true
+  @EnvironmentObject private var radio: Radio
+  @EnvironmentObject private var studio: Studio
+  private var recordingBadge: some View {
+    let live = radio.connection == .live && !session.samples.isEmpty && !studio.demo
+    let status = studio.demo ? "Demo" : live ? "Recording" : radio.authorized ? "Waiting" : "Stopped"
+    return HStack(spacing:5) {
+      Circle().fill(live ? Ink.voltage : Color.secondary).frame(width:7,height:7)
+      Text(status).foregroundStyle(live ? Ink.voltage : Color.secondary)
+      Text(recordingTime(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary)
+    }.font(.caption.weight(.medium)).fixedSize()
+  }
+  private var disclosure:some View {
+    Button { expanded.toggle() } label: {
+      HStack {
+        Image(systemName: expanded ? "chevron.up" : "chevron.down").frame(width:20,height:24)
+        if !expanded { Text("Live graph").font(.headline) }
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel(expanded ? "Collapse live graph" : "Expand live graph")
+  }
   @State private var cache = PlotCache()
   @State private var span = 60.0
   @State private var showAll = true
@@ -255,7 +275,11 @@ struct Curve:View {
   private var empty:Bool { session.samples.isEmpty && session.signals.isEmpty }
   var body:some View {
     VStack(spacing:12) {
+      if !history && !expanded {
+        HStack { disclosure; Spacer(); recordingBadge }
+      } else {
       HStack(spacing:9) {
+        if !history { disclosure }
         Menu {
           Picker("Measurement",selection:$kind) {
             ForEach(GraphKind.allCases,id:\.self) { option in
@@ -271,14 +295,15 @@ struct Curve:View {
           }
         }
         Spacer(minLength:2)
+        if !history { recordingBadge }
         if let reset {
-          Button("Reset Session") { confirming = true }
+          Button { confirming = true } label: { Label("Reset Session",systemImage:"arrow.counterclockwise").labelStyle(.iconOnly) }.help("Reset Session")
             .buttonStyle(.glass).disabled(empty)
             .confirmationDialog("Save this recording and start a new session?",isPresented:$confirming,titleVisibility:.visible) {
               Button("Save and Reset") { reset() }
               Button("Cancel",role:.cancel) {}
             } message: {
-              Text("The current recording will be saved in Sessions. All energy totals, sampling statistics and graphs will start over. The cable stays connected and authenticated.")
+              Text("The current recording will be saved in Recordings. All energy totals, sampling statistics and graphs will start over. The cable stays connected and authenticated.")
             }
         }
         if let export {
@@ -294,13 +319,14 @@ struct Curve:View {
       }
       if visible {
       let plot = cache.get(session,kind,seconds)
-      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1).equatable()
+      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history).equatable()
         .id(kind)
         .background {
           if reset != nil { WheelZoom { steps in span = LiveZoom.adjust(span,steps:steps) } }
         }
         .accessibilityHint(reset == nil ? "" : "Scroll over the plot to zoom. Select a range to reset.")
-      } else { Color.clear.frame(height:190) }
+      } else { Color.clear.frame(height:history ? 190 : 148) }
+      }
     }.card()
       .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeOcclusionStateNotification)) { event in
         guard let window = event.object as? NSWindow, window.title == "Cuktech" else { return }
@@ -312,8 +338,9 @@ struct Curve:View {
 struct MeasurementPlot:View,Equatable {
   let key:PlotKey
   let rendered:[GraphRow]
-  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key }
+  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.history == rhs.history }
   let window:GraphWindow
+  let history:Bool
   @State private var pointer:Date?
   @Environment(\.accessibilityReduceMotion) var reduce
   @Environment(\.colorSchemeContrast) var contrast
@@ -358,7 +385,7 @@ struct MeasurementPlot:View,Equatable {
           pointer = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self)
         }
       }
-    }.frame(height:190)
+    }.frame(height:history ? 190 : 148)
       .animation(reduce || pointer != nil ? nil : .easeOut(duration:0.2),value:window.end)
       .overlay {
         if window.rows.isEmpty {
@@ -392,7 +419,7 @@ struct Monitor: View {
       HStack(spacing: 16) {
         metric("Combined output", number(last?.total), Ink.output, watts:true)
         Divider()
-        metric("Session energy",number(session.wattHours,3) + " Wh",Ink.output)
+        metric("Session energy",number(session.wattHours,3) + " Wh",Ink.energy)
         if studio.demo {
           Button("Save session") { studio.saveSession(); studio.page = .history }.disabled(last == nil)
           Button("Export CSV") { studio.export(studio.session) }.disabled(last == nil)
@@ -400,9 +427,9 @@ struct Monitor: View {
           Divider()
           metric("Input", number(radio.input?.watts), Ink.input, watts:true)
           Divider()
-          metric("Input voltage", number(radio.input?.volts,2) + " V", Ink.input)
+          metric("Input voltage", number(radio.input?.volts,2) + " V", Ink.voltage)
           Divider()
-          metric("Input current", number(radio.input?.amps,2) + " A", Ink.input)
+          metric("Input current", number(radio.input?.amps,2) + " A", Ink.current)
         }
       }.fixedSize(horizontal:false,vertical:true).card()
       HStack(spacing: 16) {
@@ -435,8 +462,11 @@ struct Monitor: View {
 }
 
 enum Ink {
-  static let output = adaptive(Color(red:0.28, green:0.87, blue:0.90),0,0.41,0.47)
-  static let input = adaptive(Color(red:0.58, green:0.71, blue:1),0.21,0.32,0.76)
+  static let output = adaptive(Midnight.rgb(0x40D9E0),0.0/255,98.0/255,112.0/255)
+  static let energy = adaptive(Midnight.rgb(0xBE9AFF),103.0/255,53.0/255,162.0/255)
+  static let input = adaptive(Midnight.rgb(0x85B4FF),36.0/255,78.0/255,176.0/255)
+  static let voltage = adaptive(Midnight.rgb(0x52E5AA),0.0/255,101.0/255,59.0/255)
+  static let current = adaptive(Midnight.rgb(0xFFBD59),133.0/255,73.0/255,0.0/255)
   static let efficiency = adaptive(Color(red:0.40, green:0.90, blue:0.68),0.01,0.42,0.26)
   static let loss = adaptive(Color(red:1, green:0.75, blue:0.38),0.62,0.31,0.01)
 }

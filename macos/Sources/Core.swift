@@ -648,3 +648,9 @@ final class PlotCache {
 func historyRanges(_ duration: Double) -> [Int] {
   [60,300,900].filter { Double($0) < duration } + [0]
 }
+
+func recordingTime(_ duration: Double) -> String {
+  let t = max(0,Int(duration))
+  return t < 3600 ? String(format:"%02d:%02d",t/60,t%60)
+    : String(format:"%d:%02d:%02d",t/3600,t/60%60,t%60)
+}

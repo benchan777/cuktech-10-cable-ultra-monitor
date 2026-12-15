@@ -1,5 +1,8 @@
 import Foundation
 
+precondition(recordingTime(0) == "00:00")
+precondition(recordingTime(3599.99) == "59:59")
+precondition(recordingTime(3601) == "1:00:01")
 let advert = Data([0x10, 0x59, 0xcf, 0x76, 0, 1, 2, 3, 4, 5, 6])
 let b = Beacon(advert)!
 precondition(b.matches && b.version == 5 && b.registered && b.auth == "Standard")
