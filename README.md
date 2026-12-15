@@ -13,3 +13,5 @@ See the [macOS guide](macos/README.md) for setup, building and testing. Keep dev
 ## History
 
 The version commits were reconstructed from saved project snapshots and original app archives. Commit dates reflect the import. The first two builds were called Current.
+
+The v0.2 tag records the app archive only. Its source was unavailable, so the macOS folder at that tag retains v0.1.1.

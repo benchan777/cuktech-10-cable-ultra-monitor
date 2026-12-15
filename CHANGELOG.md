@@ -1,5 +1,17 @@
 # macOS release archive
 
+## 0.2
+
+Rename Current to Cuktech and update the app icon.
+
+Download **Cuktech-0.2-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+**Binary archive only.** The original 0.2 source snapshot is missing. The macos directory still contains the 0.1.1 baseline. The next available source is 0.3.
+
+SHA-256
+
+`d5baba02472e189198b0896ed971fd9067d5dde5fdca4089133de87df638ba7e`
+
 ## 0.1.1
 
 Lower the macOS requirement to 27.2.1.
