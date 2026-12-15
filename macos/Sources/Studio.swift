@@ -94,15 +94,3 @@ final class Studio: ObservableObject {
     }
   }
 }
-
-extension Studio {
-  func exportCapture(_ capture: Capture) {
-    let panel = NSSavePanel()
-    panel.allowedContentTypes = [.commaSeparatedText]
-    panel.nameFieldStringValue = "Cuktech-Capture.csv"
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    do { try capture.csv.write(to: url, atomically: true, encoding: .utf8) } catch {
-      issue = error.localizedDescription
-    }
-  }
-}

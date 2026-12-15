@@ -183,9 +183,7 @@ struct PreferencesPanel: View {
   @AppStorage("appearance") private var appearance = "System"
   @AppStorage("prefs.device") private var device = false
   @AppStorage("prefs.key") private var keyOpen = false
-  @AppStorage("prefs.logs") private var logs = false
-  @AppStorage("prefs.tools") private var showTools = false
-  @AppStorage("prefs.telemetry") private var telemetry = false
+  @State private var logs = false
   @State private var confirmForget = false
   private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
     VStack(alignment:.leading,spacing:8) {
@@ -232,41 +230,23 @@ struct PreferencesPanel: View {
 
       }.toggleStyle(.switch)
       devicePanel
-      section("Measurements","waveform.path.ecg") { MeasurementTools() }
-      section("Advanced","wrench.and.screwdriver") {
-        DisclosureGroup("Diagnostics & logs",isExpanded:$logs) {
-          if logs { diagnosticsBody }
-        }
-        Divider()
-      DisclosureGroup("Troubleshooting tools", isExpanded: $showTools) {
-        VStack(alignment: .leading, spacing: 12) {
-      if radio.authorized {
-      VStack(alignment: .leading, spacing: 10) {
-        Text("Setting checks").font(.headline)
-        Text("Manual only means automatic checks are paused after repeated timeouts. Retry probes a single setting without changing it.").foregroundStyle(TileInk.secondary)
-        ForEach(Property.settings, id: \.self) { key in
-          HStack {
-            Text(key.title)
-            Text(key.label).font(.caption).foregroundStyle(TileInk.secondary)
-            Spacer()
-            Text(radio.results[key] ?? "Unchecked")
-              .foregroundStyle(radio.settings[key] == nil || ["Mismatch","Changed"].contains(radio.results[key] ?? "") ? gold : aqua)
-            Button("Retry") { radio.retrySetting(key) }.controlSize(.small).disabled(radio.busy)
-          }
-        }
-        Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(TileInk.secondary)
+      MeasurementTools().card()
+      DisclosureGroup(isExpanded:$logs) {
+        if logs { diagnosticsBody.padding(.top,10) }
+      } label: {
+        Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
-      }
-          if !studio.demo {
-            Button("Start demo") { radio.stop(); studio.startDemo(); studio.page = .monitor }
-              .disabled(radio.selected != nil || radio.listening != nil)
-            PassivePanel()
-          } else { Button("Exit demo") { studio.stopDemo() } }
-        }.padding(.top,10)
-
+      section("About","info.circle") {
+        LabeledContent("Cuktech for macOS",value:"0.14")
+        Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
+        #if DEBUG
+        if studio.demo { Button("Exit demo") { studio.stopDemo() } }
+        else {
+          Button("Start demo") { radio.stop(); studio.startDemo(); studio.page = .monitor }
+            .disabled(radio.selected != nil)
         }
-      }.onAppear { if radio.listening != nil { showTools = true } }
-        .onChange(of:radio.listening) { _,id in if id != nil { showTools = true } }
+        #endif
+      }
     }
   }
   private var devicePanel:some View {
@@ -284,21 +264,11 @@ struct PreferencesPanel: View {
             "MiBeacon",
             value: "v\(b.version) · \(b.auth) · " + (b.registered ? "Registered" : "Unregistered"))
         }
-      ForEach(radio.services.keys.sorted(), id: \.self) { key in
-        VStack(alignment: .leading, spacing: 9) {
-          Text(key == "FE95" ? "FE95  ·  Xiaomi" : key).foregroundStyle(aqua)
-          ForEach(radio.services[key] ?? [], id: \.self) {
-            Text($0).font(.system(.callout, design: .monospaced))
-          }
-        }.card()
-      }
-
         }.padding(.top,8)
       } label: { LabeledContent("Cable information",value:"C2C615U") }
       Divider()
       HStack {
         LabeledContent("Firmware",value:radio.firmware)
-        Button { radio.readFirmware() } label: { Image(systemName:"arrow.clockwise") }.disabled(!radio.connected).help("Read firmware")
       }
       Divider()
       DisclosureGroup(isExpanded:$keyOpen) {
@@ -326,40 +296,23 @@ struct PreferencesPanel: View {
           NSPasteboard.general.setString(radio.report, forType: .string)
         }
       }
-      if !radio.packetStats.isEmpty {
-        VStack(alignment: .leading, spacing: 8) {
-          Text("Packet summary").font(.headline)
-          ForEach(radio.packetStats.keys.sorted(), id: \.self) { name in
-            LabeledContent(name, value: String(radio.packetStats[name] ?? 0))
-          }
-        }.card()
-      }
       if radio.authorized {
-        VStack(alignment: .leading, spacing: 10) {
-      DisclosureGroup("Unidentified telemetry · local only",isExpanded:$telemetry) {
-        VStack(alignment:.leading,spacing:8) {
-          Text("Zero-based byte positions that changed during this connection. Known power, battery and USB fields are omitted from decoded packets. No extra reads are sent.")
-            .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
-          if radio.telemetry.isEmpty { Text("Waiting for telemetry") }
-          ForEach(radio.telemetry.keys.sorted(),id: \.self) { key in
-            LabeledContent(key,value:radio.telemetry[key] ?? "").monospacedDigit()
+        Text("Screen lock checks").font(.headline)
+        Text("These checks only read settings. Firmware 2.1.1_0016 may not respond.").foregroundStyle(TileInk.secondary)
+        ForEach([Property.lock, Property.page], id: \.self) { key in
+          HStack {
+            Text(key.title)
+            Spacer()
+            Text(radio.results[key] ?? "Unchecked").foregroundStyle(TileInk.secondary)
+            Button("Read") { radio.retrySetting(key) }.disabled(radio.busy)
           }
-        }.padding(.top,8)
-      }
-          Text("Power fields  ·  local only").font(.headline)
-          Text("Excluded from Copy report. Unknown formats stay unconverted.").foregroundStyle(TileInk.secondary)
-          ForEach([5, 6, 12], id: \.self) { key in
-            Text("2." + String(key) + "    " + (radio.readings[key] ?? "Unavailable")).font(
-              .body.monospaced()
-            ).textSelection(.enabled)
-          }
-        }.card()
+        }
       }
       VStack(alignment: .leading, spacing: 12) {
         HStack {
           Text("Connection log · 600 recent events").font(.headline)
           Spacer()
-          Button("Clear") { radio.log = []; radio.packetStats = [:] }
+          Button("Clear log") { radio.log = []; radio.packetStats = [:] }
         }
         Text(radio.log.isEmpty ? "No events" : radio.log.reversed().joined(separator: "\n")).font(
           .system(.callout, design: .monospaced)
@@ -423,109 +376,6 @@ struct AccessPanel: View {
         Toggle("Save verified key in Keychain and reuse on reconnect", isOn: $remember)
       }
     }.card().onDisappear { secret = "" }
-  }
-}
-
-struct PassivePanel: View {
-  @EnvironmentObject var radio: Radio
-  @EnvironmentObject var studio: Studio
-  @State private var copied = false
-  var body: some View {
-    let trace = radio.capture
-    let active = radio.listening != nil
-    let _ = radio.updates
-    VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        Label("Passive capture", systemImage: "waveform.path.ecg").font(.title2.bold())
-        Spacer()
-        if active { Button("End capture") { radio.stop() } }
-        if !trace.rows.isEmpty {
-          Button(copied ? "Copied" : "Copy CSV") {
-            NSPasteboard.general.clearContents()
-            copied = NSPasteboard.general.setString(trace.csv, forType: .string)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-          }
-          Button("Save CSV") { studio.exportCapture(trace) }
-        }
-      }
-      if !active {
-        Text(
-          radio.selected != nil
-            ? "Disconnect first, then scan and choose Listen."
-            : "Scan and choose Listen beside your cable. Starting a new capture replaces the previous one."
-        ).foregroundStyle(TileInk.secondary)
-      } else {
-        Text(
-          radio.connected
-            ? "Mark each load again while connected. The cable may be silent until it receives a request."
-            : "Keep the cable powered. Mark each load and wait about 15 seconds. Then choose Connect & listen above."
-        ).foregroundStyle(TileInk.secondary)
-        HStack {
-          Text("Mark load").bold()
-          ForEach(Capture.loads, id: \.self) { load in
-            Button(load) { radio.mark(load) }.buttonStyle(.borderedProminent)
-              .tint(trace.load == load ? aqua : Color.gray.opacity(0.4))
-          }
-          Spacer()
-          Text("Marked  ·  " + trace.load).foregroundStyle(aqua)
-        }
-      }
-      HStack(spacing: 24) {
-        Label("\(trace.ads) advertisements", systemImage: "antenna.radiowaves.left.and.right")
-        Label("\(trace.notifications) notifications", systemImage: "waveform")
-        Text("\(trace.rows.count) rows").foregroundStyle(TileInk.secondary)
-      }.monospacedDigit()
-      if radio.connected && active {
-        HStack {
-          ForEach(radio.subscribed.keys.sorted(), id: \.self) { id in
-            Text(id + "  " + (radio.subscribed[id] ?? "—")).font(.caption.monospaced())
-              .foregroundStyle(radio.subscribed[id] == "On" ? aqua : gold)
-          }
-        }
-      }
-      if trace.dropped > 0 {
-        Text("Buffer rolled over. \(trace.dropped) earlier rows omitted.").foregroundStyle(gold)
-      }
-      Text(
-        "No login or charging commands. Connecting enables Bluetooth notifications and reads accessible data. CSV includes device payloads. Review it before sharing."
-      ).font(.callout).foregroundStyle(TileInk.secondary)
-    }.card()
-    if !trace.latest.isEmpty {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Latest payloads").font(.headline)
-        Text(
-          "Byte positions start at zero. Changes exclude the MiBeacon counter and masked address. A change alone cannot establish wattage."
-        ).foregroundStyle(TileInk.secondary)
-        ForEach(trace.latest.keys.sorted(), id: \.self) { key in
-          if let row = trace.latest[key] {
-            Divider()
-            HStack {
-              Text(key).bold().foregroundStyle(aqua)
-              Spacer()
-              Text(
-                "\(trace.packets[key,default:0]) samples  ·  \(trace.changes[key,default:0]) changes"
-              )
-            }
-            Text(row.hex).font(.body.monospaced()).textSelection(.enabled)
-            Text(row.change).font(.callout).foregroundStyle(TileInk.secondary)
-          }
-        }
-      }.card()
-    }
-    if !trace.rows.isEmpty {
-      VStack(alignment: .leading, spacing: 8) {
-        Text("Recent activity").font(.headline)
-        ForEach(Array(trace.rows.suffix(12).reversed())) { row in
-          HStack {
-            Text(row.date.formatted(date: .omitted, time: .standard)).foregroundStyle(TileInk.secondary)
-            Text(row.load).foregroundStyle(gold)
-            Text(row.source)
-            Text(row.source == "Event" ? row.hex : row.change).lineLimit(1).foregroundStyle(
-              .secondary)
-          }.font(.callout.monospaced())
-        }
-      }.card()
-    }
   }
 }
 
@@ -689,13 +539,8 @@ struct SamplingSummary: View {
 struct MeasurementTools: View {
   @EnvironmentObject var radio: Radio
   @State private var draft = [1.0,1.0]
-  @AppStorage("prefs.sampling") private var sampling = false
   @AppStorage("prefs.calibration") private var calibration = false
   var body:some View {
-    DisclosureGroup("Sampling statistics",isExpanded:$sampling) {
-      SamplingSummary(session:radio.live).padding(.top,8)
-    }
-    Divider()
     DisclosureGroup("Output calibration" + (radio.factors == [1,1] ? "" : " · Active"),isExpanded:$calibration) {
       if radio.authorized {
         VStack(alignment:.leading,spacing:10) {

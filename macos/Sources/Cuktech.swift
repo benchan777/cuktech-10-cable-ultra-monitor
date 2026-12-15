@@ -90,7 +90,7 @@ struct Dashboard: View {
         else { ConnectionMenu() }
         if !studio.demo {
           if radio.selected != nil || radio.scanning {
-            Button(radio.listening != nil ? "Stop" : (radio.connected ? "Disconnect" : "Stop")) {
+            Button(radio.connected ? "Disconnect" : "Stop") {
               radio.stop()
             }
           } else {
@@ -137,20 +137,10 @@ struct Dashboard: View {
                 Text(device.beacon == nil ? "Name only" : "Product 30415")
                 Spacer()
                 Text("\(device.signal) dBm")
-                if radio.listening == nil {
-                  if studio.page == .details {
-                    Button("Listen") { radio.listen(device) }.disabled(device.beacon?.matches != true)
-                  }
                   Button("Connect") {
                     radio.connect(device)
                     studio.page = .monitor
                   }
-                } else if radio.listening == device.id {
-                  Button("Connect & listen") {
-                    radio.connect(device)
-                    studio.page = .details
-                  }.buttonStyle(.borderedProminent)
-                }
               }.card()
             }
           }
@@ -158,8 +148,6 @@ struct Dashboard: View {
             Label(
               "Demo • Simulated values only. Save samples before exiting.", systemImage: "flask"
             ).foregroundStyle(gold)
-          } else if radio.listening != nil {
-            if studio.page != .details { Button("View passive capture") { studio.page = .details } }
           } else if studio.page == .monitor {
             if radio.connected && !radio.authorized {
               AccessPanel().id(radio.selected?.id)
@@ -189,7 +177,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.13").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.14").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)
@@ -243,7 +231,7 @@ struct ConnectionMenu: View {
             Divider()
             Button { radio.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise") }
               .disabled(radio.busy)
-          } else if radio.connected && radio.listening == nil {
+          } else if radio.connected {
             Text(radio.access)
             Button("Open authorization") {
               open = false

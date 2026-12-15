@@ -17,7 +17,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published var scanning = false
   @Published var firmware = "—"
   @Published var signal: Int?
-  @Published var services = [String: [String]]()
   @Published var log = [String]()
   @Published var retry = UserDefaults.standard.object(forKey:"reconnect") as? Bool ?? true { didSet { UserDefaults.standard.set(retry,forKey:"reconnect") } }
   @Published var alerts = UserDefaults.standard.bool(forKey:"disconnectAlerts") { didSet { UserDefaults.standard.set(alerts,forKey:"disconnectAlerts") } }
@@ -31,10 +30,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     case live = "Connected", stale = "Readings stale", failed = "Authentication failed"
     case waiting = "Waiting for data", connecting = "Connecting", retrying = "Reconnecting"
     case login = "Authenticating", needsKey = "Authorize", offline = "Disconnected"
-    case scanning = "Scanning", listening = "Listening"
+    case scanning = "Scanning"
   }
   var connection: Connection {
-    if listening != nil { return .listening }
     if !connected {
       if status.hasPrefix("Reconnecting") { return .retrying }
       if selected != nil { return .connecting }
@@ -50,7 +48,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     return strength >= -55 ? 4 : strength >= -67 ? 3 : strength >= -80 ? 2 : 1
   }
   @Published var hasKey = false
-  @Published var readings = [Int: String]()
   @Published var brightness: Int?
   @Published var live = Session()
   @Published private(set) var input: Port?
@@ -70,28 +67,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     rolling = RollingPower()
     powerRatio = nil
     record("Output calibration updated for subsequent samples")
-  }
-  @Published private(set) var telemetry = [String:String]()
-  private var previousBytes = [String:[UInt8]]()
-  private var changedBytes = [String:Set<Int>]()
-  private func inspect(_ field: SpecFrame.Result) {
-    let key = field.key.label
-    guard field.bytes.count <= 256, telemetry.count < 64 || telemetry[key] != nil else { return }
-    var data = field.bytes
-    var offsets = Array(data.indices)
-    if field.key.service == 2, [5,9,12].contains(field.key.id), let text = field.string,
-       let packet = CablePower.checked(text,length:field.key.id == 9 ? 14 : 11) {
-      data = packet
-      offsets = field.key.id == 9 ? [0,5,6,11,12] : field.key.id == 5 ? [0,2,9] : [0,9]
-    }
-    if let prior = previousBytes[key] {
-      for i in offsets where prior.indices.contains(i) && prior[i] != data[i] {
-        changedBytes[key,default:[]].insert(i)
-      }
-    }
-    previousBytes[key] = data
-    let changes = (changedBytes[key] ?? []).sorted().map { String($0) }.joined(separator:", ")
-    telemetry[key] = String(data.count) + " B  ·  Changed offsets " + (changes.isEmpty ? "—" : changes)
   }
   private var freshness: Timer?
   func expireReadings(at now: Date) {
@@ -173,7 +148,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   var usb: [String?] { sockets.map { $0.attached == false ? nil : $0.id } }
   var battery: [Int?] { sockets.map { $0.level } }
   @Published var results = [Property:String]()
-  @Published var packetStats = [String:Int]()
+  var packetStats = [String:Int]()
   @Published var cached = [Property:Int]()
   private var newest = [Property:Int]()
   private var background: Timer?
@@ -234,13 +209,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }()
   private var pendingOp: Int?
   private var reconnectID: UUID?
-  @Published var listening: UUID?
-  @Published var capture = Capture()
-  @Published var subscribed = [String: String]()
-  @Published var updates = 0
-  private var observeChars = [String: CBCharacteristic]()
-  private var pendingReads = Set<String>()
-  private let vendor = "EFCDAB89-6745-2301-EFCD-AB8967452301"
   private var central: CBCentralManager?
   private var interval: Timer?
   private var timeout: Timer?
@@ -248,21 +216,20 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var attempts = 0
   private var wantsScan = false
   private var wanted: UUID?
+  private let endpoints = ["0010", "0019", "001A", "001B"]
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.13 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.14 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
-    for key in services.keys.sorted() { lines += [key] + (services[key] ?? []) }
     lines.append(access)
     lines.append(live.stats)
     lines.append(String(format:"Coverage %.1f%% • %d estimated intervals • %d excluded • %.2f s excluded",live.coverage ?? 0,live.shortGaps,live.gaps-live.shortGaps,live.skipped))
     for key in Property.settings {
       if let status = results[key] { lines.append("Setting " + key.label + " • " + status) }
     }
-    for name in packetStats.keys.sorted() { lines.append(name + " • " + String(packetStats[name] ?? 0)) }
     return (lines + log).joined(separator: "\n")
   }
   func record(_ text: String) {
@@ -314,19 +281,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     let data = (ad[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data])?[mi]
     let beacon = data.flatMap { Beacon($0) }
     let name = ad[CBAdvertisementDataLocalNameKey] as? String ?? p.name
-    guard beacon?.matches ?? (name == "C2C615U" || listening == p.identifier) else { return }
-    if let id = listening {
-      guard p.identifier == id else { return }
-      var fields = [String: Data]()
-      for (key, value) in (ad[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data]) ?? [:] {
-        fields[key.uuidString] = value
-      }
-      if let manufacturer = ad[CBAdvertisementDataManufacturerDataKey] as? Data {
-        fields["Manufacturer"] = manufacturer
-      }
-      capture.advertisement(fields)
-      updates &+= 1
-    }
+    guard beacon?.matches ?? (name == "C2C615U") else { return }
     let idx = devices.firstIndex { $0.id == p.identifier }
     let item = Nearby(
       peripheral: p, beacon: beacon ?? idx.flatMap { devices[$0].beacon }, signal: rssi.intValue)
@@ -340,14 +295,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   func connect(_ item: Nearby) {
     guard central?.state == .poweredOn, !connected else { return }
-    if let id = listening {
-      guard item.id == id else { return }
-      capture.event("Connecting for notifications")
-    }
     central?.stopScan()
     wantsScan = false
     scanning = false
-    if listening == nil { reconnectID = item.id }
+    reconnectID = item.id
     wanted = item.id
     selected = item
     signal = item.signal
@@ -361,13 +312,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     }
   }
   private func clearLink() {
-    if listening != nil {
-      capture.event("Link closed")
-      updates &+= 1
-    }
-    observeChars = [:]
-    pendingReads = []
-    subscribed = [:]
     endAccess()
     chars = [:]
     hasKey = false
@@ -379,14 +323,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     firmware = "—"
     fw = nil
     signal = nil
-    services = [:]
   }
   func stop() {
-    if listening != nil {
-      capture.event("Stopped")
-      listening = nil
-      updates &+= 1
-    }
     reconnectID = nil
     wanted = nil
     wantsScan = false
@@ -407,13 +345,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     timeout?.invalidate()
     connected = true
     attempts = 0
-    state(listening == nil ? "Connected · read only" : "Listening · connected")
-    if listening != nil {
-      capture.event("Connected")
-      updates &+= 1
-    }
+    state("Connected · read only")
     p.delegate = self
-    p.discoverServices(nil)
+    p.discoverServices([mi])
     p.readRSSI()
     interval = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak p] _ in
       p?.readRSSI()
@@ -469,59 +403,33 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       record("Service discovery failed. Reconnect to retry.")
       return
     }
-    for service in p.services ?? [] {
-      services[service.uuid.uuidString] = []
-      p.discoverCharacteristics(nil, for: service)
+    guard let service = p.services?.first(where: { $0.uuid == mi }) else {
+      record("Expected Xiaomi service missing")
+      return
     }
-    if services["FE95"] == nil { record("Expected Xiaomi service missing") }
+    p.discoverCharacteristics((endpoints + ["0004"]).map { CBUUID(string:$0) }, for:service)
   }
   func peripheral(
     _ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
   ) {
     guard wanted == p.identifier, connected else { return }
-    let key = service.uuid.uuidString
+    guard service.uuid == mi else { return }
     guard error == nil else {
-      record("Discovery failed for " + key)
+      record("Characteristic discovery failed")
       return
     }
-    let flags: [(CBCharacteristicProperties, String)] = [
-      (.read, "read"), (.notify, "notify"), (.indicate, "indicate"), (.write, "write"),
-      (.writeWithoutResponse, "write NR"),
-    ]
-    var rows = [String]()
     for c in service.characteristics ?? [] {
-      if service.uuid == mi { chars[c.uuid.uuidString] = c }
-      if listening != nil {
-        let uuid = c.uuid.uuidString
-        if (key == "FE95" && ["0005", "001A", "001B", "001C"].contains(uuid))
-          || (key == vendor && [vendor, "5F01"].contains(uuid))
-        {
-          let label = uuid == vendor ? "Vendor" : uuid
-          observeChars[label] = c
-          if c.properties.contains(.notify) || c.properties.contains(.indicate) {
-            subscribed[label] = "Pending"
-            p.setNotifyValue(true, for: c)
-          } else if c.properties.contains(.read) {
-            snapshot(label)
-          }
-        }
-      }
-      let codes = flags.filter { c.properties.contains($0.0) }.map { $0.1 }
-      rows.append(c.uuid.uuidString + "   " + codes.joined(separator: " · "))
+      chars[c.uuid.uuidString] = c
       if service.uuid == mi && c.uuid == CBUUID(string: "0004") && c.properties.contains(.read) {
         fw = c
         readFirmware()
       }
     }
-    services[key] = rows
-    if service.uuid == mi && listening == nil {
-      hasKey = Vault.load(p.identifier) != nil
-      record(hasKey ? "Keychain item available" : "No accessible saved key")
-      if reconnectID == p.identifier, hasKey { startLogin("", remember: true) }
-    }
-    record("\(key) • \(rows.count) characteristics")
+    hasKey = Vault.load(p.identifier) != nil
+    record(hasKey ? "Keychain item available" : "No accessible saved key")
+    if reconnectID == p.identifier, hasKey { startLogin("", remember: true) }
   }
-  func readFirmware() {
+  private func readFirmware() {
     guard let fw, connected else {
       record("Firmware characteristic unavailable")
       return
@@ -530,23 +438,11 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
     guard wanted == p.identifier, connected else { return }
-    if listening == p.identifier, let id = observeChars.first(where: { $0.value === c })?.key {
-      let read = pendingReads.remove(id) != nil
-      if let error {
-        capture.event("Data error " + id + " code " + String((error as NSError).code))
-      } else if let data = c.value {
-        capture.sample((read ? (c.isNotifying ? "Sample " : "Read ") : "Notify ") + id, data)
-      } else {
-        capture.event("No value " + id)
-      }
-      updates &+= 1
-      return
-    }
     if c !== fw {
       guard chars[c.uuid.uuidString] === c, login != nil || secure != nil else { return }
       guard error == nil, let data = c.value else {
         if authorized {
-          record("Notification error • " + c.uuid.uuidString + " • code " + String((error as NSError?)?.code ?? -1))
+          record("Notification error • code " + String((error as NSError?)?.code ?? -1))
           return
         }
         fail("Notification failed")
@@ -571,9 +467,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     retrying = false
     background?.invalidate()
     cacheID = nil
-    telemetry = [:]
-    previousBytes = [:]
-    changedBytes = [:]
     factors = [1,1]
     origin = .now
     inputTick = nil
@@ -610,7 +503,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     queue = []
     subscriptions = []
     pendingOp = nil
-    readings = [:]
     brightness = nil
     live = Session()
   }
@@ -679,7 +571,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     }
   }
   func startLogin(_ text: String, remember: Bool) {
-    guard listening == nil, connected, !busy, !authorized, let item = selected,
+    guard connected, !busy, !authorized, let item = selected,
       let beacon = item.beacon,
       beacon.matches, beacon.mode == 2, beacon.registered
     else { return }
@@ -687,7 +579,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       access = "Enter the 24 hexadecimal characters of the device token."
       return
     }
-    let endpoints = ["0010", "0019", "001A", "001B"]
     guard
       endpoints.allSatisfy({
         chars[$0]?.properties.contains([.notify, .writeWithoutResponse]) == true
@@ -714,16 +605,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   func peripheral(
     _ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?
   ) {
-    if listening == p.identifier, connected,
-      let name = observeChars.first(where: { $0.value === c })?.key
-    {
-      let state = error == nil && c.isNotifying ? "On" : "Unavailable"
-      subscribed[name] = state
-      capture.event(name + " notifications " + state)
-      updates &+= 1
-      if name == "0005" { snapshot(name) }
-      return
-    }
     let id = c.uuid.uuidString
     guard connected, wanted == p.identifier, chars[id] === c, subscriptions.remove(id) != nil else {
       return
@@ -732,7 +613,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       fail("Unable to subscribe to " + id)
       return
     }
-    record("Subscribed • " + id)
     if subscriptions.isEmpty { beginLogin() }
   }
   private func beginLogin() {
@@ -748,7 +628,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     write("0019", command)
   }
   private func write(_ id: String, _ data: Bytes) {
-    guard listening == nil else { return }
     guard let c = chars[id], queue.count < 256 else {
       fail("Channel unavailable")
       return
@@ -811,7 +690,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         return
       }
       guard secure != nil, id == "001A" || id == "001B" else {
-        if authorized { record("Session notification • \(id) • bytes \(data.count)") }
+        if authorized { record("Session notification • bytes \(data.count)") }
         return
       }
       var channel = wire[id] ?? Channel()
@@ -832,7 +711,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         return
       }
       if frame.opcode == 7 { return }
-      record("Reply #\(frame.transaction) • v\(frame.version) • opcode \(frame.opcode) • \(id)")
       guard frame.transaction == tid, let op = pendingOp else {
         record("Ignored unmatched reply")
         return
@@ -915,7 +793,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         }
         packetStats["Discarded " + reason, default: 0] += 1
         detail += " • " + reason
-        record("Discarded \(id) packet • \(detail) • bytes \(data.count) • pending \(pendingOp == nil ? "none" : String(tid))")
+        record("Discarded packet • \(detail) • bytes \(data.count) • pending \(pendingOp == nil ? "none" : String(tid))")
         return
       }
       fail("Login failed. Check the device token and reconnect.")
@@ -932,7 +810,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         packetStats["Superseded property", default:0] += 1
         continue
       }
-      if !Property.settings.contains(field.key) { inspect(field) }
       if let value = field.settingValue {
         newest[field.key] = counter
         store(field.key,value)
@@ -953,7 +830,6 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       }
     }
     guard !power.isEmpty else { return }
-    readings.merge(power) { _, next in next }
     if let raw = power[5], let packet = CablePower(raw), let port = packet.input {
       newest[Property(2,5)] = counter
       for i in 0..<2 {
@@ -1076,30 +952,4 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     request(0, [1, UInt8(key.service), UInt8(key.id), 0, 1, 16, UInt8(value)])
   }
 
-  func listen(_ item: Nearby) {
-    guard scanning, selected == nil, listening == nil, item.beacon?.matches == true else { return }
-    capture = Capture()
-    listening = item.id
-    wanted = nil
-    reconnectID = nil
-    devices = [item]
-    capture.event("Listening for advertisements")
-    state("Listening · advertisements")
-  }
-  private func snapshot(_ id: String) {
-    guard let p = selected?.peripheral, connected, listening == p.identifier,
-      let c = observeChars[id], c.properties.contains(.read),
-      pendingReads.insert(id).inserted
-    else { return }
-    capture.event("Read requested " + id)
-    p.readValue(for: c)
-  }
-  func mark(_ load: String) {
-    guard listening != nil, Capture.loads.contains(load) else { return }
-    capture.load = load
-    capture.event("Load marked")
-    updates &+= 1
-    snapshot("Vendor")
-    snapshot("0005")
-  }
 }

@@ -31,8 +31,10 @@ class CBPeripheral {
   weak var delegate: Radio?
   var services: [CBService]?
   var read = false
-  func discoverServices(_ services: [CBUUID]?) {}
-  func discoverCharacteristics(_ characteristics: [CBUUID]?, for service: CBService) {}
+  var requestedServices = [String]()
+  var requestedCharacteristics = [String]()
+  func discoverServices(_ services: [CBUUID]?) { requestedServices = services?.map { $0.uuidString } ?? [] }
+  func discoverCharacteristics(_ characteristics: [CBUUID]?, for service: CBService) { requestedCharacteristics = characteristics?.map { $0.uuidString } ?? [] }
   func readRSSI() {}
   func readValue(for c: CBCharacteristic) { read = true }
 }

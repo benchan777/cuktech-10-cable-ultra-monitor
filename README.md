@@ -12,7 +12,7 @@ See the [Android guide](android/README.md) for installation, testing, and a phon
 
 Download the Apple Silicon ZIP from [Releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest) and extract the app. The builds are ad hoc signed and have not been notarized by Apple. Check the SHA-256 against the [release archive](CHANGELOG.md) before opening.
 
-See the [macOS guide](macos/README.md) for setup, building and testing. Keep device credentials and captures private.
+See the [macOS guide](macos/README.md) for setup, building and testing. Keep device credentials private.
 
 ## History
 

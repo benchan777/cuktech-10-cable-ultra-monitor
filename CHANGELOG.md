@@ -1,5 +1,19 @@
 # macOS release archive
 
+## 0.14
+
+Download **Cuktech-0.14-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple silicon and macOS 27.2.1 or later. This build is ad hoc signed and has not been notarized by Apple.
+
+- Open Settings → Diagnostics for connection logs, Copy report, Clear log and the two manual screen lock checks.
+- Firmware is read automatically. Output calibration and About have their own sections. Sampling statistics stay with Monitor and Sessions.
+- Removed passive capture, raw field inspection and service listings. Demo mode is available only in Debug builds. Existing history and power CSV exports remain available.
+
+Tested with simulated Bluetooth events and protocol fixtures. Physical Mac and cable verification is pending.
+
+SHA-256
+
+`c81aab58df622478a90277cc2614702d07a458a570e0f0be9bc7ecc812785492`
+
 ## 0.13
 
 Add session reset, selectable charts and title bar navigation.

@@ -85,19 +85,6 @@ precondition(Sample.decodePower("54 14") == nil)
 print(
   "PASS • independent HKDF/HMAC and CCM vectors, login state, invalid key, altered packets and replay"
 )
-let trace = Capture()
-trace.load = "Idle"
-trace.advertisement(["FE95":Data([16,89,207,118,0,1,2,3,4,5,6])])
-trace.load = "Both"
-trace.advertisement(["FE95":Data([16,89,207,118,1,1,2,3,4,5,6])])
-precondition(trace.changes.isEmpty)
-trace.advertisement(["FE95":Data([16,89,207,118,1,1,2,3,4,5,6,10])])
-precondition(trace.changes["ADV FE95"] == 1 && trace.csv.contains("vs idle bytes 11"))
-precondition(!trace.csv.contains("01 02 03 04 05 06"))
-for _ in 0..<12000 { trace.event("Buffer") }
-precondition(trace.rows.count<=12000 && trace.dropped>0)
-print("PASS • advertisement filtering, address masking and bounded capture")
-
 func powerField(_ values: [Int]) -> String {
   var b: Bytes = [0]
   for n in values { b += [UInt8(n/256), UInt8(n%256)] }
