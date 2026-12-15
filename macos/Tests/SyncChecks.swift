@@ -37,6 +37,25 @@ final class FolderMock: SyncFolder {
 }
 @main struct Checks {
   @MainActor static func main() async throws {
+    let folder = "/home/Custom App Storage/Cuktech 10 Ultra Cable"
+    let input = Destination(ip:"192.0.2.1",folder:folder,user:"demo")
+    try input.validateTest(password:"test",code:"123456")
+    for path in [folder+"/", " \n"+folder+"\r\n", "\u{FEFF}"+folder+"/\u{200B}"] {
+      var pasted=input
+      pasted.folder=path
+      let cleaned=pasted.cleaned()
+      try cleaned.validate()
+      precondition(cleaned == input)
+    }
+    for path in ["/","home","/home/../bad","/home//bad","/home/a\nb"] {
+      var bad=input
+      bad.folder=path
+      precondition((try? bad.cleaned().validate()) == nil)
+    }
+    precondition((try? input.validateTest(password:"",code:"123456")) == nil)
+    precondition((try? input.validateTest(password:"test",code:"12X456")) == nil)
+    print("PASS • File Station paths with spaces, pasted whitespace, trailing slashes and invalid input")
+
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
     var s = Session()
     s.merged = true

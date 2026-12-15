@@ -234,3 +234,57 @@ struct SyncLedger {
     }
   }
 }
+
+struct Destination: Codable, Equatable {
+  var ip = "", port = "5001", folder = "", user = "", pin = ""
+  var identity: String { Data([ip, port, user, folder].joined(separator: "\n").utf8).fingerprint }
+  func endpoint() throws -> URL {
+    let parts = ip.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4, parts.allSatisfy({ UInt8($0).map(String.init) == String($0) }),
+      let number = UInt16(port), number > 0, String(number) == port,
+      let url = URL(string: "https://\(ip):\(port)/webapi/")
+    else { throw SyncFailure("Enter an IPv4 address and HTTPS port.") }
+    return url
+  }
+
+  func cleaned() -> Self {
+    var d = self
+    let edges = CharacterSet.whitespacesAndNewlines.union(
+      CharacterSet(charactersIn: "\u{FEFF}\u{200B}"))
+    d.ip = ip.trimmingCharacters(in: edges)
+    d.port = port.trimmingCharacters(in: edges)
+    d.user = user.trimmingCharacters(in: edges)
+    d.folder = folder.trimmingCharacters(in: edges)
+    while d.folder.count > 1 && d.folder.hasSuffix("/") { d.folder.removeLast() }
+    d.pin = pin.filter { !$0.isWhitespace && $0 != ":" }.lowercased()
+    return d
+  }
+
+  func validate() throws {
+    _ = try endpoint()
+    try checkedSync(!user.isEmpty, "Enter your DSM username.")
+    try checkedSync(
+      folder.hasPrefix("/") && folder != "/",
+      "Enter a File Station path starting with a shared folder, such as /home/Recordings.")
+    let parts = folder.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+    try checkedSync(
+      !parts.contains { $0.isEmpty || $0 == "." || $0 == ".." },
+      "Remove empty folders, . or .. from the File Station path.")
+    try checkedSync(
+      !folder.contains { $0.isNewline || ($0.asciiValue ?? 255) < 32 },
+      "Remove line breaks or control characters inside the folder path.")
+    try checkedSync(
+      !folder.contains { "\\,\"[]*?".contains($0) },
+      "The folder path contains an unsupported character. Use forward slashes and omit quotes.")
+    try checkedSync(
+      pin.isEmpty || (pin.count == 64 && pin.allSatisfy { $0.isHexDigit }),
+      "Check the SHA-256 fingerprint.")
+  }
+  func validateTest(password: String, code: String) throws {
+    try validate()
+    try checkedSync(!password.isEmpty, "Enter your DSM password.")
+    try checkedSync(
+      code.utf8.count == 6 && code.utf8.allSatisfy { (48...57).contains($0) },
+      "Enter a fresh six-digit authenticator code.")
+  }
+}

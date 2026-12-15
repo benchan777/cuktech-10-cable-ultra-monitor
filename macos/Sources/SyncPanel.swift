@@ -75,6 +75,7 @@ final class MacSync: ObservableObject {
   @Published var dest: Destination
   @Published var busy = false
   @Published var status = ""
+  @Published var testFailed = false
   @Published var saved: Bool
   @Published var enabled: Bool { didSet { prefs.set(enabled, forKey: "nas.enabled") } }
   @Published var trusted: Bool { didSet { prefs.set(trusted, forKey: "nas.trusted") } }
@@ -152,6 +153,7 @@ final class MacSync: ObservableObject {
   }
   @MainActor func perform(_ work: @escaping @MainActor () async throws -> Void) {
     guard !busy else { return }
+    testFailed = false
     busy = true
     status = "Connecting…"
     studio?.objectWillChange.send()
@@ -162,10 +164,14 @@ final class MacSync: ObservableObject {
         refresh()
       }
       do { try await work() } catch let error as Station.LoginFailure {
+        testFailed = true
         trusted = false
         automatic = false
         status = "DSM rejected sign-in (\(error.code)). Check credentials and use a fresh code."
-      } catch { status = error.localizedDescription }
+      } catch {
+        testFailed = true
+        status = status + " — " + error.localizedDescription
+      }
     }
   }
   @MainActor func retrieve() {
@@ -174,6 +180,25 @@ final class MacSync: ObservableObject {
       self.status = "Compare with the certificate in DSM before trusting it."
     }
   }
+  @MainActor func startTest(password: String, code: String, remember: Bool) -> Bool {
+    guard !busy else { return false }
+    let clean = dest.cleaned()
+    let otp = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    do { try clean.validateTest(password: password, code: otp) } catch {
+      testFailed = true
+      status = "Test did not start. " + error.localizedDescription
+      return false
+    }
+    guard let studio, !studio.merging else {
+      testFailed = true
+      status = "Test did not start. Wait for the recording operation to finish."
+      return false
+    }
+    dest = clean
+    run(password: password, code: otp, test: true, remember: remember)
+    return true
+  }
+
   @MainActor func run(
     password: String = "", code: String = "", test: Bool = false, remember: Bool = false
   ) {
@@ -189,18 +214,27 @@ final class MacSync: ObservableObject {
           && (!secret.device.isEmpty
             || code.range(of: "^[0-9]{6}$", options: .regularExpression) != nil),
         "Enter your DSM password and a fresh six-digit code.")
+      let progress: @MainActor (String) -> Void = { [weak self] step in self?.status = step + "…" }
+      status = "Connecting to DSM and checking File Station support…"
       let client = try Station(dest)
       do {
         let did = try await client.open(
-          secret.password, otp: code, device: secret.device, enroll: !test && secret.device.isEmpty)
+          secret.password, otp: code, device: secret.device, enroll: !test && secret.device.isEmpty,
+          progress: progress)
         if test {
-          try await client.test()
+          try await client.test(progress: progress)
           if remember {
+            status = "Connection verified. Saving to Keychain…"
             try secret.save(dest)
             prefs.set(try JSONEncoder().encode(dest), forKey: "nas.destination")
             saved = true
           }
-          status = "Folder access, upload, download and cleanup verified."
+          let stamp = Date().formatted(date: .omitted, time: .standard)
+          status =
+            "Test passed at " + stamp
+            + ". Sign-in, folder access, upload, download and cleanup verified. "
+            + (remember
+              ? "Connection saved. Enter a fresh code to enable sync." : "Connection not saved.")
         } else {
           if !did.isEmpty { secret.device = did }
           if secret.device.isEmpty || !did.isEmpty { try secret.save(dest) }
@@ -272,12 +306,24 @@ struct SyncPanel: View {
             "Test creates, verifies and deletes a temporary file. Remember this connection to enable sync."
           ).font(.caption)
           Button("Test connection") {
-            model.run(password: password, code: code, test: true, remember: remember)
-            code = ""
-            password = ""
+            if model.startTest(password: password, code: code, remember: remember) {
+              code = ""
+              password = ""
+            }
           }.buttonStyle(.glassProminent)
         }
-        if !model.status.isEmpty { Text(model.status).font(.callout).textSelection(.enabled) }
+        if !model.status.isEmpty {
+          HStack(alignment: .firstTextBaseline) {
+            if model.busy {
+              ProgressView().controlSize(.small)
+            } else if model.testFailed {
+              Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            } else if model.status.hasPrefix("Test passed") {
+              Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            Text(model.status).font(.callout).textSelection(.enabled)
+          }
+        }
       }.textFieldStyle(.roundedBorder).disabled(model.busy).padding(.top, 10)
     } label: {
       HStack {
@@ -295,7 +341,7 @@ struct SyncPanel: View {
         TextField("NAS IPv4 address", text: $model.dest.ip)
         TextField("HTTPS port", text: $model.dest.port).frame(width: 96)
       }
-      .onChange(of: model.dest.ip + ":" + model.dest.port) {
+      .onChange(of: model.dest.cleaned().ip + ":" + model.dest.cleaned().port) {
         model.dest.pin = ""
         model.preview = ""
       }

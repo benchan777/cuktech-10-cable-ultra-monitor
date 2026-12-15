@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.24.2
+
+- File Station setup accepts pasted paths with surrounding whitespace or trailing slashes. Internal spaces remain intact.
+- Invalid settings identify the affected field and keep your credentials in the form if the test cannot start.
+- Connection tests show progress, the failed step or a timestamped success message, and whether Keychain saved the connection. Enable sync separately with a fresh authenticator code.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac and Synology testing remains pending.
+
 ## 0.24.1
 
 Double-click a recording card in Recordings to expand its details. Double-click again to collapse it. The existing disclosure arrow remains available for single-click access.

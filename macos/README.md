@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.24.1 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.24.2 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -41,7 +41,7 @@ Sync is optional. **Deletions propagate to all devices using the same folder.** 
 
 1. Open **Settings → Recording sync → Synology File Station**. Use the same NAS IPv4 address, HTTPS port (normally 5001), account and File Station folder as Android. For example, enter `/home/Custom App Storage/Cuktech 10 Ultra Cable`. The account needs read, write, folder creation and delete permissions.
 2. Leave the fingerprint blank for normal macOS certificate validation. For a certificate that does not match the IP, choose **Retrieve certificate**, compare the complete SHA-256 fingerprint against DSM through a trusted connection, and approve only a match. The approved fingerprint pins that certificate. If it changes, forget the connection and verify the new certificate before signing in again.
-3. Enter the DSM username, password and a current authenticator code. Enable **Remember connection in Keychain** and choose **Test connection**. The test lists the folder and writes, reads and removes a temporary file. It does not sync recordings.
+3. Enter the DSM username, password and a current authenticator code. Enable **Remember connection in Keychain** and choose **Test connection**. The test lists the folder and writes, reads and removes a temporary file. It does not sync recordings. A successful test shows the time and whether the connection was saved. “Test did not start” means validation stopped the test before contacting DSM.
 4. Enter a fresh code, choose **Enable two-way sync** and confirm. Check the result and last successful sync. Mac and Android use separate device trust. If DSM grants trust, the Mac can use **Automatic sync**. Otherwise provide a new code for manual sync. Password and trusted device credentials are stored in Keychain. Codes are never saved.
 5. Automatic sync checks at launch, after local changes and approximately every 15 minutes while Cuktech runs. It cannot run while the Mac is asleep or the app has quit. Use **Sync now** to request a check. **Turn off sync** clears local device trust and keeps the connection. **Forget connection** also removes the saved password. Revoke the Mac in DSM to remove server-side trust.
 

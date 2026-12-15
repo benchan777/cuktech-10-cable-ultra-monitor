@@ -1,31 +1,6 @@
 import Foundation
 import Security
 
-struct Destination: Codable, Equatable {
-  var ip = "", port = "5001", folder = "", user = "", pin = ""
-  var identity: String { Data([ip, port, user, folder].joined(separator: "\n").utf8).fingerprint }
-  func endpoint() throws -> URL {
-    let parts = ip.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count == 4, parts.allSatisfy({ UInt8($0).map(String.init) == String($0) }),
-      let number = UInt16(port), number > 0, String(number) == port,
-      let url = URL(string: "https://\(ip):\(port)/webapi/")
-    else { throw SyncFailure("Enter an IPv4 address and HTTPS port.") }
-    return url
-  }
-  func validate() throws {
-    _ = try endpoint()
-    try checkedSync(
-      !user.isEmpty && folder.hasPrefix("/")
-        && folder.dropFirst().split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
-          !["", ".", ".."].contains($0)
-        } && !folder.contains { "\\,\"[]*?".contains($0) || $0.isNewline },
-      "Enter a DSM username and an existing shared folder path.")
-    try checkedSync(
-      pin.isEmpty || (pin.count == 64 && pin.allSatisfy { $0.isHexDigit }),
-      "Check the SHA-256 fingerprint.")
-  }
-}
-
 private final class TLSGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   let pin: String, preview: Bool
   private let lock = NSLock()
@@ -160,7 +135,10 @@ final class Station: SyncFolder {
     return result?["data"] as? JSON ?? [:]
   }
   struct LoginFailure: Error { let code: Int }
-  func open(_ password: String, otp: String, device: String, enroll: Bool) async throws -> String {
+  func open(
+    _ password: String, otp: String, device: String, enroll: Bool,
+    progress: @MainActor (String) -> Void
+  ) async throws -> String {
     try dest.validate()
     let apis = [auth, list, upload, download, delete]
     paths["SYNO.API.Info"] = "query.cgi"
@@ -185,6 +163,7 @@ final class Station: SyncFolder {
       login["device_id"] = device
     }
     if enroll || !device.isEmpty { login["device_name"] = "Cuktech Mac" }
+    await progress("Signing in to DSM")
     let result = try await call(auth, "login", login)
     guard let sid = result["sid"] as? String, !sid.isEmpty else {
       throw SyncFailure("Missing DSM session.")
@@ -258,18 +237,22 @@ final class Station: SyncFolder {
   func remove(_ name: String) async throws {
     try await call(delete, "delete", ["path": try path(name), "recursive": "false"])
   }
-  func test() async throws {
+  func test(progress: @MainActor (String) -> Void) async throws {
+    await progress("Checking folder access")
     _ = try await names()
     let name = "cuktech-test-" + UUID().uuidString + ".txt"
     let bytes = Data(UUID().uuidString.utf8)
+    await progress("Uploading the test file")
     try await put(name, bytes)
     do {
+      await progress("Downloading and verifying the test file")
       let copy = try await fetch(name)
       try checkedSync(copy == bytes)
     } catch {
       try? await remove(name)
       throw error
     }
+    await progress("Deleting the test file")
     try await remove(name)
   }
 }
