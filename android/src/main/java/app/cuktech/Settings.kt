@@ -16,12 +16,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun History() {
+fun History(scroll: LazyListState) {
     val m = model()
     val host = LocalHost.current
     val files = m.history()
     val locked = if (m.radio.running || m.demo || m.saveError) m.segment.id else null
-    val eligible = files.map { it.nameWithoutExtension }.filter { it != locked }.toSet()
+    val eligible =
+        files.map { it.nameWithoutExtension }.filter { it != locked && it !in m.parts }.toSet()
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
     val selected = chosen.intersect(eligible)
@@ -47,6 +48,7 @@ fun History() {
                 }
             }
         LazyColumn(
+            state = scroll,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
@@ -71,13 +73,14 @@ fun History() {
                         Checkbox(
                             id in selected,
                             { chosen = if (it) chosen + id else chosen - id },
-                            enabled = !active,
+                            enabled = !active && id !in m.parts,
                         )
                         Column(Modifier.weight(1f)) {
                             Title(date(rec?.rows?.firstOrNull()?.time ?: file.lastModified()))
                             Small(
                                 when {
                                     active -> "Active · locked"
+                                    id in m.parts -> "Earlier segment · locked"
                                     failed -> "Unable to read session"
                                     rec == null -> "Loading recording"
                                     rec.demo -> "Demo"
@@ -153,7 +156,10 @@ fun Preferences() {
     }
     Group("Connection", true) {
         Toggle("Connect on launch", m.pref("launch", true)) { m.set("launch", it) }
-        Toggle("Automatically reconnect", m.pref("reconnect", true)) { m.set("reconnect", it) }
+        Toggle("Automatically reconnect", m.pref("reconnect", true)) {
+            m.set("reconnect", it)
+            if (!it) m.clearCheckpoint() else if (m.radio.active) m.save()
+        }
         Toggle("Notify on connection loss", m.pref("notify")) { host.alerts(it) }
         Small(
             "The ongoing notification displays power while connected. Bluetooth loss does not imply charging has stopped."
@@ -266,5 +272,5 @@ fun Preferences() {
         }
         Small("Demo data is simulated. Exiting discards the unsaved segment.")
     }
-    Small("Cuktech for Android · 0.14.0 beta 1")
+    Small("Cuktech for Android · 0.15.0 beta 1")
 }

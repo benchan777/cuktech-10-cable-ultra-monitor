@@ -49,6 +49,9 @@ data class Row(
     val id2: String? = null,
     val wh1: Double = 0.0,
     val wh2: Double = 0.0,
+    val battery1: Int? = null,
+    val battery2: Int? = null,
+    val interrupted: Boolean = false,
 ) {
     val w
         get() = one.w + two.w
@@ -94,8 +97,8 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
             seconds += dt
             min = minOf(min, dt)
             max = maxOf(max, dt)
-            if (dt <= 2) covered += dt
-            if (dt > 5) {
+            if (!r.interrupted && dt <= 2) covered += dt
+            if (r.interrupted || dt > 5) {
                 excluded += dt
                 skipped++
             } else {
@@ -135,20 +138,21 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
             a += r.input.w
             b += r.w
             count++
+            if (r.interrupted) break
         }
         return if (a > 0 && b <= a) Pair(b * 100 / a, (a - b) / count) else null
     }
 
     fun csv() = buildString {
         appendLine(
-            "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh"
+            "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct"
         )
         rows.forEachIndexed { i, r ->
             val dt = if (i == 0) 0 else r.tick - rows[i - 1].tick
             val status =
                 when {
                     i == 0 -> "start"
-                    dt > 5000 -> "excluded"
+                    r.interrupted || dt > 5000 -> "excluded"
                     dt > 2000 -> "estimated"
                     else -> "regular"
                 }
@@ -172,6 +176,8 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
                         r.two.factor,
                         r.wh1,
                         r.wh2,
+                        r.battery1,
+                        r.battery2,
                     )
                     .joinToString(",") { it?.toString().orEmpty() }
             )
@@ -180,7 +186,7 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
 
     fun write(out: DataOutputStream) =
         with(out) {
-            writeInt(1)
+            writeInt(2)
             writeBoolean(demo)
             writeInt(rows.size)
             for (r in rows) {
@@ -194,6 +200,9 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
                 }
                 writeUTF(r.id1.orEmpty())
                 writeUTF(r.id2.orEmpty())
+                writeByte(r.battery1 ?: -1)
+                writeByte(r.battery2 ?: -1)
+                writeBoolean(r.interrupted)
             }
             writeInt(signals.size)
             for (s in signals) {
@@ -205,7 +214,9 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
     companion object {
         fun read(id: String, src: DataInputStream): Recording =
             with(src) {
-                require(readInt() == 1)
+                val version = readInt()
+                require(version in 1..2)
+                fun battery() = if (version >= 2) readUnsignedByte().takeIf { it <= 100 } else null
                 val rec = Recording(readBoolean(), id)
                 fun port() = Port(readDouble(), readDouble(), readDouble())
                 repeat(readInt().also { require(it in 0..3600) }) {
@@ -221,6 +232,9 @@ class Recording(val demo: Boolean = false, val id: String = UUID.randomUUID().to
                             if (input) port() else null,
                             readUTF().ifEmpty { null },
                             readUTF().ifEmpty { null },
+                            battery1 = battery(),
+                            battery2 = battery(),
+                            interrupted = version >= 2 && readBoolean(),
                         )
                     )
                 }

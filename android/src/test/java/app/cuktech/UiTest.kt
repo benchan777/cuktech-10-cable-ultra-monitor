@@ -35,8 +35,53 @@ class UiTest {
         ui.onNodeWithText("Delete selected (1)").performClick()
         ui.onNodeWithText("Delete").performClick()
         ui.onNodeWithText("Sessions · 0").assertExists()
-        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Dark").performClick()
         ui.onNodeWithText("Use wallpaper colors").assertExists()
+    }
+
+    @Test
+    fun gesturesAndBack() {
+        ui.onNodeWithText("Explore demo").performClick()
+        ui.onNode(hasContentDescription("Power ·", substring = true)).performTouchInput {
+            swipeLeft()
+        }
+        ui.onNodeWithText("Latest").assertExists().performClick()
+        ui.onRoot().performTouchInput {
+            swipe(
+                androidx.compose.ui.geometry.Offset(width * 0.90f, height * 0.20f),
+                androidx.compose.ui.geometry.Offset(width * 0.1f, height * 0.20f),
+            )
+        }
+        ui.onNodeWithText("Sessions · 0").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Sessions · 0").assertIsDisplayed()
+        ui.onNodeWithText("Monitor").performClick()
+        ui.onNodeWithText("Cable settings").performClick()
+        ui.onNode(
+                hasProgressBarRangeInfo(
+                    androidx.compose.ui.semantics.ProgressBarRangeInfo(100f, 10f..100f)
+                )
+            )
+            .performScrollTo()
+            .performTouchInput {
+                swipe(
+                    androidx.compose.ui.geometry.Offset(width * 0.8f, center.y),
+                    androidx.compose.ui.geometry.Offset(width * 0.2f, center.y),
+                )
+            }
+
+        ui.onNodeWithText("Apply").assertIsEnabled()
+        ui.onNode(
+                SemanticsMatcher.keyIsDefined(
+                    androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo
+                )
+            )
+            .performTouchInput { swipeLeft() }
+        ui.onNodeWithText("Apply").assertIsEnabled()
+        ui.onNodeWithText("Sessions").performClick()
+        ui.onNodeWithText("Monitor").performClick()
+        ui.onNodeWithText("Apply").assertIsDisplayed()
     }
 }

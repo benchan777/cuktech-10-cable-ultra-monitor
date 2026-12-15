@@ -12,7 +12,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -271,7 +271,14 @@ fun Controls() {
                             Text("Apply")
                         }
                     }
-                    Slider(draft, { draft = it }, valueRange = 10f..100f, enabled = enabled)
+                    // Include the slider's extended thumb hit area in the gesture boundary.
+                    Box(
+                        full
+                            .pointerInput(Unit) { detectHorizontalDragGestures { _, _ -> } }
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Slider(draft, { draft = it }, valueRange = 10f..100f, enabled = enabled)
+                    }
                 }
                 k == 203 -> {
                     Text(label + if (v == 0) " · Off" else "")
@@ -355,7 +362,12 @@ fun Stats(rec: Recording) {
     }
 }
 
-private data class Point(val time: Long, val a: Double, val b: Double?)
+private data class Point(
+    val time: Long,
+    val a: Double,
+    val b: Double?,
+    val interrupted: Boolean = false,
+)
 
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
 
@@ -382,10 +394,10 @@ fun Chart(
                 .filter { it.time >= start }
                 .map {
                     when (kind) {
-                        1 -> Point(it.time, it.wh1, it.wh2)
-                        2 -> Point(it.time, it.one.v, it.two.v)
-                        3 -> Point(it.time, it.one.a, it.two.a)
-                        else -> Point(it.time, it.one.w, it.two.w)
+                        1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
+                        2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
+                        3 -> Point(it.time, it.one.a, it.two.a, it.interrupted)
+                        else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
                     }
                 }
     val a = ink(0)
@@ -587,7 +599,9 @@ fun Chart(
                 var left = 0f
                 rows.forEachIndexed { idx, p ->
                     val gap =
-                        idx == 0 || p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
+                        idx == 0 ||
+                            p.interrupted ||
+                            p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
                     if (gap) {
                         left = x(p)
                         path.moveTo(left, y(value(p)))
@@ -596,6 +610,7 @@ fun Chart(
                     area.lineTo(x(p), y(value(p)))
                     if (
                         idx == rows.lastIndex ||
+                            rows[idx + 1].interrupted ||
                             rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
                     ) {
                         area.lineTo(x(p), size.height)

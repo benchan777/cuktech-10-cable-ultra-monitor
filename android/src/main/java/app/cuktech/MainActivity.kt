@@ -13,14 +13,21 @@ import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.selection.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +50,19 @@ class MainActivity : ComponentActivity() {
             else toast("Allow Nearby devices in Android settings to scan")
         }
     private val notify = registerForActivityResult(RequestPermission()) { m.set("notify", it) }
+
+    private val livePermission = registerForActivityResult(RequestPermission()) {}
+
+    fun offerNotification() {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+                !m.pref("notificationOffered") &&
+                checkSelfPermission(POST_NOTIFICATIONS) != PERMISSION_GRANTED
+        ) {
+            m.set("notificationOffered", true)
+            livePermission.launch(POST_NOTIFICATIONS)
+        }
+    }
 
     fun alerts(on: Boolean) {
         if (on && Build.VERSION.SDK_INT >= 33) notify.launch(POST_NOTIFICATIONS)
@@ -123,7 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        m.tab = 0
+        m.monitorRequest++
     }
 
     override fun onResume() {
@@ -134,6 +154,7 @@ class MainActivity : ComponentActivity() {
             val addr = m.text("last")
             if (
                 addr.isNotEmpty() &&
+                    m.service == null &&
                     m.pref("launch", true) &&
                     nearby.all { checkSelfPermission(it) == PERMISSION_GRANTED }
             )
@@ -296,9 +317,9 @@ fun ConnectionMenu() {
     val fresh = last != null && tick() - last.tick < 15000
     val compact =
         with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width.toDp() < 360.dp
+            LocalWindowInfo.current.containerSize.width.toDp() < 390.dp
         } || LocalDensity.current.fontScale > 1.2f
-    Box(Modifier.padding(end = 10.dp)) {
+    Box {
         OutlinedButton(
             { open = true },
             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -354,91 +375,182 @@ fun ConnectionMenu() {
 }
 
 @Composable
+private fun PageIcon(monitor: Boolean) {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(19.dp)) {
+        val u = size.width / 20
+        fun line(a: Int, b: Int, c: Int, d: Int) =
+            drawLine(color, Offset(a * u, b * u), Offset(c * u, d * u), 1.7f * u)
+        if (monitor) {
+            line(0, 10, 5, 10)
+            line(5, 10, 8, 3)
+            line(8, 3, 12, 17)
+            line(12, 17, 15, 10)
+            line(15, 10, 20, 10)
+        } else {
+            drawArc(
+                color,
+                205f,
+                310f,
+                false,
+                Offset(3 * u, 3 * u),
+                androidx.compose.ui.geometry.Size(14 * u, 14 * u),
+                style = Stroke(1.7f * u),
+            )
+            line(1, 4, 3, 8)
+            line(3, 8, 7, 6)
+            line(10, 5, 10, 10)
+            line(10, 10, 14, 12)
+        }
+    }
+}
+
+@Composable
 fun Home() {
     val m = model()
     val r = m.radio
-    val pages = listOf("Monitor", "Sessions", "Settings")
-    val icons = listOf(Icons.Default.Home, Icons.AutoMirrored.Filled.List, Icons.Default.Settings)
     val host = LocalHost.current
-    val wide =
-        with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
-    val scrolls = listOf(rememberScrollState(), rememberScrollState(), rememberScrollState())
-    BackHandler(m.tab != 0) { m.tab = 0 }
+
+    val pager = rememberPagerState { 2 }
+    val scope = rememberCoroutineScope()
+    val history = rememberLazyListState()
+    val monitor = rememberScrollState()
+    val preferences = rememberScrollState()
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var handled by rememberSaveable { mutableIntStateOf(m.monitorRequest) }
+    LaunchedEffect(m.monitorRequest) {
+        if (handled != m.monitorRequest) {
+            handled = m.monitorRequest
+            settings = false
+            pager.scrollToPage(0)
+        }
+    }
+    LaunchedEffect(r.active) { if (r.active && m.foreground) host.offerNotification() }
+    BackHandler(settings || pager.currentPage != 0) {
+        if (settings) settings = false else scope.launch { pager.animateScrollToPage(0) }
+    }
+    val colors = MaterialTheme.colorScheme
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = colors.surface,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Cuktech",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (!r.active)
-                            Small(
-                                if (m.demo) "Demo · simulated"
-                                else r.state + (r.rssi?.let { " · $it dBm" } ?: "")
-                            )
-                    }
-                },
-                actions = {
-                    if (m.demo) TextButton(onClick = { m.demo(false) }) { Text("Exit demo") }
-                    else if (r.active) ConnectionMenu()
-                    else if (r.running)
-                        TextButton(onClick = { r.stop() }) {
-                            Text(if (r.scanning) "Stop" else "Disconnect")
-                        }
-                    else if (m.tab != 0 || m.live.rows.isNotEmpty())
-                        FilledTonalButton(
-                            onClick = {
-                                m.tab = 0
-                                host.scan()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (settings)
+                    TopAppBar(
+                        title = { Text("Settings") },
+                        navigationIcon = {
+                            IconButton({ settings = false }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
-                        ) {
-                            Text("Scan")
+                        },
+                    )
+                else {
+                    TopAppBar(
+                        expandedHeight = 56.dp,
+                        title = {
+                            Column {
+                                Text(
+                                    "Cuktech",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                                if (!r.active)
+                                    Text(
+                                        if (m.demo) "Demo · simulated" else r.state,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow =
+                                            androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                            }
+                        },
+                        actions = {
+                            if (m.demo) TextButton({ m.demo(false) }) { Text("Exit demo") }
+                            else if (r.active) ConnectionMenu()
+                            else if (r.running)
+                                TextButton({ r.stop() }) {
+                                    Text(if (r.scanning) "Stop" else "Disconnect")
+                                }
+                            else if (pager.currentPage != 0 || m.live.rows.isNotEmpty())
+                                FilledTonalButton({
+                                    m.monitorRequest++
+                                    host.scan()
+                                }) {
+                                    Text("Scan")
+                                }
+                            IconButton({ settings = true }) {
+                                Icon(Icons.Default.Settings, "Settings")
+                            }
+                        },
+                    )
+                    Row(
+                        Modifier.widthIn(max = 840.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainerHigh)
+                            .selectableGroup()
+                    ) {
+                        listOf("Monitor", "Sessions").forEachIndexed { i, title ->
+                            val selected = pager.currentPage == i
+                            CompositionLocalProvider(
+                                LocalContentColor provides
+                                    if (selected) colors.onPrimary else colors.onSurfaceVariant
+                            ) {
+                                Row(
+                                    Modifier.weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) colors.primary else Color.Transparent
+                                        )
+                                        .selectable(
+                                            selected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                scope.launch { pager.animateScrollToPage(i) }
+                                            },
+                                        ),
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PageIcon(i == 0)
+                                    Text(title, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
-                },
-            )
-        },
-        bottomBar = {
-            if (!wide)
-                NavigationBar {
-                    pages.forEachIndexed { i, page ->
-                        NavigationBarItem(
-                            selected = m.tab == i,
-                            onClick = { m.tab = i },
-                            icon = { Icon(icons[i], null) },
-                            label = { Text(page) },
-                        )
                     }
                 }
+            }
         },
     ) { pad ->
-        Row(Modifier.padding(pad).fillMaxSize().imePadding()) {
-            if (wide)
-                NavigationRail {
-                    pages.forEachIndexed { i, page ->
-                        NavigationRailItem(
-                            selected = m.tab == i,
-                            onClick = { m.tab = i },
-                            icon = { Icon(icons[i], null) },
-                            label = { Text(page) },
-                        )
-                    }
+        Box(
+            Modifier.padding(pad).fillMaxSize().imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val content = Modifier.widthIn(max = 840.dp).fillMaxSize()
+            if (settings)
+                Column(
+                    content.verticalScroll(preferences).padding(14.dp, 4.dp, 14.dp, 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Preferences()
                 }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                if (m.tab == 1) History()
-                else
-                    Column(
-                        Modifier.widthIn(max = 840.dp)
-                            .fillMaxSize()
-                            .verticalScroll(scrolls[m.tab])
-                            .padding(14.dp, 4.dp, 14.dp, 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (m.tab == 0) Dashboard() else Preferences()
-                    }
+            else {
+                HorizontalPager(state = pager, modifier = content) { page ->
+                    if (page == 1) History(history)
+                    else
+                        Column(
+                            full
+                                .fillMaxHeight()
+                                .verticalScroll(monitor)
+                                .padding(14.dp, 4.dp, 14.dp, 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Dashboard()
+                        }
+                }
             }
         }
     }

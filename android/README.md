@@ -1,8 +1,10 @@
 # Cuktech for Android
 
-A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. The beta updates the monitor layout. Extended background recording remains under evaluation.
+A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Extended background recording still needs an overnight test on a physical phone.
 
-## Monitor in 0.14.0 beta 1
+## Monitor in 0.15.0 beta 1
+
+Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside the graph to inspect a reading. The gear opens **Settings**. Back returns to the previous page.
 
 - Tap **Connected** for authentication status, signal, last reading, **Refresh power** and **Disconnect**. A stale label appears after 15 seconds without a fresh output sample.
 - The summary highlights combined watts and session Wh alongside input watts, volts and amps. Tap a recognized device card to rename the USB product.
@@ -13,7 +15,7 @@ A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C61
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.14.0-beta1) on Android 12 or later. Use **Explore demo** to try the UI without Bluetooth permissions.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.15.0-beta1) on Android 12 or later. Use **Explore demo** to try the UI without Bluetooth permissions.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.
@@ -24,12 +26,22 @@ A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C61
 
 - **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
 - **Chart** offers power, cumulative energy, voltage, current and signal. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth. Demo recordings have no signal data.
-- **Sessions** records locally, saving the first sample, approximately every 30 seconds, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. The current segment is locked. Demo data is separate and unsaved demo changes are discarded on exit.
-- **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps are excluded. Efficiency and conversion loss only use paired input/output readings. Calibration applies per cable to future output watts and Wh. Voltage, current and input remain unadjusted.
+- **Sessions** records locally, saving the first sample, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from Monitor or a saved session. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect. Demo data is separate and unsaved demo changes are discarded on exit.
+- **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. Calibration applies per cable to future output watts and Wh. Voltage, current and input remain unadjusted.
 - **Settings** includes system, light and dark themes, wallpaper colors, reconnect options, loss alerts, firmware, saved-key removal, calibration, diagnostics and demo tools. A connected-device foreground service uses an ongoing notification in place of the Mac menu bar. Allow notifications in Android settings to see it. Long-press the launcher icon for the monitor shortcut.
 - **Capture** starts with Scan → Listen. Mark load changes, optionally connect in passive mode, then export the capture CSV. It contains payloads from the selected cable. The known MiBeacon address field is masked. Review before sharing. Copied diagnostic reports omit token, raw telemetry, addresses and aliases.
 
 Session files, preferences and keys are local to each installation. An APK signed with a different key cannot update this installation in place. Export important sessions before uninstalling.
+
+## Background recording
+
+Connect and wait for live power before locking your phone or switching apps. Allow notifications to see both outputs and total energy, reopen Monitor or tap **Disconnect**. Denying notification permission hides these controls from the notification drawer. Connection loss alerts are optional.
+
+The connected-device foreground service keeps the same Bluetooth stream and signal checks while the display is off. A timed CPU wake lock renews only while receiving recent output in the background. This can increase battery use. Disconnect to finish the recording.
+
+With **Automatically reconnect** enabled, reconnecting to the same cable continues the totals. Without a saved key, you may need to authenticate again. If Android restarts the service on the same boot, recovery requires a saved key and automatic reconnect. Data since the last checkpoint may be lost. Bluetooth interruptions, Doze and Battery Saver can cause gaps. Force-stop, Android's active-app Stop button and reboot can end monitoring. Open the app again to start recording.
+
+To check a Pixel, compare a foreground run against a steady load for at least 70 minutes with the display locked. Repeat with Battery Saver. Inspect **Session energy** and export each saved segment. Check coverage, interval status, timestamps, reported battery percentages and Wh. The last row of one segment is the first row of the next. Compare the sum of segment Wh to live Wh. Briefly interrupt Bluetooth range and confirm the next interval is excluded.
 
 ## Build and test
 

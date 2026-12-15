@@ -1,0 +1,152 @@
+package app.cuktech
+
+import android.provider.Settings
+import java.io.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class RecordingTest {
+    private val m
+        get() = RuntimeEnvironment.getApplication() as Monitor
+
+    private fun row(i: Int) =
+        Row(
+            1700000000000L + i * 1000,
+            i * 1000L,
+            Port(10.0, 1.0),
+            Port(5.0, 1.0),
+            Port(20.0, 0.8),
+            "05AC:7522",
+            battery1 = 65,
+        )
+
+    @Test
+    fun backgroundService() {
+        val app = m
+        val controller = org.robolectric.Robolectric.buildService(CableService::class.java).create()
+        val service = controller.get()
+        app.foreground = true
+        app.radio.running = true
+        Radio::class
+            .java
+            .getDeclaredField("link")
+            .apply { isAccessible = true }
+            .set(app.radio, Link(ByteArray(12), ByteArray(16), ByteArray(16) { 1 }))
+        app.add(row(0).copy(tick = tick()))
+        val intent = android.content.Intent(app, CableService::class.java)
+        assertEquals(android.app.Service.START_STICKY, service.onStartCommand(intent, 0, 1))
+        assertEquals("Disconnect", app.notification().actions.single().title)
+        app.foreground = false
+        val lock = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()
+        assertTrue(lock.isHeld)
+        app.foreground = true
+        assertFalse(lock.isHeld)
+        app.foreground = false
+        assertTrue(lock.isHeld)
+        assertEquals(
+            android.app.Service.START_NOT_STICKY,
+            service.onStartCommand(intent.setAction("stop"), 0, 2),
+        )
+        assertFalse(lock.isHeld)
+        assertFalse(app.radio.running)
+        controller.destroy()
+    }
+
+    @Test
+    fun longRecording() {
+        val app = m
+        val addr = "test"
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 1)
+        app.set("last", addr)
+        app.set("key.$addr", "test")
+        Radio::class
+            .java
+            .getDeclaredField("link")
+            .apply { isAccessible = true }
+            .set(app.radio, Link(ByteArray(12), ByteArray(16), ByteArray(16) { 1 }))
+        val reference = Recording()
+        for (i in 0..7500) {
+            app.foreground = i < 20 || i > 7450
+            if (i % 5 == 0) {
+                val s = Signal(row(i).time, -50)
+                app.live.signal(s)
+                app.segment.signal(s)
+            }
+            reference.add(row(i))
+            app.add(row(i))
+        }
+        assertTrue(app.save())
+        assertEquals(3, app.history().size)
+        assertEquals(3, app.parts.size)
+        assertEquals(31.25, app.live.total, 1e-8)
+        app.parts.clear()
+        app.live = Recording()
+        app.segment = Recording()
+        runBlocking {
+            assertFalse(app.restore("other"))
+            assertTrue(app.restore(addr))
+        }
+        assertEquals(reference.samples, app.live.samples)
+        assertEquals(reference.input, app.live.input, 1e-8)
+        assertEquals(reference.devices, app.live.devices)
+        assertEquals(reference.wh1, app.live.wh1, 1e-8)
+        assertEquals(reference.wh2, app.live.wh2, 1e-8)
+        assertEquals(100.0, app.live.coverage, 1e-8)
+        assertEquals(1501, app.live.signals.size)
+        assertEquals(65, app.live.rows.first().battery1)
+        assertNull(app.live.rows.first().battery2)
+        app.add(row(7502))
+        assertEquals(reference.total, app.live.total, 1e-8)
+        assertEquals(2.0, app.live.excluded, 1e-8)
+        assertTrue(
+            app.load(File(app.files, app.segment.id + ".bin"))
+                .csv()
+                .lineSequence()
+                .last { it.isNotEmpty() }
+                .contains(",excluded,")
+        )
+        app.set("reconnect", false)
+        assertNull(app.recoveryAddress())
+        app.set("reconnect", true)
+        assertEquals(addr, app.recoveryAddress())
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 2)
+        assertNull(app.recoveryAddress())
+        app.radio.stop()
+        assertTrue(app.text("resume").isEmpty())
+    }
+
+    @Test
+    fun legacySession() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use {
+            it.writeInt(1)
+            it.writeBoolean(false)
+            it.writeInt(1)
+            it.writeLong(10)
+            it.writeLong(5)
+            it.writeBoolean(false)
+            repeat(2) { _ ->
+                it.writeDouble(5.0)
+                it.writeDouble(1.0)
+                it.writeDouble(1.0)
+            }
+            it.writeUTF("")
+            it.writeUTF("")
+            it.writeInt(0)
+        }
+        val sample =
+            Recording.read("legacy", DataInputStream(bytes.toByteArray().inputStream()))
+                .rows
+                .single()
+        assertNull(sample.battery1)
+        assertFalse(sample.interrupted)
+        assertEquals(10.0, sample.w, 0.0)
+    }
+}

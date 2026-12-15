@@ -231,7 +231,7 @@ class Radio(val m: Monitor) {
     }
 
     fun report() = buildString {
-        appendLine("Cuktech Android 0.14.0 beta 1 · C2C615U · $state")
+        appendLine("Cuktech Android 0.15.0 beta 1 · C2C615U · $state")
         appendLine("Firmware $firmware · ${target?.info.orEmpty()}\n$info")
         previous.forEach { (k, data) ->
             appendLine(
@@ -252,7 +252,7 @@ class Radio(val m: Monitor) {
         wanted = auto
         running = true
         nearby.clear()
-        if (!startScan()) return
+        if (!startScan() || m.service != null) return
         runCatching { m.startForegroundService(Intent(m, CableService::class.java)) }
             .onFailure { stop("Open the app to start Bluetooth") }
     }
@@ -328,7 +328,8 @@ class Radio(val m: Monitor) {
     }
 
     fun connect(item: Found) {
-        if (!scanning || !m.reset()) return
+        if (!scanning) return
+        if (m.resumeAddress == item.addr) m.record("Resuming recording") else if (!m.reset()) return
         endScan()
         target = item
         rssi = item.rssi
@@ -393,12 +394,14 @@ class Radio(val m: Monitor) {
         changedOffsets.clear()
         previous.clear()
         note = ""
-        if (!m.demo && m.save()) m.segment = Recording()
+        m.service?.syncPower()
     }
 
     fun stop(reason: String = "Disconnected") {
         endScan()
         clear()
+        if (!m.demo && m.save()) m.segment = Recording()
+        m.endRecovery()
         passive = false
         running = false
         wanted = null
@@ -415,6 +418,10 @@ class Radio(val m: Monitor) {
             return
         }
         wanted = address
+        if (m.live.rows.isNotEmpty() && (active || m.resumeAddress == address)) {
+            m.save()
+            m.resumeAddress = address
+        }
         clear()
         status("$reason · retrying")
         val gen = generation
@@ -611,7 +618,10 @@ class Radio(val m: Monitor) {
 
     fun forget() {
         runCatching { m.vault.forget(address) }
-            .onSuccess { m.record("Saved key removed") }
+            .onSuccess {
+                m.clearCheckpoint()
+                m.record("Saved key removed")
+            }
             .onFailure { m.record("Could not remove saved key") }
     }
 
@@ -816,6 +826,8 @@ class Radio(val m: Monitor) {
                                     input.takeIf { t - inputTime <= 2000 },
                                     sockets[0].id,
                                     sockets[1].id,
+                                    battery1 = sockets[0].battery,
+                                    battery2 = sockets[1].battery,
                                 )
                             )
                             newest[212] = n

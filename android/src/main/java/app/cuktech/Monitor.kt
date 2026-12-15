@@ -3,6 +3,7 @@ package app.cuktech
 import android.app.*
 import android.content.*
 import android.os.*
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties.*
 import android.util.AtomicFile
@@ -14,6 +15,7 @@ import java.util.*
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.math.sin
+import kotlinx.coroutines.*
 
 fun now() = System.currentTimeMillis()
 
@@ -77,7 +79,7 @@ class Monitor : Application() {
     val files by lazy { File(filesDir, "history").apply { mkdirs() } }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
     var revision by mutableIntStateOf(0)
-    var tab by mutableIntStateOf(0)
+    var monitorRequest by mutableIntStateOf(0)
     var live = Recording()
     var segment = Recording()
     var demo = false
@@ -85,6 +87,76 @@ class Monitor : Application() {
     var saveError = false
     var loaded = false
     var foreground = false
+        set(value) {
+            field = value
+            service?.syncPower()
+        }
+
+    var resumeAddress: String? = null
+    val parts = linkedSetOf<String>()
+    private val boot
+        get() = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+
+    fun clearCheckpoint() {
+        prefs.edit().remove("resume").apply()
+    }
+
+    fun endRecovery() {
+        clearCheckpoint()
+        parts.clear()
+        resumeAddress = null
+    }
+
+    fun checkpoint(address: String) {
+        if (segment.rows.isEmpty() || demo) return
+        parts.add(segment.id)
+        if (pref("reconnect", true) && prefs.contains("key.$address"))
+            prefs.edit().putString("resume", "$boot|$address|" + parts.joinToString(",")).apply()
+        else clearCheckpoint()
+    }
+
+    fun recoveryAddress(): String? {
+        val fields = text("resume").split('|')
+        if (
+            fields.size != 3 || boot < 0 || fields[0] != boot.toString() || !pref("reconnect", true)
+        )
+            return null
+        return fields[1].takeIf { prefs.contains("key.$it") }
+    }
+
+    suspend fun restore(address: String): Boolean {
+        val marker = text("resume")
+        if (address != recoveryAddress()) return false
+        val ids = marker.substringAfterLast('|').split(',')
+        val all = Recording()
+        val tail =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                        var last: Recording? = null
+                        for (id in ids) {
+                            require(UUID.fromString(id).toString() == id)
+                            val part = load(File(files, "$id.bin"))
+                            require(!part.demo && part.rows.isNotEmpty())
+                            // The shared boundary sample is ignored by Recording.add.
+                            part.rows.forEach(all::add)
+                            part.signals.forEach(all::signal)
+                            last = part
+                        }
+                        last
+                    }
+                    .getOrNull()
+            } ?: return false
+        if (radio.running || demo || marker != text("resume") || address != recoveryAddress())
+            return false
+        parts.addAll(ids)
+        live = all
+        segment = tail
+        resumeAddress = address
+        if (segment.rows.size == 3600) segment = Recording().apply { add(tail.rows.last()) }
+        record("Recovered ${all.samples} samples · waiting for cable")
+        return true
+    }
+
     var service: CableService? = null
     val log = ArrayDeque<String>()
 
@@ -133,7 +205,9 @@ class Monitor : Application() {
         val failures =
             history()
                 .filter {
-                    it.nameWithoutExtension in selected && it.nameWithoutExtension != segment.id
+                    it.nameWithoutExtension in selected &&
+                        it.nameWithoutExtension != segment.id &&
+                        it.nameWithoutExtension !in parts
                 }
                 .count { !it.delete() }
         record(
@@ -156,6 +230,7 @@ class Monitor : Application() {
                 file.failWrite(stream)
                 throw e
             }
+            if (radio.active || resumeAddress != null) checkpoint(resumeAddress ?: radio.address)
             saveError = false
             true
         } catch (e: Exception) {
@@ -167,6 +242,7 @@ class Monitor : Application() {
 
     fun reset(): Boolean {
         if (!save()) return false
+        endRecovery()
         live = Recording(demo)
         segment = Recording(demo)
         radio.resetInput()
@@ -174,13 +250,21 @@ class Monitor : Application() {
         return true
     }
 
-    fun add(row: Row) {
+    fun add(sample: Row) {
+        val row = if (resumeAddress != null) sample.copy(interrupted = true) else sample
+        resumeAddress = null
         live.add(row)
         segment.add(row)
         if (segment.rows.size >= 3600 && save()) {
             segment = Recording(demo)
             segment.add(row)
-        } else if (!demo && (segment.rows.size == 1 || tick() - lastSave >= 30000)) save()
+        } else if (
+            !demo &&
+                (row.interrupted ||
+                    segment.rows.size == 1 ||
+                    tick() - lastSave >= (if (foreground) 30000 else 15000))
+        )
+            save()
         changed()
     }
 
@@ -201,7 +285,7 @@ class Monitor : Application() {
         if (enable) {
             for (i in 60 downTo 0) simulate(tick() - i * 1000, now() - i * 1000)
             radio.values.putAll(defaults)
-            tab = 0
+            monitorRequest++
         }
         changed()
     }
@@ -221,6 +305,7 @@ class Monitor : Application() {
                         simulate(tick(), now())
                     if (radio.running) {
                         radio.pulse()
+                        service?.syncPower()
                         if (service != null) notices.notify(1, notification())
                         changed()
                     }
@@ -234,10 +319,15 @@ class Monitor : Application() {
         val r = live.rows.lastOrNull()?.takeIf { radio.active && tick() - it.tick < 15000 }
         val msg =
             if (loss) "Bluetooth connection lost"
+            else if (r == null && radio.active && live.rows.isNotEmpty())
+                "Waiting for fresh readings"
             else if (r == null) radio.state
             else "OUT1 ${r.one.w.f()} W   •   OUT2 ${r.two.w.f()} W   •   ${live.total.f(3)} Wh"
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val view = Intent(this, MainActivity::class.java).setAction("app.cuktech.MONITOR")
+        val view =
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .setAction("app.cuktech.MONITOR")
         val stop = Intent(this, CableService::class.java).setAction("stop")
         return Notification.Builder(this, if (loss) "loss" else "live")
             .setSmallIcon(R.drawable.bolt)
@@ -264,20 +354,63 @@ class Monitor : Application() {
 class CableService : Service() {
     override fun onBind(intent: Intent?) = null
 
+    private val m
+        get() = application as Monitor
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val cpu by lazy {
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Cuktech:Recording")
+            .apply { setReferenceCounted(false) }
+    }
+    private var renew = 0L
+
+    fun syncPower() {
+        val last = m.live.rows.lastOrNull()
+        if (!m.foreground && m.radio.active && last != null && tick() - last.tick < 15000) {
+            if (tick() >= renew || !cpu.isHeld) {
+                cpu.acquire(60000L)
+                renew = tick() + 30000L
+            }
+        } else if (cpu.isHeld) cpu.release()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val m = application as Monitor
-        if (intent?.action == "stop" || !m.radio.running) {
+        if (intent?.action == "stop") {
             m.radio.stop()
             stopSelf()
-        } else {
-            m.service = this
-            startForeground(1, m.notification())
+            return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+        val resume = if (intent == null && !m.radio.running) m.recoveryAddress() else null
+        if (!m.radio.running && resume == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            startForeground(1, m.notification())
+        } catch (e: SecurityException) {
+            m.radio.stop("Check Nearby devices permission")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        m.service = this
+        if (resume != null)
+            scope.launch {
+                if (m.restore(resume)) m.radio.scan(resume) else if (!m.radio.running) stopSelf()
+            }
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (m.radio.active) m.save()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        (application as Monitor).service = null
+        scope.cancel()
+        if (cpu.isHeld) cpu.release()
+        if (m.radio.active) m.save()
+        m.service = null
         super.onDestroy()
     }
 }
