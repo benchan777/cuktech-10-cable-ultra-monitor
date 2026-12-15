@@ -1,13 +1,123 @@
 import Foundation
+import Network
 import Security
 
+// A serial queue owns each connection. Only an exact match to the approved
+// leaf certificate permits sending a request. No redirects or TLS early data.
+private final class PinnedRequest: @unchecked Sendable {
+  private let queue = DispatchQueue(label: "app.cuktech.pinned")
+  private var connection: NWConnection?
+  private var reply: CheckedContinuation<Data, Error>?
+  private var received = Data()
+  private var verified = false
+  func send(_ request: URLRequest, to dest: Destination) async throws -> Data {
+    guard let port = UInt16(dest.port), let endpoint = NWEndpoint.Port(rawValue: port),
+      let path = request.url?.path, let body = request.httpBody,
+      let type = request.value(forHTTPHeaderField: "Content-Type"), !dest.pin.isEmpty
+    else { throw SyncFailure("Invalid NAS request.") }
+    var payload = Data(
+      "POST \(path) HTTP/1.1\r\nHost: \(dest.ip):\(dest.port)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        .utf8)
+    payload.append(body)
+    let message = payload
+    return try await withCheckedThrowingContinuation { continuation in
+      queue.async { [self] in
+        reply = continuation
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
+        sec_protocol_options_add_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
+        sec_protocol_options_set_verify_block(
+          tls.securityProtocolOptions,
+          { [weak self] _, trust, complete in
+            let peer = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let self,
+              let leaf = (SecTrustCopyCertificateChain(peer) as? [SecCertificate])?.first
+            else {
+              complete(false)
+              self?.fail("DSM did not present a certificate.")
+              return
+            }
+            self.verified = (SecCertificateCopyData(leaf) as Data).fingerprint == dest.pin
+            complete(self.verified)
+            if !self.verified {
+              self.fail(
+                "NAS certificate mismatch. No request sent. Verify the new fingerprint independently."
+              )
+            }
+          }, queue)
+        let channel = NWConnection(
+          host: NWEndpoint.Host(dest.ip), port: endpoint, using: NWParameters(tls: tls))
+        connection = channel
+        channel.stateUpdateHandler = { [weak self] state in
+          guard let self, self.reply != nil else { return }
+          switch state {
+          case .ready:
+            guard self.verified else {
+              self.fail("Could not verify the NAS certificate. No request sent.")
+              return
+            }
+            self.connection?.send(
+              content: message,
+              completion: .contentProcessed { [weak self] error in
+                if let error { self?.fail("DSM request failed (\(error)).") } else { self?.read() }
+              })
+          case .failed(let error), .waiting(let error):
+            self.fail(
+              "DSM connection failed (\(error)). Check the network, HTTPS port and firewall.")
+          case .cancelled: self.fail("DSM connection cancelled.")
+          default: break
+          }
+        }
+        channel.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + 30) { [weak self] in
+          if let self, !self.verified {
+            self.fail(
+              "Timed out connecting to DSM before certificate verification. Check the network and HTTPS port."
+            )
+          }
+        }
+        queue.asyncAfter(deadline: .now() + 120) { [weak self] in
+          self?.fail("Timed out waiting for DSM to finish the request.")
+        }
+      }
+    }
+  }
+  private func read() {
+    connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) {
+      [weak self] data, _, done, error in
+      guard let self, self.reply != nil else { return }
+      if let data { self.received.append(data) }
+      if self.received.count > StationResponse.maxBytes {
+        self.fail("DSM response too large.")
+        return
+      }
+      if let error {
+        self.fail("Reading DSM response failed (\(error)).")
+        return
+      }
+      if done {
+        self.finish(Result { try StationResponse.parse(self.received) })
+      } else {
+        self.read()
+      }
+    }
+  }
+  private func fail(_ message: String) { finish(.failure(SyncFailure(message))) }
+  private func finish(_ result: Result<Data, Error>) {
+    let continuation = reply
+    reply = nil
+    connection?.cancel()
+    connection = nil
+    continuation?.resume(with: result)
+  }
+}
+
 private final class TLSGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-  let pin: String, preview: Bool
+  let preview: Bool
   private let lock = NSLock()
   private var observed = ""
   var fingerprint: String { lock.withLock { observed } }
-  init(_ pin: String, preview: Bool) {
-    self.pin = pin
+  init(preview: Bool) {
     self.preview = preview
   }
   func urlSession(
@@ -28,13 +138,7 @@ private final class TLSGuard: NSObject, URLSessionTaskDelegate, @unchecked Senda
     }
     let hash = (SecCertificateCopyData(leaf) as Data).fingerprint
     lock.withLock { observed = hash }
-    if preview || (!pin.isEmpty && hash != pin) {
-      completionHandler(.cancelAuthenticationChallenge, nil)
-    } else if pin.isEmpty {
-      completionHandler(.performDefaultHandling, nil)
-    } else {
-      completionHandler(.useCredential, URLCredential(trust: trust))
-    }
+    completionHandler(preview ? .cancelAuthenticationChallenge : .performDefaultHandling, nil)
   }
 }
 
@@ -47,7 +151,7 @@ final class Station: SyncFolder {
   init(_ target: Destination, preview: Bool = false) throws {
     dest = target
     base = try target.endpoint()
-    guardTLS = TLSGuard(target.pin, preview: preview)
+    guardTLS = TLSGuard(preview: preview)
     let config = URLSessionConfiguration.ephemeral
     config.urlCredentialStorage = nil
     config.httpCookieStorage = nil
@@ -105,13 +209,16 @@ final class Station: SyncFolder {
         params.map { escape($0.key) + "=" + escape($0.value) }.joined(separator: "&").utf8)
       request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
     }
+    if !dest.pin.isEmpty {
+      let transport = PinnedRequest()
+      defer { withExtendedLifetime(transport) {} }
+      return try await transport.send(request, to: dest)
+    }
     let data: Data
     let response: URLResponse
     do { (data, response) = try await session.data(for: request) } catch {
-      if !dest.pin.isEmpty && !guardTLS.fingerprint.isEmpty && guardTLS.fingerprint != dest.pin {
-        throw SyncFailure("NAS certificate changed. Verify it before reconnecting.")
-      }
-      throw SyncFailure("Could not reach DSM securely. Check the connection and certificate.")
+      let failure = error as NSError
+      throw SyncFailure("HTTPS failed (\(failure.code)). \(failure.localizedDescription)")
     }
     try checkedSync(
       (response as? HTTPURLResponse)?.statusCode == 200 && data.count <= Wire.limit,

@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.24.3
+
+File Station connections with an approved SHA-256 fingerprint now use Apple's Network framework. The app checks the exact server certificate before sending a request. Leaving the fingerprint blank retains standard macOS HTTPS checks.
+
+Connection errors distinguish certificate mismatches, timeouts, transport errors and HTTP failures. Redirects remain blocked.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Live testing with a physical Mac and Synology NAS remains pending.
+
 ## 0.24.2
 
 - File Station setup accepts pasted paths with surrounding whitespace or trailing slashes. Internal spaces remain intact.

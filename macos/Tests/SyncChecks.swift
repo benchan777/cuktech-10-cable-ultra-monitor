@@ -37,6 +37,18 @@ final class FolderMock: SyncFolder {
 }
 @main struct Checks {
   @MainActor static func main() async throws {
+    func parsed(_ response: String) throws -> Data {
+      try StationResponse.parse(Data(("HTTP/1.1 " + response).utf8))
+    }
+    let simple = try parsed("200 OK\r\nContent-Length: 3\r\n\r\nabc")
+    let chunks = try parsed("200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n1;ext=1\r\nc\r\n0\r\n\r\n")
+    precondition(simple == Data("abc".utf8) && simple == chunks)
+    for malformed in ["302 Found\r\nLocation: /other\r\n\r\n","200 OK\r\nContent-Length: 4\r\n\r\nabc",
+      "200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n",
+      "200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n0\r\n\r\n"] {
+      precondition((try? parsed(malformed)) == nil)
+    }
+    print("PASS • NAS response framing, redirects, ambiguous and incomplete downloads")
     let folder = "/home/Custom App Storage/Cuktech 10 Ultra Cable"
     let input = Destination(ip:"192.0.2.1",folder:folder,user:"demo")
     try input.validateTest(password:"test",code:"123456")

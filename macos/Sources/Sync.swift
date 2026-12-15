@@ -288,3 +288,63 @@ struct Destination: Codable, Equatable {
       "Enter a fresh six-digit authenticator code.")
   }
 }
+
+// HTTP/1.1 response framing for a single pinned request with Connection: close.
+enum StationResponse {
+  static let maxBytes = Wire.limit + 1024 * 1024
+  static func parse(_ bytes: Data) throws -> Data {
+    let end = Data("\r\n\r\n".utf8)
+    let line = Data("\r\n".utf8)
+    guard bytes.count <= maxBytes, let split = bytes.range(of: end), split.lowerBound <= 65536
+    else { throw SyncFailure("Incomplete or oversized DSM response.") }
+    let rows = String(decoding: bytes[..<split.lowerBound], as: UTF8.self).components(
+      separatedBy: "\r\n")
+    let first = rows[0].split(separator: " ")
+    guard first.count >= 2, first[0].hasPrefix("HTTP/1."), let code = Int(first[1]) else {
+      throw SyncFailure("Expected a DSM HTTPS response.")
+    }
+    guard code == 200 else {
+      throw SyncFailure(
+        "DSM returned HTTP \(code). Check the direct DSM port. Redirects are blocked.")
+    }
+    var headers = [String: String]()
+    for row in rows.dropFirst() {
+      guard let colon = row.firstIndex(of: ":") else { throw SyncFailure("Malformed HTTP header.") }
+      let key = row[..<colon].lowercased()
+      if ["content-length", "transfer-encoding"].contains(key) && headers[key] != nil {
+        throw SyncFailure("Ambiguous response length.")
+      }
+      headers[key] = row[row.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        .lowercased()
+    }
+    var body = bytes[split.upperBound...]
+    if let encoding = headers["transfer-encoding"] {
+      try checkedSync(
+        encoding == "chunked" && headers["content-length"] == nil, "Unsupported response encoding.")
+      var output = Data()
+      while let r = body.range(of: line) {
+        let field = String(decoding: body[..<r.lowerBound], as: UTF8.self).prefix { $0 != ";" }
+        guard let size = Int(field, radix: 16), size >= 0, size <= Wire.limit - output.count else {
+          throw SyncFailure("Invalid DSM chunk length.")
+        }
+        body = body[r.upperBound...]
+        if size == 0 {
+          try checkedSync(
+            body.starts(with: line) || body.range(of: end) != nil, "Incomplete DSM response.")
+          return output
+        }
+        try checkedSync(
+          body.count >= size + 2 && body.dropFirst(size).starts(with: line),
+          "Incomplete DSM download.")
+        output.append(body.prefix(size))
+        body = body.dropFirst(size + 2)
+      }
+      throw SyncFailure("Incomplete DSM download.")
+    }
+    if let length = headers["content-length"] {
+      try checkedSync(Int(length) == body.count, "Incomplete DSM download.")
+    }
+    try checkedSync(body.count <= Wire.limit, "DSM response exceeds 16 MiB.")
+    return Data(body)
+  }
+}
