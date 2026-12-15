@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.24.1
+
+Double-click a recording card in Recordings to expand its details. Double-click again to collapse it. The existing disclosure arrow remains available for single-click access.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Physical Mac interaction testing remains pending.
+
 ## 0.24.0
 
 - Sync completed recordings, titles and deletions with Android using Synology File Station. Update all Android devices to 0.30.0-beta5 or later and run **Sync now** there before connecting your Mac. Keep a separate backup before enabling two-way deletions.

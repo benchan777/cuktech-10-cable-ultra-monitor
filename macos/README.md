@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.24.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.24.1 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -51,7 +51,7 @@ For a first check, sync a disposable recording from each platform, compare both 
 
 ## Manage recordings
 
-Each row shows its duration beside the date. Right-click a completed recording or use the checkboxes and press ⌘R to rename one, ⇧⌘M to merge several or ⌘Delete to request deletion.
+Each row shows its duration beside the date. Double-click a recording card to expand its details and double-click again to collapse them. The disclosure arrow also works with a single click. Right-click a completed recording or use the checkboxes and press ⌘R to rename one, ⇧⌘M to merge several or ⌘Delete to request deletion.
 
 Click the pencil next to a completed recording in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names sync when enabled and appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 

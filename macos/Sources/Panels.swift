@@ -265,6 +265,8 @@ struct HistoryRow: View {
         }.monospacedDigit()
       }
     }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
+    .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
+    .onTapGesture(count:2) { expanded.toggle() }
     .contextMenu {
       if !active {
         Button("Rename…") { renaming = true }
@@ -364,7 +366,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.24.0")
+        LabeledContent("Cuktech for macOS",value:"0.24.1")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
