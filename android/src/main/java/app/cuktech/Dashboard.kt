@@ -9,29 +9,34 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlin.math.*
 
 @Composable
-fun Metric(
+private fun Metric(
     label: String,
     value: String,
-    detail: String = "",
+    detailLabel: String,
+    detail: String,
     accent: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Small(label)
     Text(
         value,
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.headlineMedium,
         color = accent,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
     )
-    if (detail.isNotEmpty()) Small(detail)
+    Spacer(Modifier.height(6.dp))
+    Small(detailLabel)
+    Text(detail, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -39,7 +44,6 @@ fun Dashboard() {
     val m = model()
     val r = m.radio
     val live = m.live
-    val host = LocalHost.current
     if (!m.demo && !r.active) Connect()
     if (m.saveError)
         Text(
@@ -52,49 +56,39 @@ fun Dashboard() {
     val ratio = if (fresh == null) null else live.rolling(tick(), if (m.demo) 0 else r.ratioStart)
     val input = fresh?.input
     var reset by remember(live.id) { mutableStateOf(false) }
-    Panel(MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Line {
-            Small(
-                when {
-                    m.demo -> "SIMULATED"
-                    !r.active -> "LAST SESSION"
-                    last == null -> "WAITING FOR DATA"
-                    fresh == null -> "STALE · " + date(last.time, "HH:mm:ss")
-                    else -> "LIVE  ·  " + date(last.time, "HH:mm:ss")
-                },
-                Modifier.weight(1f),
-            )
-            if (r.active)
-                IconButton({ r.refresh() }, enabled = !r.busy) {
-                    Icon(Icons.Default.Refresh, "Refresh power")
-                }
-        }
-        Line {
+    if (!m.demo && fresh == null)
+        Small(
+            when {
+                !r.active -> "Last session"
+                last == null -> "Waiting for live readings…"
+                else -> "No recent output · last reading " + date(last.time, "HH:mm:ss")
+            }
+        )
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            full.height(IntrinsicSize.Min).padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Column(Modifier.weight(1f)) {
                 Metric(
                     "Combined output",
                     fresh?.let { it.w.f() + " W" } ?: "—",
+                    "Session energy",
                     live.total.f(3) + " Wh",
                     MaterialTheme.colorScheme.primary,
                 )
             }
-            Column(Modifier.weight(1f)) {
+            VerticalDivider()
+            Column(Modifier.weight(1.05f)) {
                 Metric(
                     "Input",
                     input?.let { it.w.f() + " W" } ?: "—",
+                    "Voltage / Current",
                     input?.let { "${it.v.f(2)} V · ${it.a.f(2)} A" } ?: "—",
                 )
-            }
-        }
-        HorizontalDivider()
-        Line {
-            Column(Modifier.weight(1f)) {
-                Small("Efficiency · 5 s")
-                Title(ratio?.let { it.first.f() + "%" } ?: "—")
-            }
-            Column(Modifier.weight(1f)) {
-                Small("Power loss · 5 s")
-                Title(ratio?.let { it.second.f(2) + " W" } ?: "—")
             }
         }
     }
@@ -114,18 +108,9 @@ fun Dashboard() {
                 repeat(2) { PortCard(it, fresh, full) }
             }
     }
-    Panel {
-        Chart(live)
-        Line {
-            FilledTonalButton({ host.export(live.csv()) }, enabled = last != null) {
-                Text("Export CSV")
-            }
-            TextButton(
-                { reset = true },
-                enabled = (r.active || m.demo) && (last != null || live.signals.isNotEmpty()),
-            ) {
-                Text("Reset session")
-            }
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(full.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Chart(live, onReset = { reset = true })
         }
     }
     if (reset && (m.demo || r.active))
@@ -138,7 +123,22 @@ fun Dashboard() {
             m.reset()
         }
     if (m.demo || r.active) Controls()
-    Group("Session energy", true) { Stats(live) }
+    Group("Session energy") {
+        if (r.active || m.demo) {
+            Line {
+                Column(Modifier.weight(1f)) {
+                    Small("Efficiency · 5 s")
+                    Title(ratio?.let { it.first.f() + "%" } ?: "—")
+                }
+                Column(Modifier.weight(1f)) {
+                    Small("Power loss · 5 s")
+                    Title(ratio?.let { it.second.f(2) + " W" } ?: "—")
+                }
+            }
+            HorizontalDivider()
+        }
+        Stats(live)
+    }
 }
 
 @Composable
@@ -153,55 +153,60 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
     val level = if (m.demo) if (index == 0) 65 else null else s.battery
     var edit by remember(id) { mutableStateOf(false) }
     Surface(
-        modifier,
-        shape = RoundedCornerShape(24.dp),
+        modifier
+            .clip(RoundedCornerShape(22.dp))
+            .then(
+                if (id != null) Modifier.clickable(onClickLabel = "Rename device") { edit = true }
+                else Modifier
+            ),
+        shape = RoundedCornerShape(22.dp),
         color = c.copy(alpha = .09f).compositeOver(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(
-                "OUT${index+1}",
-                color = c,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-            )
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(full, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "OUT${index+1}",
+                    color = c,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                if (level != null)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier.size(26.dp, 14.dp)
+                                .border(1.dp, c, RoundedCornerShape(4.dp))
+                                .padding(3.dp)
+                        ) {
+                            Box(
+                                Modifier.fillMaxHeight()
+                                    .fillMaxWidth(level / 100f)
+                                    .background(c, RoundedCornerShape(2.dp))
+                            )
+                        }
+                        Small("$level%")
+                    }
+            }
             Text(
                 p?.let { it.w.f() + " W" } ?: "—",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
             Small(p?.let { "${it.v.f()} V · ${it.a.f(2)} A" } ?: "— V · — A")
-            Text(wh.f(3) + " Wh", color = c, style = MaterialTheme.typography.titleSmall)
-            Row(
-                full.heightIn(min = 48.dp).clickable(enabled = id != null) { edit = true },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Text(wh.f(3) + " Wh", color = c, style = MaterialTheme.typography.titleMedium)
+            Row(full.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (id != null) m.alias(id)
                     else if (p == null) "—"
                     else if (s.attached == false || p.w == 0.0) "No device" else "Unidentified",
                     Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 if (id != null) Icon(Icons.Default.Edit, "Rename", Modifier.size(16.dp))
             }
-            if (level != null)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        Modifier.size(26.dp, 14.dp)
-                            .border(1.dp, c, RoundedCornerShape(4.dp))
-                            .padding(3.dp)
-                    ) {
-                        Box(
-                            Modifier.fillMaxHeight()
-                                .fillMaxWidth(level / 100f)
-                                .background(c, RoundedCornerShape(2.dp))
-                        )
-                    }
-                    Small("$level%")
-                }
         }
     }
     if (edit && id != null) {
@@ -355,7 +360,12 @@ private data class Point(val time: Long, val a: Double, val b: Double?)
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
 
 @Composable
-fun Chart(rec: Recording, history: Boolean = false, mini: Boolean = false) {
+fun Chart(
+    rec: Recording,
+    history: Boolean = false,
+    mini: Boolean = false,
+    onReset: (() -> Unit)? = null,
+) {
     val m = model()
     val kind = if (mini) 0 else plots.indexOf(m.text("chart")).coerceAtLeast(0)
     val unit = listOf("W", "Wh", "V", "A", "dBm")[kind]
@@ -380,58 +390,153 @@ fun Chart(rec: Recording, history: Boolean = false, mini: Boolean = false) {
                 }
     val a = ink(0)
     val b = ink(1)
+    var cursor by remember(rec.id, kind, range) { mutableStateOf<Float?>(null) }
+    val first = rows.firstOrNull()?.time ?: 0L
+    val duration = ((rows.lastOrNull()?.time ?: first) - first).coerceAtLeast(1L)
+    val selected =
+        cursor?.let { x -> rows.minByOrNull { abs(it.time - first - duration * x.toDouble()) } }
+            ?: rows.lastOrNull()
     val grid = MaterialTheme.colorScheme.outlineVariant
     if (!mini) {
-        Box {
-            TextButton({ menu = true }) {
-                Title(plots[kind])
-                Icon(Icons.Default.ArrowDropDown, "Graph type")
-            }
-            DropdownMenu(menu, { menu = false }) {
-                plots.forEach { s ->
-                    DropdownMenuItem(
-                        text = { Text(s) },
-                        onClick = {
-                            m.set("chart", s)
-                            menu = false
+        val host = LocalHost.current
+        var actions by remember { mutableStateOf(false) }
+        val narrow = LocalDensity.current.fontScale > 1.15f
+        val selector: @Composable () -> Unit = {
+            Box {
+                TextButton({ menu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(
+                        when (kind) {
+                            1 -> "Energy"
+                            4 -> "Signal"
+                            else -> plots[kind]
                         },
+                        style = MaterialTheme.typography.titleMedium,
                     )
+                    Icon(Icons.Default.ArrowDropDown, "Graph type")
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    plots.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s) },
+                            onClick = {
+                                m.set("chart", s)
+                                menu = false
+                            },
+                        )
+                    }
                 }
             }
         }
-        if (!history)
-            Choose(listOf("1 min", "5 min", "15 min"), listOf(1, 5, 15).indexOf(range)) {
-                m.set("window", listOf("1", "5", "15")[it])
+        val presets: @Composable () -> Unit = {
+            Row(
+                Modifier.widthIn(min = 162.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        .padding(2.dp)
+                ) {
+                    listOf(1, 5, 15).forEach { minutes ->
+                        val picked = range == minutes
+                        Box(
+                            Modifier.widthIn(min = 52.dp)
+                                .heightIn(min = 36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (picked) MaterialTheme.colorScheme.primary
+                                    else Color.Transparent
+                                )
+                                .clickable { m.set("window", minutes.toString()) }
+                                .semantics {
+                                    this.selected = picked
+                                    contentDescription = "$minutes minutes"
+                                }
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${minutes}m",
+                                style = MaterialTheme.typography.labelLarge,
+                                color =
+                                    if (picked) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
             }
+        }
+        BoxWithConstraints(full) {
+            if (history) selector()
+            else if (narrow || maxWidth < 295.dp)
+                Column {
+                    selector()
+                    presets()
+                }
+            else
+                Row(
+                    full,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    selector()
+                    presets()
+                }
+        }
+        Row(full, verticalAlignment = Alignment.CenterVertically) {
+            if (selected != null) {
+                val labels =
+                    @Composable {
+                        Legend(
+                            a,
+                            if (kind == 4) "Signal" else "OUT1",
+                            selected.a.f(places) + " $unit",
+                        )
+                        selected.b?.let { Legend(b, "OUT2", it.f(places) + " $unit") }
+                    }
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    if (narrow || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp)
+                        Column { labels() }
+                    else Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { labels() }
+                }
+            } else
+                Small(
+                    if (kind == 4) "No signal readings recorded" else "Waiting for samples",
+                    Modifier.weight(1f),
+                )
+            if (onReset != null)
+                Box {
+                    IconButton({ actions = true }) { Icon(Icons.Default.MoreVert, "Graph actions") }
+                    DropdownMenu(actions, { actions = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Export CSV") },
+                            enabled = rec.rows.isNotEmpty(),
+                            onClick = {
+                                actions = false
+                                host.export(rec.csv())
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reset session") },
+                            enabled =
+                                (m.radio.active || m.demo) &&
+                                    (rec.rows.isNotEmpty() || rec.signals.isNotEmpty()),
+                            onClick = {
+                                actions = false
+                                onReset()
+                            },
+                        )
+                    }
+                }
+        }
     }
-    if (rows.isEmpty()) {
-        if (!mini) Small(if (kind == 4) "No signal readings recorded" else "Waiting for samples")
-        return
-    }
-    val first = rows.first().time
-    val duration = (rows.last().time - first).coerceAtLeast(1L)
+    if (selected == null) return
     val max = rows.maxOf { maxOf(it.a, it.b ?: it.a) }
     val hi = if (kind == 4) ceil(max / 5) * 5 else maxOf(if (kind == 1) 0.001 else 1.0, max * 1.12)
     val lo = if (kind == 4) floor(rows.minOf { it.a } / 5) * 5 - 5 else 0.0
-    var cursor by remember(rec.id, kind, range) { mutableStateOf<Float?>(null) }
-    val selected =
-        cursor?.let { x -> rows.minBy { abs(it.time - first - duration * x.toDouble()) } }
-            ?: rows.last()
     val description =
         "${plots[kind]} · ${selected.a.f(places)} $unit" +
             (selected.b?.let { " · ${it.f(places)} $unit" } ?: "")
-    if (!mini) {
-        Text(
-            if (kind == 4) "Signal  ${selected.a.f(0)} dBm"
-            else "OUT1  ${selected.a.f(places)} $unit",
-            color = a,
-        )
-        selected.b?.let { Text("OUT2  ${it.f(places)} $unit", color = b) }
-        Line {
-            Small(hi.f(places) + " $unit", Modifier.weight(1f))
-            Small(date(selected.time, "HH:mm:ss"))
-        }
-    }
     val inspect =
         if (mini) Modifier
         else
@@ -446,51 +551,105 @@ fun Chart(rec: Recording, history: Boolean = false, mini: Boolean = false) {
                         cursor = (change.position.x / size.width).coerceIn(0f, 1f)
                     }
                 }
-    Canvas(
-        full.height(if (mini) 42.dp else 148.dp).then(inspect).semantics {
-            contentDescription = description
-        }
-    ) {
-        fun x(p: Point) = size.width * ((p.time - first).toDouble() / duration).toFloat()
-        fun y(value: Double) = size.height * ((hi - value) / (hi - lo)).toFloat()
+    val height = if (mini) 42.dp else 126.dp
+    Row(full, verticalAlignment = Alignment.CenterVertically) {
         if (!mini)
-            for (i in 0..4) {
-                val height = size.height * i / 4
-                drawLine(
-                    grid,
-                    Offset(0f, height),
-                    Offset(size.width, height),
-                    1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
+            Column(
+                Modifier.height(height + 16.dp).padding(end = 9.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                val digits = if (kind == 1) 3 else if (kind == 4) 0 else 1
+                for (v in listOf(hi, (hi + lo) / 2, lo)) Small(v.f(digits) + " $unit")
+            }
+        Canvas(
+            Modifier.weight(1f).height(height).then(inspect).semantics {
+                contentDescription = description
+            }
+        ) {
+            fun x(p: Point) = size.width * ((p.time - first).toDouble() / duration).toFloat()
+            fun y(value: Double) = size.height * ((hi - value) / (hi - lo)).toFloat()
+            if (!mini)
+                for (i in 0..2) {
+                    val height = size.height * i / 2
+                    drawLine(
+                        grid,
+                        Offset(0f, height),
+                        Offset(size.width, height),
+                        1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
+                    )
+                }
+            for (i in 0..if (kind == 4) 0 else 1) {
+                val color = if (i == 0) a else b
+                fun value(p: Point) = if (i == 0) p.a else p.b!!
+                val path = Path()
+                val area = Path()
+                var left = 0f
+                rows.forEachIndexed { idx, p ->
+                    val gap =
+                        idx == 0 || p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
+                    if (gap) {
+                        left = x(p)
+                        path.moveTo(left, y(value(p)))
+                        area.moveTo(left, size.height)
+                    } else path.lineTo(x(p), y(value(p)))
+                    area.lineTo(x(p), y(value(p)))
+                    if (
+                        idx == rows.lastIndex ||
+                            rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
+                    ) {
+                        area.lineTo(x(p), size.height)
+                        area.close()
+                        if (!mini && x(p) == left)
+                            drawCircle(color, 2.dp.toPx(), Offset(x(p), y(value(p))))
+                    }
+                }
+                if (!mini)
+                    drawPath(
+                        area,
+                        Brush.verticalGradient(
+                            listOf(color.copy(alpha = .22f), color.copy(alpha = .015f))
+                        ),
+                    )
+                drawPath(
+                    path,
+                    color,
+                    style =
+                        androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        ),
                 )
+                if (!mini) drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
             }
-        for (i in 0..if (kind == 4) 0 else 1) {
-            val color = if (i == 0) a else b
-            fun value(p: Point) = if (i == 0) p.a else p.b!!
-            val path = Path()
-            rows.forEachIndexed { idx, p ->
-                if (idx == 0 || p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000))
-                    path.moveTo(x(p), y(value(p)))
-                else path.lineTo(x(p), y(value(p)))
-            }
-            drawPath(
-                path,
-                color,
-                style =
-                    androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    ),
-            )
-            if (!mini) drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
+            if (cursor != null)
+                drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
         }
-        if (cursor != null)
-            drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
     }
-    if (!mini)
-        Line {
-            Small(lo.f(places) + " $unit", Modifier.weight(1f))
-            if (cursor != null) TextButton({ cursor = null }) { Text("Latest") }
-            else Small(date(first, "HH:mm:ss") + " – " + date(rows.last().time, "HH:mm:ss"))
+    if (!mini) {
+        Row(
+            full.padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (cursor != null) {
+                Small(date(selected.time, "HH:mm:ss"))
+                TextButton({ cursor = null }) { Text("Latest") }
+            } else {
+                Small(date(first, "HH:mm:ss"))
+                Small(date(rows.last().time, "HH:mm:ss"))
+            }
         }
+    }
+}
+
+@Composable
+private fun Legend(color: Color, name: String, value: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(9.dp).background(color, CircleShape))
+        Text("$name  $value", style = MaterialTheme.typography.labelMedium)
+    }
 }

@@ -219,20 +219,34 @@ fun Toggle(label: String, on: Boolean, enabled: Boolean = true, action: (Boolean
 fun Group(label: String, initial: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val m = model()
     val open = m.pref("group.$label", initial)
-    Panel {
-        Row(
-            full.heightIn(min = 48.dp).clickable { m.set("group.$label", !open) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Title(label, Modifier.weight(1f))
-            Icon(
-                if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                if (open) "Collapse" else "Expand",
-            )
-        }
-        if (open) {
-            HorizontalDivider()
-            content()
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        modifier = full,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column {
+            Row(
+                full
+                    .heightIn(min = 52.dp)
+                    .clickable { m.set("group.$label", !open) }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Title(label, Modifier.weight(1f))
+                Icon(
+                    if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    if (open) "Collapse" else "Expand",
+                )
+            }
+            if (open) {
+                Column(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HorizontalDivider()
+                    content()
+                }
+            }
         }
     }
 }
@@ -274,6 +288,72 @@ fun Confirm(title: String, message: String, button: String, dismiss: () -> Unit,
 }
 
 @Composable
+fun ConnectionMenu() {
+    val m = model()
+    val r = m.radio
+    var open by remember { mutableStateOf(false) }
+    val last = m.live.rows.lastOrNull()
+    val fresh = last != null && tick() - last.tick < 15000
+    val compact =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width.toDp() < 360.dp
+        } || LocalDensity.current.fontScale > 1.2f
+    Box(Modifier.padding(end = 10.dp)) {
+        OutlinedButton(
+            { open = true },
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            colors =
+                ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+        ) {
+            Box(
+                Modifier.size(9.dp)
+                    .background(
+                        if (!fresh) MaterialTheme.colorScheme.tertiary
+                        else if (LocalDark.current) Color(0xff65df94) else Color(0xff197344),
+                        CircleShape,
+                    )
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (!fresh && last != null) "Stale" else "Connected",
+                style = MaterialTheme.typography.labelLarge,
+            )
+            if (!compact) r.rssi?.let { Small("  $it dBm") }
+            Icon(Icons.Default.KeyboardArrowDown, "Connection details", Modifier.size(18.dp))
+        }
+        DropdownMenu(open, { open = false }) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Title("Authenticated · Standard")
+                Small("C2C615U" + (r.rssi?.let { " · $it dBm" } ?: ""))
+                Small(
+                    last?.let { "Last output · " + date(it.time, "HH:mm:ss") }
+                        ?: "Waiting for output"
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Refresh power") },
+                enabled = !r.busy,
+                onClick = {
+                    open = false
+                    r.refresh()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Disconnect") },
+                onClick = {
+                    open = false
+                    r.stop()
+                },
+            )
+        }
+    }
+}
+
+@Composable
 fun Home() {
     val m = model()
     val r = m.radio
@@ -295,14 +375,16 @@ fun Home() {
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
-                        Small(
-                            if (m.demo) "Demo · simulated"
-                            else r.state + (r.rssi?.let { " · $it dBm" } ?: "")
-                        )
+                        if (!r.active)
+                            Small(
+                                if (m.demo) "Demo · simulated"
+                                else r.state + (r.rssi?.let { " · $it dBm" } ?: "")
+                            )
                     }
                 },
                 actions = {
                     if (m.demo) TextButton(onClick = { m.demo(false) }) { Text("Exit demo") }
+                    else if (r.active) ConnectionMenu()
                     else if (r.running)
                         TextButton(onClick = { r.stop() }) {
                             Text(if (r.scanning) "Stop" else "Disconnect")
@@ -352,8 +434,8 @@ fun Home() {
                         Modifier.widthIn(max = 840.dp)
                             .fillMaxSize()
                             .verticalScroll(scrolls[m.tab])
-                            .padding(16.dp, 8.dp, 16.dp, 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(14.dp, 4.dp, 14.dp, 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (m.tab == 0) Dashboard() else Preferences()
                     }

@@ -266,5 +266,5 @@ fun Preferences() {
         }
         Small("Demo data is simulated. Exiting discards the unsaved segment.")
     }
-    Small("Cuktech for Android · 0.13.0 alpha 1")
+    Small("Cuktech for Android · 0.14.0 beta 1")
 }
