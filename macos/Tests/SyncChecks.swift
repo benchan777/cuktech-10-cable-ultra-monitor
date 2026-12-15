@@ -1,0 +1,117 @@
+import Foundation
+
+final class FolderMock: SyncFolder {
+  var files = [String: Data]()
+  var writes = 0
+  var corrupt = false
+  func names() async throws -> Set<String> { Set(files.keys) }
+  func fetch(_ n: String) async throws -> Data {
+    guard let d = files[n] else { throw SyncFailure("Missing file") }
+    return corrupt ? Data() : d
+  }
+  func put(_ n: String, _ d: Data) async throws {
+    precondition(files[n] == nil)
+    files[n] = d
+    writes += 1
+  }
+  func remove(_ n: String) async throws { precondition(files.removeValue(forKey: n) != nil) }
+}
+@MainActor final class LocalMock: LocalLibrary {
+  var history = [SessionHeader]()
+  var items = [UUID: Session]()
+  var titles = [UUID: String]()
+  var active = false
+  func locked(_ id: UUID) -> Bool { active }
+  func load(_ id: UUID) async throws -> Session { items[id]! }
+  func install(_ s: Session) async throws {
+    items[s.id] = s
+    history.append(SessionHeader(s, bytes: 1))
+  }
+  func erase(_ id: UUID) async throws {
+    items.removeValue(forKey: id)
+    history.removeAll { $0.id == id }
+    titles.removeValue(forKey: id)
+  }
+  func title(_ id: UUID) -> String { titles[id] ?? "" }
+  func setTitle(_ text: String, _ id: UUID) { titles[id] = text }
+}
+@main struct Checks {
+  @MainActor static func main() async throws {
+    let root = URL(fileURLWithPath: CommandLine.arguments[1])
+    var s = Session()
+    s.merged = true
+    s.trimmedCopy = true
+    s.isLive = true
+    let p = Port(volts: 10, amps: 2)
+    for n in 0...2 {
+      let time = Date(timeIntervalSince1970: 1_700_000_000 + Double(n))
+      s.add(
+        Sample(
+          time: time, one: p, two: p, input: p, elapsed: Double(min(1, n)),
+          device1: "Apple 05AC:7122", device2: "Google 18D1:4EE1", battery1: 65, interrupted: n == 2
+        ))
+      s.signals.append(SignalSample(time: time, dbm: -45, interrupted: n == 2))
+    }
+    let wire = try Wire.encode(s)
+    let copy = try Wire.decode(wire, id: s.id)
+    precondition(
+      copy.samples.count == 3 && copy.duration == 1 && copy.wattHours == s.wattHours
+        && copy.signals.last?.interrupted == true)
+    precondition(
+      copy.samples.first?.device2 == "Google 18D1:4EE1" && copy.samples.first?.battery1 == 65)
+    precondition((try? Wire.decode(wire.dropLast(), id: s.id)) == nil)
+    if CommandLine.arguments.contains("--interop") {
+      try wire.write(to: root.appendingPathComponent("mac.bin"))
+      let android = try Data(contentsOf: root.appendingPathComponent("android.bin"))
+      let a = try Wire.decode(android, id: UUID())
+      precondition(
+        a.samples.count == 2 && a.samples.first?.battery2 == 82 && a.signals.first?.dbm == -40
+          && a.duration == 1)
+      let roundtrip = try Wire.encode(a)
+      precondition(roundtrip == android)
+      print("PASS • Android writer → Swift reader → byte-identical Android binary")
+    }
+    let remote = FolderMock()
+    let a = LocalMock()
+    let b = LocalMock()
+    let name = UUID().uuidString
+    let prefs = UserDefaults(suiteName: name)!
+    defer { prefs.removePersistentDomain(forName: name) }
+    let x = SyncLedger("a", prefs: prefs)
+    let y = SyncLedger("b", prefs: prefs)
+    try await a.install(s)
+    a.setTitle("iPad ⚡", s.id)
+    a.active = true
+    try await x.run(remote, a)
+    precondition(remote.files.isEmpty)
+    a.active = false
+    try await x.run(remote, a)
+    try await x.run(remote, a)
+    precondition(remote.writes == 2)
+    remote.corrupt = true
+    do {
+      try await y.run(remote, b)
+      fatalError()
+    } catch { precondition(b.history.isEmpty) }
+    remote.corrupt = false
+    try await y.run(remote, b)
+    precondition(b.title(s.id) == "iPad ⚡" && b.items[s.id]?.wattHours == s.wattHours)
+    let id = s.id.uuidString.lowercased()
+    b.setTitle("New", s.id)
+    y.renamed(id)
+    try await y.run(remote, b)
+    try await x.run(remote, a)
+    precondition(a.title(s.id) == "New" && remote.writes == 3)
+    x.save("delete." + id, "pending")
+    try await a.erase(s.id)
+    try await x.run(remote, a, now: 100)
+    precondition(remote.files.keys.first?.hasSuffix(".deleted") == true && remote.files.count == 1)
+    try await x.run(remote, a, now: 604900)
+    precondition(remote.files.keys.first?.hasSuffix(".idx") == true && remote.files.count == 1)
+    try await y.run(remote, b)
+    precondition(b.history.isEmpty && remote.files.count == 1)
+    print(
+      "PASS • Android wire format, locked recording, integrity, second client, rename, deletion and offline recovery"
+    )
+  }
+}

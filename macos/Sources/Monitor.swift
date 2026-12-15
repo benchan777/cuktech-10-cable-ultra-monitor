@@ -255,6 +255,7 @@ struct Curve:View {
       }.contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(expanded ? "Collapse live graph" : "Expand live graph")
   }
+  @State private var pinned:(PlotKey,GraphWindow,[GraphRow],Date)?
   @State private var cache = PlotCache()
   @State private var span = 60.0
   @State private var showAll = true
@@ -294,6 +295,7 @@ struct Curve:View {
           }
         }
         Spacer(minLength:2)
+        if pinned != nil { Button("Latest") { pinned = nil }.buttonStyle(.glass) }
         if !history { recordingBadge }
         if let reset {
           Button { confirming = true } label: { Label("Reset Session",systemImage:"arrow.counterclockwise").labelStyle(.iconOnly) }.help("Reset Session")
@@ -307,22 +309,28 @@ struct Curve:View {
         }
         GraphRange(seconds:history && showAll ? 0 : seconds,duration:durationLabel,
                    choices:history ? historyRanges(fullSpan) : [60,300,900]) { value in
+          pinned = nil
           showAll = value == 0
           if value > 0 { span = Double(value) }
         }
           .equatable()
       }
       if visible {
-      let plot = cache.get(session,kind,seconds)
-      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history).equatable()
+      let plot = pinned.map { ($0.0,$0.1,$0.2) } ?? cache.get(session,kind,seconds)
+      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history,fixed:pinned?.3) { time in
+        pinned = (plot.0,plot.1,plot.2,time)
+      }.equatable()
         .id(kind)
         .background {
-          if reset != nil { WheelZoom { steps in span = LiveZoom.adjust(span,steps:steps) } }
+          if reset != nil { WheelZoom { steps in pinned = nil; span = LiveZoom.adjust(span,steps:steps) } }
         }
         .accessibilityHint(reset == nil ? "" : "Scroll over the plot to zoom. Select a range to reset.")
       } else { Color.clear.frame(height:history ? 190 : 148) }
       }
     }.card()
+      .onChange(of:kind) { pinned = nil }
+      .onChange(of:session.id) { pinned = nil }
+      .onChange(of:expanded) { pinned = nil }
       .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeOcclusionStateNotification)) { event in
         guard let window = event.object as? NSWindow, window.title == "Cuktech" else { return }
         visible = window.occlusionState.contains(.visible)
@@ -333,9 +341,11 @@ struct Curve:View {
 struct MeasurementPlot:View,Equatable {
   let key:PlotKey
   let rendered:[GraphRow]
-  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.history == rhs.history }
+  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.history == rhs.history && lhs.fixed == rhs.fixed }
   let window:GraphWindow
   let history:Bool
+  let fixed:Date?
+  let pin:(Date)->Void
   @State private var pointer:Date?
   @Environment(\.accessibilityReduceMotion) var reduce
   @Environment(\.colorSchemeContrast) var contrast
@@ -350,7 +360,7 @@ struct MeasurementPlot:View,Equatable {
     }.font(.callout).readingColumn(152,alignment:.leading).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
   }
   var body:some View {
-    let focus = pointer.flatMap { window.nearest($0) }
+    let focus = (fixed ?? pointer).flatMap { window.nearest($0) }
     Chart {
       trace(first:true)
       if kind != .signal { trace(first:false) }
@@ -376,8 +386,15 @@ struct MeasurementPlot:View,Equatable {
     .chartOverlay { proxy in
       GeometryReader { geo in
         Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
+          guard fixed == nil else { pointer = nil; return }
           guard case .active(let point) = phase,let anchor = proxy.plotFrame,geo[anchor].contains(point) else { pointer = nil; return }
           pointer = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self)
+        }.onTapGesture { point in
+          guard !history, let anchor = proxy.plotFrame, geo[anchor].contains(point),
+            let time = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self),
+            let sample = window.nearest(time) else { return }
+          pointer = nil
+          pin(sample.time)
         }
       }
     }.frame(height:history ? 190 : 148)

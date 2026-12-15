@@ -1,0 +1,236 @@
+import Foundation
+
+let metadata = "Cuktech Metadata"
+func helper(_ s: String) -> Bool {
+  s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
+}
+private let prefix = "cuktech-v1-"
+private let indexPrefix = "cuktech-deletions-v1-"
+private func validID(_ s: String) -> Bool { UUID(uuidString: s)?.uuidString.lowercased() == s }
+private func digestPart(_ name: String) -> String {
+  String(name.split(separator: "-").last!.prefix(64))
+}
+private func recordingID(_ name: String) -> String? {
+  guard name.hasPrefix(prefix) else { return nil }
+  let id = String(name.dropFirst(prefix.count).prefix(36))
+  guard validID(id) else { return nil }
+  let suffix = String(name.dropFirst(prefix.count + 36))
+  return suffix.range(
+    of: "^(?:[.]deleted|-(?:[0-9]{15}-[0-9a-f]{64}[.]name|[0-9a-f]{64}[.]bin))$",
+    options: .regularExpression) != nil ? id : nil
+}
+func legacyHelper(_ name: String) -> Bool {
+  (helper(name) && recordingID(name) != nil) || isIndex(name)
+    || (name.hasSuffix(".ref") && recordingID(String(name.dropLast(4)) + ".bin") != nil)
+}
+private func isIndex(_ s: String) -> Bool {
+  s.range(of: "^cuktech-deletions-v1-[0-9a-f]{64}[.]idx$", options: .regularExpression) != nil
+}
+private func marker(_ id: String) -> Data { Data("Cuktech deletion v1 \(id)".utf8) }
+private func archive(_ ids: Set<String>) -> Data {
+  Data(("Cuktech deletions v1\n" + ids.sorted().joined(separator: "\n") + "\n").utf8)
+}
+
+protocol SyncFolder {
+  func names() async throws -> Set<String>
+  func fetch(_ name: String) async throws -> Data
+  func put(_ name: String, _ data: Data) async throws
+  func remove(_ name: String) async throws
+}
+extension SyncFolder {
+  func verified(_ name: String) async throws -> Data {
+    let data = try await fetch(name)
+    try checkedSync(data.count <= Wire.limit)
+    if name.hasSuffix(".deleted"), let id = recordingID(name) {
+      try checkedSync(data == marker(id))
+    } else {
+      try checkedSync(data.fingerprint == digestPart(name))
+    }
+    return data
+  }
+  func publish(_ name: String, _ data: Data) async throws {
+    try checkedSync(data.count <= Wire.limit)
+    try await put(name, data)
+    let copy = try await fetch(name)
+    try checkedSync(copy == data)
+  }
+}
+
+@MainActor protocol LocalLibrary: AnyObject {
+  var history: [SessionHeader] { get }
+  func locked(_ id: UUID) -> Bool
+  func load(_ id: UUID) async throws -> Session
+  func install(_ s: Session) async throws
+  func erase(_ id: UUID) async throws
+  func title(_ id: UUID) -> String
+  func setTitle(_ text: String, _ id: UUID)
+}
+
+// Per-destination ledger. Only an explicit verified marker or deletion index can remove data.
+struct SyncLedger {
+  let prefs: UserDefaults
+  let scope: String
+  init(_ identity: String, prefs: UserDefaults = .standard) {
+    self.prefs = prefs
+    scope = "nas.v1." + identity + "."
+  }
+  func value(_ key: String) -> String { prefs.string(forKey: scope + key) ?? "" }
+  func save(_ key: String, _ text: String = "") {
+    if text.isEmpty {
+      prefs.removeObject(forKey: scope + key)
+    } else {
+      prefs.set(text, forKey: scope + key)
+    }
+  }
+  func number(_ key: String) -> Int64 { Int64(value(key)) ?? 0 }
+  func ids(_ key: String) -> Set<String> {
+    let p = scope + key
+    return Set(
+      prefs.dictionaryRepresentation().keys.filter { $0.hasPrefix(p) }.map {
+        String($0.dropFirst(p.count))
+      }.filter(validID))
+  }
+  func deleted(_ id: String) -> Bool { !value("delete." + id).isEmpty }
+  func renamed(_ id: String) {
+    let previous = Int64(value("name." + id).dropFirst(prefix.count + 37).prefix(15)) ?? 0
+    save(
+      "dirty." + id,
+      String(
+        max(Int64(Date().timeIntervalSince1970 * 1000), previous + 1, number("dirty." + id) + 1)))
+  }
+  @MainActor func run(
+    _ remote: SyncFolder, _ local: LocalLibrary, now: Int64 = Int64(Date().timeIntervalSince1970)
+  ) async throws {
+    let names = try await remote.names()
+    let indexes = names.filter(isIndex)
+    var archived = Set<String>()
+    var eligible = Set<String>()
+    for index in indexes {
+      let data = try await remote.verified(index)
+      let ids = Set(
+        String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map(String.init))
+      try checkedSync(!ids.isEmpty && ids.allSatisfy(validID) && data == archive(ids))
+      archived.formUnion(ids)
+    }
+    let groups = Dictionary(
+      grouping: names.filter { recordingID($0) != nil }, by: { recordingID($0)! })
+    let headers = Dictionary(
+      uniqueKeysWithValues: local.history.map { ($0.id.uuidString.lowercased(), $0) })
+    for id in Set(headers.keys).union(groups.keys).union(ids("delete.")) {
+      try Task.checkCancellation()
+      guard let uuid = UUID(uuidString: id), !local.locked(uuid) else { continue }
+      let files = groups[id] ?? []
+      let base = prefix + id
+      let tomb = base + ".deleted"
+      if headers[id] == nil && files.isEmpty && archived.contains(id)
+        && value("delete." + id) == "sent"
+      {
+        continue
+      }
+      if files.contains(tomb) || archived.contains(id) || deleted(id) {
+        if files.contains(tomb) {
+          _ = try await remote.verified(tomb)
+          let first = number("seen." + id)
+          if archived.contains(id) || (first > 0 && now - first >= 604800) {
+            eligible.insert(id)
+          } else if first == 0 || first > now {
+            save("seen." + id, String(now))
+          }
+        } else if !archived.contains(id) {
+          try await remote.publish(tomb, marker(id))
+          save("seen." + id, String(now))
+        }
+        if local.locked(uuid) { continue }
+        if headers[id] != nil { try await local.erase(uuid) }
+        save("delete." + id, "sent")
+        for key in ["name.", "dirty.", "key.", "revision."] { save(key + id) }
+        for n in files where n != tomb {
+          _ = try await remote.verified(n)
+          try await remote.remove(n)
+        }
+        continue
+      }
+      let bins = files.filter { $0.hasSuffix(".bin") }
+      try checkedSync(bins.count < 2, "Conflicting recording copies. Both were preserved.")
+      let bin = bins.first
+      if let header = headers[id] {
+        let revision = header.revision.uuidString
+        if bin == nil || value("key." + id) != bin || value("revision." + id) != revision {
+          let s = try await local.load(uuid)
+          let bytes = try await Task.detached(priority: .utility) { try Wire.encode(s) }.value
+          let key = base + "-" + bytes.fingerprint + ".bin"
+          if let bin {
+            let copy = try await remote.verified(bin)
+            if copy != bytes {
+              // Older Android versions omit battery fields. Compare canonical data.
+              let canonical = try await Task.detached(priority: .utility) {
+                try Wire.encode(Wire.decode(copy, id: uuid))
+              }.value
+              try checkedSync(
+                canonical == bytes, "Recording conflict. Local and NAS copies were preserved.")
+            }
+          } else if !deleted(id) && !local.locked(uuid) {
+            try await remote.publish(key, bytes)
+          }
+          save("key." + id, bin ?? key)
+          save("revision." + id, revision)
+        }
+      } else if let bin {
+        let bytes = try await remote.verified(bin)
+        let s = try await Task.detached(priority: .utility) { try Wire.decode(bytes, id: uuid) }
+          .value
+        guard !deleted(id), !local.locked(uuid) else { continue }
+        try await local.install(s)
+        save("key." + id, bin)
+        save("revision." + id, local.history.first { $0.id == uuid }?.revision.uuidString ?? "")
+      } else {
+        continue
+      }
+      if deleted(id) || local.locked(uuid) { continue }
+      let latest = files.filter { $0.hasSuffix(".name") }.max()
+      let text = local.title(uuid)
+      if latest == nil && !text.isEmpty && number("dirty." + id) == 0 { renamed(id) }
+      let dirty = number("dirty." + id)
+      if dirty > 0 {
+        let bytes = Data(("title:" + text).utf8)
+        try checkedSync(bytes.count <= 4096, "Shorten the recording name to sync it.")
+        let next = base + "-" + String(format: "%015lld", dirty) + "-" + bytes.fingerprint + ".name"
+        if latest == nil || next > latest! {
+          try await remote.publish(next, bytes)
+          if number("dirty." + id) == dirty {
+            save("name." + id, next)
+            save("dirty." + id)
+          }
+          continue
+        }
+      }
+      if let latest, dirty > 0 || latest != value("name." + id) {
+        let data = try await remote.verified(latest)
+        guard data.count <= 4096, let title = String(data: data, encoding: .utf8),
+          title.hasPrefix("title:")
+        else { throw SyncFailure("Invalid NAS recording title.") }
+        if !deleted(id) && !local.locked(uuid) && number("dirty." + id) == dirty {
+          local.setTitle(String(title.dropFirst(6)), uuid)
+          save("name." + id, latest)
+          save("dirty." + id)
+        }
+      }
+    }
+    if !eligible.isEmpty || indexes.count > 1 {
+      let data = archive(archived.union(eligible))
+      let key = indexPrefix + data.fingerprint + ".idx"
+      if indexes.contains(key) {
+        _ = try await remote.verified(key)
+      } else {
+        try await remote.publish(key, data)
+      }
+      for id in eligible {
+        let tomb = prefix + id + ".deleted"
+        _ = try await remote.verified(tomb)
+        try await remote.remove(tomb)
+        save("seen." + id)
+      }
+      for n in indexes where n != key { try await remote.remove(n) }
+    }
+  }
+}

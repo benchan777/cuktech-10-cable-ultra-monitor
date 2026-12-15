@@ -21,18 +21,21 @@ final class Studio: ObservableObject {
   @Published var profile: Controls?
   @Published var session = Session()
   @Published var history = [SessionHeader]()
+  let sync = MacSync()
+  weak var radio:Radio?
   let recordingNames = RecordingNames(defaults:.standard)
   func renameRecording(_ id:UUID, to draft:String) {
     objectWillChange.send()
     recordingNames.set(draft,for:id)
+    sync.renamed(id)
   }
   @Published var issue: String?
   private var ticker: Timer?
   private var tick = 0
   @Published private(set) var ready = false
   private var preparing = false
-  private let store = SessionStore(root:URL.applicationSupportDirectory.appending(path:"Current"))
-  private let io = DispatchQueue(label:"app.cuktech.recordings",qos:.utility)
+  let store = SessionStore(root:URL.applicationSupportDirectory.appending(path:"Current"))
+  let io = DispatchQueue(label:"app.cuktech.recordings",qos:.utility)
   private var pending:UUID?
   init() {
     if let data = UserDefaults.standard.data(forKey: "preset") {
@@ -92,6 +95,7 @@ final class Studio: ObservableObject {
   private func publish(_ header:SessionHeader) {
     history.removeAll { $0.id == header.id }
     history.insert(header,at:0)
+    sync.changed()
   }
 
   func periodic(_ value:Session,completion:@escaping (Bool)->Void) {
@@ -154,11 +158,15 @@ final class Studio: ObservableObject {
     }
   }
   func remove(_ ids:Set<UUID>) {
-    guard !merging else { return }
+    guard !merging,!sync.busy else { return }
+    merging = true
+    let ledger=sync.enabled ? sync.ledger:nil
     io.async {
       for id in ids {
         do {
-          try self.store.delete(id)
+          let key="delete."+id.uuidString.lowercased()
+          ledger?.save(key,"pending")
+          do {try self.store.delete(id)} catch { ledger?.save(key); throw error }
           DispatchQueue.main.async {
             self.recordingNames.set("",for:id)
             self.history.removeAll { $0.id == id }
@@ -167,6 +175,7 @@ final class Studio: ObservableObject {
           DispatchQueue.main.async { self.issue = error.localizedDescription }
         }
       }
+      DispatchQueue.main.async { self.merging=false; self.sync.changed() }
     }
   }
   func load(_ id:UUID) async throws -> Session {

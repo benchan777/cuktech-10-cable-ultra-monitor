@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.24.0
+
+- Sync completed recordings, titles and deletions with Android using Synology File Station. Update all Android devices to 0.30.0-beta5 or later and run **Sync now** there before connecting your Mac. Keep a separate backup before enabling two-way deletions.
+- In **Settings → Recording sync**, test the connection, save it in Keychain and enable sync with a fresh authenticator code. Automatic sync requires DSM device trust and runs while Cuktech is open.
+- See duration beside each recording date. Right-click completed recordings or select them and use ⌘R to rename, ⇧⌘M to merge or ⌘Delete to delete with confirmation.
+- Click the live graph to hold a reading. Choose **Latest** to follow current data. Recording continues during inspection.
+- Review the threshold and timeout summary and expanded guidance under **Recording activity**.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Tested with simulated sync and Android binary interchange. Physical Mac, cable and Synology testing remains pending.
+
 ## 0.23.0
 
 - Click the pencil in Recordings to name a completed recording. Clear the name and save to restore its automatic title.

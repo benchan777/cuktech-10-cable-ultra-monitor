@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.23.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.24.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -35,9 +35,25 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 - Idle-only recordings are discarded by default. Turn that option off to save standby periods separately.
 - Expand a completed recording and choose **Trim idle time**. This saves a **Trimmed** copy with the current threshold and buffers. It keeps internal pauses, recalculates statistics and leaves the original untouched. A recording with no qualifying readings or no removable time stays as it is. For a long recording split into segments, merge the parts first to trim only the outer edges.
 
-## Merge sessions
+## Synology File Station sync
 
-Click the pencil next to a completed recording in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names stay on this device and appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta5 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
+
+1. Open **Settings → Recording sync → Synology File Station**. Use the same NAS IPv4 address, HTTPS port (normally 5001), account and File Station folder as Android. For example, enter `/home/Custom App Storage/Cuktech 10 Ultra Cable`. The account needs read, write, folder creation and delete permissions.
+2. Leave the fingerprint blank for normal macOS certificate validation. For a certificate that does not match the IP, choose **Retrieve certificate**, compare the complete SHA-256 fingerprint against DSM through a trusted connection, and approve only a match. The approved fingerprint pins that certificate. If it changes, forget the connection and verify the new certificate before signing in again.
+3. Enter the DSM username, password and a current authenticator code. Enable **Remember connection in Keychain** and choose **Test connection**. The test lists the folder and writes, reads and removes a temporary file. It does not sync recordings.
+4. Enter a fresh code, choose **Enable two-way sync** and confirm. Check the result and last successful sync. Mac and Android use separate device trust. If DSM grants trust, the Mac can use **Automatic sync**. Otherwise provide a new code for manual sync. Password and trusted device credentials are stored in Keychain. Codes are never saved.
+5. Automatic sync checks at launch, after local changes and approximately every 15 minutes while Cuktech runs. It cannot run while the Mac is asleep or the app has quit. Use **Sync now** to request a check. **Turn off sync** clears local device trust and keeps the connection. **Forget connection** also removes the saved password. Revoke the Mac in DSM to remove server-side trust.
+
+Completed recordings remain compressed locally. The NAS uses Android-compatible binary files with millisecond timing and SHA-256 verification. The maximum size is 16 MiB per recording. Unchanged verified recordings skip conversion. Active and recovery segments wait until completion. Keep **Cuktech Metadata** with the recordings. It contains titles, temporary deletion markers and consolidated deletion history. After seven days, sync can consolidate markers into the history index so offline devices still see prior deletions. A missing file alone never deletes a recording. Use the app to rename or delete. Concurrent title changes use the newest revision. Conflicting recording data stops sync and preserves both copies.
+
+For a first check, sync a disposable recording from each platform, compare both outputs and the graph, rename one, then delete only the test recording. Verify the other device reflects each change after sync.
+
+## Manage recordings
+
+Each row shows its duration beside the date. Right-click a completed recording or use the checkboxes and press ⌘R to rename one, ⇧⌘M to merge several or ⌘Delete to request deletion.
+
+Click the pencil next to a completed recording in **Recordings**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names sync when enabled and appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 In **Recordings**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
@@ -60,7 +76,7 @@ On first launch, Cuktech migrates Sessions.json into individual compressed recor
 ## Version 0.15
 
 - Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Session energy shows five-second efficiency and power loss under Live. The session totals use the full recording.
-- Scroll vertically over the live chart to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover still inspects individual samples.
+- Scroll vertically over the live chart to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover to inspect a sample. Click to hold the graph and its readout while recording continues. Select **Latest** or change the range to resume following.
 - With automatic reconnect enabled, temporary Bluetooth loss preserves totals for the same cable. On relaunch after unexpected termination, authenticate the same cable to resume its latest local checkpoint. Automatic login requires a saved key and Connect on launch. A manual disconnect, a normal quit or a reset ends the recording. Unsaved readings after the last checkpoint can be lost. Reconnection gaps are excluded from energy and marked in the CSV.
 - Session files and CSV exports now include each output’s reported battery percentage. A blank CSV field means the reading was unavailable. Earlier sessions still open. Segments in a continuing recording are protected from deletion until it ends.
 

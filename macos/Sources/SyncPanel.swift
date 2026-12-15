@@ -1,0 +1,371 @@
+import Security
+import SwiftUI
+
+extension Studio: LocalLibrary {
+  var protectedIDs: Set<UUID> {
+    var ids = Set(radio?.segments ?? [])
+    if let current = radio?.activeArchive { ids.insert(current) }
+    let marker = UserDefaults.standard.stringArray(forKey: "unfinishedRecording.v1") ?? []
+    ids.formUnion(marker.dropFirst().compactMap(UUID.init(uuidString:)))
+    return ids
+  }
+  func locked(_ id: UUID) -> Bool { merging || protectedIDs.contains(id) }
+  func title(_ id: UUID) -> String { recordingNames.name(id) ?? "" }
+  func setTitle(_ text: String, _ id: UUID) {
+    objectWillChange.send()
+    recordingNames.set(text, for: id)
+  }
+  func install(_ s: Session) async throws {
+    try checkedSync(!locked(s.id) && !history.contains { $0.id == s.id })
+    let header: SessionHeader = try await withCheckedThrowingContinuation { c in
+      io.async { [store] in c.resume(with: Result { try store.save(s) }) }
+    }
+    history.append(header)
+    history.sort { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+  }
+  func erase(_ id: UUID) async throws {
+    try checkedSync(!locked(id))
+    try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+      io.async { [store] in c.resume(with: Result { try store.delete(id) }) }
+    }
+    history.removeAll { $0.id == id }
+    setTitle("", id)
+  }
+}
+
+private struct Secrets: Codable {
+  var password: String
+  var device: String
+  static func query(_ d: Destination) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "local.current.CableMonitor.FileStation",
+      kSecAttrAccount as String: d.identity + "." + d.pin,
+    ]
+  }
+  static func load(_ d: Destination) throws -> Secrets {
+    var q = query(d)
+    q[kSecReturnData as String] = true
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
+      let data = result as? Data
+    else { throw SyncFailure("Keychain unavailable. Check access or test the connection again.") }
+    return try JSONDecoder().decode(Self.self, from: data)
+  }
+  func save(_ d: Destination) throws {
+    var q = Self.query(d)
+    let values = [kSecValueData as String: try JSONEncoder().encode(self)]
+    let status = SecItemUpdate(q as CFDictionary, values as CFDictionary)
+    if status == errSecSuccess { return }
+    q[kSecValueData as String] = values[kSecValueData as String]
+    q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    try checkedSync(
+      status == errSecItemNotFound && SecItemAdd(q as CFDictionary, nil) == errSecSuccess,
+      "Could not save the connection to Keychain.")
+  }
+  static func forget(_ d: Destination) throws {
+    let status = SecItemDelete(query(d) as CFDictionary)
+    try checkedSync(
+      status == errSecSuccess || status == errSecItemNotFound, "Could not remove the Keychain item."
+    )
+  }
+}
+
+final class MacSync: ObservableObject {
+  @Published var dest: Destination
+  @Published var busy = false
+  @Published var status = ""
+  @Published var saved: Bool
+  @Published var enabled: Bool { didSet { prefs.set(enabled, forKey: "nas.enabled") } }
+  @Published var trusted: Bool { didSet { prefs.set(trusted, forKey: "nas.trusted") } }
+  @Published var automatic: Bool { didSet { prefs.set(automatic, forKey: "nas.automatic") } }
+  @Published var last: Date? { didSet { prefs.set(last, forKey: "nas.last") } }
+  @Published var preview = ""
+  @Published var pending = 0
+  weak var studio: Studio?
+  let prefs = UserDefaults.standard
+  var ledger: SyncLedger { SyncLedger(dest.identity) }
+  private var timer: Task<Void, Never>?
+  private var scheduled: DispatchWorkItem?
+  init() {
+    let p = UserDefaults.standard
+    let d = p.data(forKey: "nas.destination").flatMap {
+      try? JSONDecoder().decode(Destination.self, from: $0)
+    }
+    dest = d ?? Destination()
+    saved = d != nil
+    enabled = d != nil && p.bool(forKey: "nas.enabled")
+    automatic = p.bool(forKey: "nas.automatic")
+    trusted = p.bool(forKey: "nas.trusted")
+    last = p.object(forKey: "nas.last") as? Date
+  }
+  @MainActor func start(_ studio: Studio) {
+    self.studio = studio
+    timer?.cancel()
+    timer = Task { @MainActor [weak self] in
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(900)) } catch { return }
+        guard let self else { return }
+        self.autoRun()
+      }
+    }
+    autoRun()
+    changed()
+  }
+  @MainActor func autoRun() {
+    guard automatic, enabled, trusted, !busy, studio?.merging == false else { return }
+    run()
+  }
+  func renamed(_ id: UUID) {
+    if enabled {
+      ledger.renamed(id.uuidString.lowercased())
+      changed()
+    }
+  }
+  func changed() {
+    guard enabled else { return }
+    scheduled?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      Task { @MainActor in
+        guard let self else { return }
+        self.refresh()
+        if self.pending > 0 { self.autoRun() }
+      }
+    }
+    scheduled = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+  }
+  @MainActor func refresh() {
+    guard enabled, let studio else {
+      pending = 0
+      return
+    }
+    let state = ledger
+    let locked = studio.protectedIDs
+    pending =
+      studio.history.filter {
+        let id = $0.id.uuidString.lowercased()
+        return !locked.contains($0.id)
+          && (state.value("revision." + id) != $0.revision.uuidString
+            || state.number("dirty." + id) > 0)
+      }.count + state.ids("delete.").filter { state.value("delete." + $0) == "pending" }.count
+  }
+  @MainActor func perform(_ work: @escaping @MainActor () async throws -> Void) {
+    guard !busy else { return }
+    busy = true
+    status = "Connecting…"
+    studio?.objectWillChange.send()
+    Task {
+      defer {
+        busy = false
+        studio?.objectWillChange.send()
+        refresh()
+      }
+      do { try await work() } catch let error as Station.LoginFailure {
+        trusted = false
+        automatic = false
+        status = "DSM rejected sign-in (\(error.code)). Check credentials and use a fresh code."
+      } catch { status = error.localizedDescription }
+    }
+  }
+  @MainActor func retrieve() {
+    perform {
+      self.preview = try await Station(self.dest, preview: true).certificate()
+      self.status = "Compare with the certificate in DSM before trusting it."
+    }
+  }
+  @MainActor func run(
+    password: String = "", code: String = "", test: Bool = false, remember: Bool = false
+  ) {
+    guard let studio, !studio.merging else {
+      status = "Wait for the recording operation to finish."
+      return
+    }
+    perform { [self] in
+      var secret = try saved ? Secrets.load(dest) : Secrets(password: password, device: "")
+      if !trusted || !code.isEmpty { secret.device = "" }
+      try checkedSync(
+        !secret.password.isEmpty
+          && (!secret.device.isEmpty
+            || code.range(of: "^[0-9]{6}$", options: .regularExpression) != nil),
+        "Enter your DSM password and a fresh six-digit code.")
+      let client = try Station(dest)
+      do {
+        let did = try await client.open(
+          secret.password, otp: code, device: secret.device, enroll: !test && secret.device.isEmpty)
+        if test {
+          try await client.test()
+          if remember {
+            try secret.save(dest)
+            prefs.set(try JSONEncoder().encode(dest), forKey: "nas.destination")
+            saved = true
+          }
+          status = "Folder access, upload, download and cleanup verified."
+        } else {
+          if !did.isEmpty { secret.device = did }
+          if secret.device.isEmpty || !did.isEmpty { try secret.save(dest) }
+          trusted = !secret.device.isEmpty
+          enabled = true
+          studio.objectWillChange.send()
+          status = "Syncing completed recordings…"
+          try await ledger.run(client, studio)
+          last = Date()
+          status =
+            trusted ? "Sync complete." : "Sync complete. DSM requires a new code for each sync."
+        }
+      } catch {
+        await client.close()
+        throw error
+      }
+      await client.close()
+    }
+  }
+  func stop(forget: Bool) {
+    do {
+      if forget {
+        try Secrets.forget(dest)
+        prefs.removeObject(forKey: "nas.destination")
+        saved = false
+        dest = Destination()
+        last = nil
+      } else {
+        var s = try Secrets.load(dest)
+        s.device = ""
+        try s.save(dest)
+      }
+      trusted = false
+      automatic = false
+      enabled = false
+      pending = 0
+      status = "Sync off. Recordings kept."
+    } catch { status = error.localizedDescription }
+  }
+}
+
+struct SyncPanel: View {
+  @ObservedObject var model: MacSync
+  @State private var password = ""
+  @State private var code = ""
+  @State private var remember = false
+  @State private var confirm = false
+  @State private var forget = false
+  @AppStorage("nas.expanded") private var expanded = false
+  var body: some View {
+    DisclosureGroup(isExpanded: $expanded) {
+      VStack(alignment: .leading, spacing: 12) {
+        if model.saved {
+          LabeledContent("Server", value: model.dest.ip + ":" + model.dest.port)
+          LabeledContent("Folder", value: model.dest.folder)
+          LabeledContent("DSM account", value: model.dest.user)
+        } else {
+          setup
+        }
+        if !model.trusted {
+          SecureField("Six-digit authenticator code", text: $code).frame(maxWidth: 300)
+          Text("Use a fresh code for each sign-in. Codes are never saved.").font(.caption)
+        }
+        if model.saved {
+          controls
+        } else {
+          Toggle("Remember connection in Keychain", isOn: $remember)
+          Text(
+            "Test creates, verifies and deletes a temporary file. Remember this connection to enable sync."
+          ).font(.caption)
+          Button("Test connection") {
+            model.run(password: password, code: code, test: true, remember: remember)
+            code = ""
+            password = ""
+          }.buttonStyle(.glassProminent)
+        }
+        if !model.status.isEmpty { Text(model.status).font(.callout).textSelection(.enabled) }
+      }.textFieldStyle(.roundedBorder).disabled(model.busy).padding(.top, 10)
+    } label: {
+      HStack {
+        Text("Synology File Station")
+        Spacer()
+        if model.busy { ProgressView().controlSize(.small) }
+        Text(model.enabled ? "\(model.pending) pending" : model.saved ? "Connection saved" : "Off")
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+  private var setup: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        TextField("NAS IPv4 address", text: $model.dest.ip)
+        TextField("HTTPS port", text: $model.dest.port).frame(width: 96)
+      }
+      .onChange(of: model.dest.ip + ":" + model.dest.port) {
+        model.dest.pin = ""
+        model.preview = ""
+      }
+      TextField(
+        "File Station folder, e.g. /home/Custom App Storage/Cuktech 10 Ultra Cable",
+        text: $model.dest.folder)
+      HStack {
+        TextField("Certificate SHA-256 (optional)", text: $model.dest.pin)
+        Button("Retrieve certificate") { model.retrieve() }
+      }
+      Text(
+        "Leave blank for macOS HTTPS validation. Verify a fingerprint independently before using it."
+      ).font(.caption)
+      if !model.preview.isEmpty {
+        Text(model.preview).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        Button("I verified this fingerprint") {
+          model.dest.pin = model.preview
+          model.preview = ""
+          model.status = ""
+        }
+      }
+      TextField("DSM username", text: $model.dest.user)
+      SecureField("DSM password", text: $password)
+    }
+  }
+  private var controls: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      if model.enabled {
+        if let last = model.last { LabeledContent("Last successful sync", value: last.formatted()) }
+        Toggle("Automatic sync", isOn: $model.automatic).disabled(!model.trusted)
+          .onChange(of: model.automatic) { if model.automatic { model.autoRun() } }
+        Text(
+          "Checks after changes and every 15 minutes while Cuktech runs. Deletions sync across devices."
+        ).font(.caption)
+      } else {
+        Text(
+          "Sync exchanges completed recordings, names and deletions. Update Android to beta 5 or later and sync it first."
+        ).font(.callout)
+      }
+      HStack {
+        Button(model.enabled ? "Sync now" : "Enable two-way sync") {
+          if model.enabled {
+            model.run(code: code)
+            code = ""
+          } else {
+            confirm = true
+          }
+        }.buttonStyle(.glassProminent)
+          .confirmationDialog(
+            "Sync recordings and deletions with this folder?", isPresented: $confirm,
+            titleVisibility: .visible
+          ) {
+            Button("Enable two-way sync") {
+              model.run(code: code)
+              code = ""
+            }
+          } message: {
+            Text(
+              "Deletions on one device apply to every connected device. DSM may register this Mac as a trusted device."
+            )
+          }
+        if model.enabled { Button("Turn off sync") { model.stop(forget: false) } }
+        Button("Forget connection", role: .destructive) { forget = true }
+          .confirmationDialog(
+            "Remove saved NAS credentials from this Mac?", isPresented: $forget,
+            titleVisibility: .visible
+          ) {
+            Button("Forget connection", role: .destructive) { model.stop(forget: true) }
+          }
+      }
+    }
+  }
+}

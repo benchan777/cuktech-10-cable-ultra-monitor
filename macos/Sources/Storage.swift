@@ -34,6 +34,7 @@ struct SessionHeader: Codable, Identifiable {
   let merged: Bool?
   let trimmedCopy: Bool?
   let start: Date?
+  let duration: Double?
   let count: Int
   let oneWh, twoWh: Double
   let devices: [String]
@@ -42,6 +43,7 @@ struct SessionHeader: Codable, Identifiable {
   var wattHours: Double { oneWh + twoWh }
 
   init(_ session: Session, bytes: Int) {
+    duration = session.duration
     id = session.id
     revision = UUID()
     isLive = session.isLive

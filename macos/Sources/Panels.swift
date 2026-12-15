@@ -84,11 +84,12 @@ struct SessionsPanel: View {
   @EnvironmentObject var radio: Radio
   @State private var selected = Set<UUID>()
   @State private var pending = Set<UUID>()
+  @State private var renameTarget: SessionHeader?
   @State private var mergeIDs = Set<UUID>()
   @State private var confirmMerge = false
   @State private var removeGaps = false
   @State private var confirming = false
-  private var eligible:Set<UUID> { Set(studio.history.map(\.id)).subtracting(radio.segments).filter { $0 != radio.activeArchive } }
+  private var eligible:Set<UUID> { Set(studio.history.map(\.id)).subtracting(studio.protectedIDs) }
   private func request(_ ids:Set<UUID>) {
     pending = ids.intersection(eligible)
     confirming = !pending.isEmpty
@@ -110,7 +111,9 @@ struct SessionsPanel: View {
               set:{ on in
                 if on && eligible.contains(entry.id) { selected.insert(entry.id) }
                 else { selected.remove(entry.id) }
-              }),remove:{ request([entry.id]) })
+              }),remove:{ request([entry.id]) },contextDelete:{ request(checked.contains(entry.id) ? checked : [entry.id]) },
+              merge: { mergeIDs = checked; removeGaps = false; confirmMerge = true },
+              canMerge: checked.contains(entry.id) && checked.count > 1)
           }
         } header: {
           HStack(spacing:12) {
@@ -118,6 +121,10 @@ struct SessionsPanel: View {
             Spacer()
             Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
             Button("Select All") { selected = allowed }.disabled(checked == allowed)
+            if checked.count == 1 {
+              Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
+                .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
+            }
             Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
             Button {
               mergeIDs = checked
@@ -125,7 +132,7 @@ struct SessionsPanel: View {
               confirmMerge = true
             } label: {
               Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
-            }.disabled(checked.count < 2)
+            }.disabled(checked.count < 2).keyboardShortcut("m",modifiers:[.command,.shift])
             .sheet(isPresented:$confirmMerge) {
               VStack(alignment:.leading,spacing:16) {
                 Text("Merge \(mergeIDs.count) recordings?").font(.title2.bold())
@@ -148,10 +155,13 @@ struct SessionsPanel: View {
             }
             Button(role:.destructive) { request(checked) } label: {
               Label("Delete Selected",systemImage:"trash")
-            }.disabled(checked.isEmpty)
+            }.disabled(checked.isEmpty).keyboardShortcut(.delete,modifiers:.command)
           }.padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
         }
-      }.disabled(studio.merging).onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
+      }.disabled(studio.merging || studio.sync.busy).onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
+      .sheet(item:$renameTarget) { entry in
+        RenamePanel(entry:entry,automatic:entry.title(radio.names),active:!allowed.contains(entry.id))
+      }
       .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
         Button("Delete",role:.destructive) {
           let deleting = pending.intersection(eligible)
@@ -161,7 +171,7 @@ struct SessionsPanel: View {
           }
         }
         Button("Cancel",role:.cancel) {}
-      } message: { Text("This permanently removes the selected recordings from this Mac.") }
+      } message: { Text(studio.sync.enabled ? "Deleting also removes these recordings from the NAS and other synced devices on their next sync." : "This permanently removes the selected recordings from this Mac.") }
     }
   }
 }
@@ -174,9 +184,12 @@ struct HistoryRow: View {
   let active:Bool
   @Binding var selected:Bool
   let remove:()->Void
+  let contextDelete:()->Void
+  let merge:()->Void
+  let canMerge:Bool
+  @State private var loadedDuration: Double?
   @State private var expanded = false
   @State private var renaming = false
-  @State private var draft = ""
   var body: some View {
     let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     let custom = studio.recordingNames.name(entry.id)
@@ -190,12 +203,17 @@ struct HistoryRow: View {
         }
         VStack(alignment:.leading,spacing:4) {
           Text(title).font(.headline).lineLimit(2).help(title)
-          Text(entry.timestamp).font(.callout).foregroundStyle(TileInk.secondary)
+          HStack(spacing:6) {
+            Text(entry.timestamp)
+            if let length = entry.duration ?? loadedDuration { Text("· " + recordingTime(length)).monospacedDigit() }
+          }.font(.callout).foregroundStyle(TileInk.secondary)
+           .task(id:entry.revision) {
+              if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
+           }
         }
         Spacer()
         if !active {
           Button {
-            draft = custom ?? ""
             renaming = true
           } label: { Image(systemName:"pencil") }
             .buttonStyle(.glass).help("Rename recording").accessibilityLabel("Rename recording")
@@ -247,7 +265,26 @@ struct HistoryRow: View {
         }.monospacedDigit()
       }
     }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
-    .sheet(isPresented:$renaming) {
+    .contextMenu {
+      if !active {
+        Button("Rename…") { renaming = true }
+        Button("Merge Selected…",action:merge).disabled(!canMerge)
+        Divider()
+        Button(selected ? "Delete Selected…" : "Delete Recording…",role:.destructive,action:contextDelete)
+      }
+    }
+    .sheet(isPresented:$renaming) { RenamePanel(entry:entry,automatic:automatic,active:active) }
+  }
+}
+private struct RenamePanel:View {
+  @EnvironmentObject var studio:Studio
+  @Environment(\.dismiss) private var dismiss
+  let entry:SessionHeader
+  let automatic:String
+  let active:Bool
+  @State private var draft = ""
+  var body:some View {
+      let custom = studio.recordingNames.name(entry.id)
       VStack(alignment:.leading,spacing:14) {
         Text("Rename recording").font(.title2.bold())
         TextField("Recording name",text:$draft,prompt:Text(automatic))
@@ -255,15 +292,14 @@ struct HistoryRow: View {
         Text("Clear the name to restore the automatic title.").foregroundStyle(.secondary)
         HStack {
           Spacer()
-          Button("Cancel",role:.cancel) { renaming = false }.keyboardShortcut(.cancelAction)
+          Button("Cancel",role:.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
           Button("Save") {
             studio.renameRecording(entry.id,to:draft)
-            renaming = false
+            dismiss()
           }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
            .disabled(active || draft.trimmingCharacters(in:.whitespacesAndNewlines) == (custom ?? ""))
         }
-      }.padding(24).frame(width:420)
-    }
+      }.padding(24).frame(width:420).onAppear { draft = custom ?? "" }
   }
 }
 
@@ -290,6 +326,7 @@ struct PreferencesPanel: View {
   var body: some View {
     VStack(alignment:.leading,spacing:14) {
       section("Recording activity","waveform") { IdleSettings() }
+      section("Recording sync","externaldrive.connected.to.line.below") { SyncPanel(model:studio.sync) }
       section("Appearance","display") {
         HStack(spacing:16) {
           SettingTitle("Theme", "Contrast, transparency and motion follow macOS.")
@@ -327,7 +364,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.23.0")
+        LabeledContent("Cuktech for macOS",value:"0.24.0")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -693,6 +730,8 @@ private struct IdleSettings: View {
   @AppStorage("idleBefore") private var before = 5.0
   @AppStorage("idleAfter") private var after = 5.0
   var body:some View {
+    Text(enabled ? "\(threshold.formatted(.number.precision(.fractionLength(2...3)))) W threshold · \(recordingTime(timeout)) idle timeout" : "Continuous recording")
+      .font(.callout.weight(.medium)).foregroundStyle(aqua)
     Toggle(isOn:$enabled) {
       SettingTitle("Automatic idle detection",enabled ? "Record charging activity and skip long idle periods." : "Record continuously, including idle periods.")
     }.toggleStyle(.switch)
@@ -700,7 +739,7 @@ private struct IdleSettings: View {
     ActivityMenu(option:.threshold,value:$threshold,detail:"Either output can start a recording.")
     if enabled {
       ActivityMenu(option:.confirmation,value:$confirmation,detail:"How long power must stay above the threshold. Set to zero for an immediate start.")
-      ActivityMenu(option:.timeout,value:$timeout,detail:"Keep short pauses in the same recording.")
+      ActivityMenu(option:.timeout,value:$timeout,detail:"Stop after both outputs stay idle this long. Shorter pauses stay in the recording.")
     }
     Divider()
     HStack {
@@ -714,7 +753,7 @@ private struct IdleSettings: View {
       : "Keep readings after the last active sample.")
     if enabled {
       Divider()
-      Toggle("Discard idle-only recordings",isOn:$discard).toggleStyle(.switch)
+      Toggle(isOn:$discard) { SettingTitle("Discard idle-only recordings","Skip recordings that never reach confirmed activity.") }.toggleStyle(.switch)
     }
   }
 }
@@ -760,6 +799,7 @@ private struct ActivityMenu: View {
           Text(option.rawValue).font(.headline)
           TextField(option == .threshold ? "Watts" : "Seconds",text:$draft)
             .focused($focused).textFieldStyle(.roundedBorder)
+          Text(detail).font(.callout).foregroundStyle(.secondary)
           Text(option.hint).font(.callout).foregroundColor(parsed == nil ? .orange : .secondary)
           HStack {
             if let parsed { Text(display(parsed)).monospacedDigit() }
