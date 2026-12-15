@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="monitor" android:shortcutShortLabel="@string/monitor" android:icon="@drawable/icon">
+        <intent android:action="app.cuktech.MONITOR" android:targetPackage="app.cuktech" android:targetClass="app.cuktech.MainActivity"/>
+    </shortcut>
+</shortcuts>
