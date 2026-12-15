@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.6 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.7 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -32,8 +32,13 @@ Monitor → Authorize accepts an existing 12-byte Xiaomi Standard BLE token as 2
 
 The handshake, encrypted MIoT v2 reads, optional two-second polling and brightness control are experimental. Unknown formats remain visible as raw text in Diagnostics. After authorization, the app listens for encrypted MIoT v2 property changes. Power decoding uses the 2.5 and 2.12 layouts inferred from tsunglung/esphome-cuktech-ble revision 00c0d8f. Displayed measurements expire after 15 seconds without fresh data. The live CSV records up to 3,600 output samples and includes input values received within the preceding two seconds. Live history saves on the first sample, every 30 seconds and at disconnect. Sessions are segmented at 3,600 samples and share a boundary sample for integration. The monitor accumulates OUT1, OUT2 and combined Wh until disconnect. Loss and efficiency are estimates and require two readings within two seconds, positive input of at least 0.1 W and output no greater than input.
 
-Controls loads one setting at a time and checks each change with a targeted read. Display, rotation, lock, page, individual safe charging, UFCS and OUT2 SCP are experimental. The user verified brightness changes and telemetry on 0.4. Reset stays disabled. After one successful login with a saved key in 0.5, the app looks for that cable on launch unless disabled under Diagnostics. App Intents metadata requires an Xcode build.
+The Monitor tab loads one setting at a time and checks each change with a targeted read. Display, rotation, lock, page, individual safe charging, UFCS and OUT2 SCP are experimental. The user verified brightness changes and telemetry on 0.4. Reset stays disabled. After one successful login with a saved key in 0.5, the app looks for that cable on launch unless disabled under Diagnostics. App Intents metadata requires an Xcode build.
 
 ## Passive capture
 
 Under Diagnostics, scan and choose Listen, then mark Idle, OUT1, OUT2 or Both as the load changes. Connect & listen moves from advertisements to GATT, using the same capture. Repeat the load sequence. Only 0005, 001A, 001B, 001C and vendor 5F01 are subscribed. CoreBluetooth configures notification descriptors. The app reads firmware, 0005 and the vendor value, with no device commands or login. A pending read and a notification share a callback on macOS. Sample labels the first value after a read request on a subscribed characteristic. Markers repeat reads when possible. End capture stops and disconnects. CSV retains up to 12,000 recent rows locally in memory until export, replacement or quit. The known MiBeacon hardware address is masked. Review other binary data before sharing.
+
+## Version 0.7
+Monitor combines input, total and per-port energy with the controls. Settings refresh automatically after login. Cached values belong to the selected peripheral and firmware and are disabled until live confirmation. Diagnostics has individual read retries. On firmware 2.1.1_0016 lock and page reads are manual until successful. Rotation zero is displayed as Off if reported. It is not written by this app.
+
+Only verified frames can advance the 64-counter receive window. A late frame cannot replace a newer reading for the same field. USB vendor/product codes and battery percentages are experimental, based on the ESPHome layout for properties 2.9 and 2.5. They expire after 15 seconds without a fresh report and are excluded from the copied report and power CSV.

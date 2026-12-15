@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.7
+
+Integrate controls, USB identity and battery readings into Monitor.
+
+Download **Cuktech-0.7-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`2b57cb4a04fd1d2615fda494b11b15aae944e19622a910c015ea5c6386577501`
+
 ## 0.6
 
 Reassemble fragmented reports and verify cable settings.

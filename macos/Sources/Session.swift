@@ -208,6 +208,8 @@ struct Login {
 struct SecureLink {
   let keys: SessionKeys
   private var sent = 0, received = -1
+  private var seen: UInt64 = 0
+  private(set) var reordered = false
   init(_ keys: SessionKeys) { self.keys = keys }
   mutating func send(_ packet: Bytes) throws -> Bytes {
     let cipher = try PacketCipher(keys.app, keys.appIV, sent)
@@ -217,12 +219,20 @@ struct SecureLink {
   }
   mutating func read(_ bytes: Bytes) throws -> SpecFrame {
     guard bytes.count >= 11 else { throw SessionError.shortPacket }
-    guard u16(bytes) != received else { throw SessionError.duplicate }
-    guard u16(bytes) > received else { throw SessionError.older }
     let n = u16(bytes)
+    let age = received - n
+    guard age < 64 else { throw SessionError.older }
+    if age >= 0 && (seen & (UInt64(1) << age)) != 0 { throw SessionError.duplicate }
     let plain = try PacketCipher(keys.device, keys.deviceIV, n).open(Bytes(bytes.dropFirst(2)))
     guard let frame = SpecFrame(plain) else { throw SessionError.envelope }
-    received = n
+    // Advance only after both the authentication tag and envelope have passed.
+    reordered = age > 0
+    if age < 0 {
+      seen = (seen << (-age)) | 1
+      received = n
+    } else {
+      seen |= UInt64(1) << age
+    }
     return frame
   }
 }

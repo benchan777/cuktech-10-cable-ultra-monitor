@@ -128,3 +128,20 @@ precondition(abs(copy.oneWh - 120.0/3600) < 0.000001 && abs(copy.twoWh - 60.0/36
 precondition(copy.wattHours == copy.oneWh + copy.twoWh)
 precondition(!Property(2,11).allowed(1) && !Property.interval.allowed(4))
 print("PASS • per-port energy integration, persistence and combined total")
+
+var stream = SecureLink(flow.keys!)
+func testMessage(_ n: Int) throws -> Bytes {
+  let keys = flow.keys!
+  return word(n) + (try PacketCipher(keys.device,keys.deviceIV,n).seal([5,32,1,0,240]))
+}
+_ = try stream.read(testMessage(75))
+var forgery = try testMessage(250)
+forgery[5] ^= 1
+precondition((try? stream.read(forgery)) == nil)
+_ = try stream.read(testMessage(12))
+precondition(stream.reordered)
+precondition((try? stream.read(testMessage(12))) == nil)
+precondition((try? stream.read(testMessage(11))) == nil)
+_ = try stream.read(testMessage(76))
+precondition(!stream.reordered)
+print("PASS • 64-counter replay window, duplicate and stale rejection, forged counters")

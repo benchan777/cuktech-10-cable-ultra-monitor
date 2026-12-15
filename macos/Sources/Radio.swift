@@ -33,8 +33,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private var inputTime: Date?
   private var freshness: Timer?
   func expireReadings(at now: Date) {
+    if let t = usbTime, now.timeIntervalSince(t) >= 15 { usb = [nil,nil]; usbTime = nil }
     if let time = inputTime, now.timeIntervalSince(time) >= 15 {
       input = nil
+      battery = [nil,nil]
       inputTime = nil
     }
     if let sample = output, now.timeIntervalSince(sample.time) >= 15 { output = nil; record("Output stale • 15s without data") }
@@ -80,7 +82,47 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   @Published var results = [Property:String]()
   @Published var packetStats = [String:Int]()
+  @Published var cached = [Property:Int]()
+  @Published var battery: [Int?] = [nil,nil]
+  @Published var usb: [String?] = [nil,nil]
+  private var usbTime: Date?
+  private var newest = [Property:Int]()
+  private var background: Timer?
+  private var cacheID: String?
   private var retrying = false
+  func shown(_ key: Property) -> Int? { settings[key] ?? cached[key] }
+  private func prepareCache(_ id: UUID) {
+    cacheID = "cableSettings." + id.uuidString + "." + firmware
+    for key in Property.settings {
+      if let name = cacheID, let value = UserDefaults.standard.object(forKey: name + "." + key.label) as? Int,
+        key.allowed(value) { cached[key] = value }
+    }
+  }
+  private func store(_ key: Property, _ value: Int) {
+    guard let name = cacheID else { return }
+    if cached[key] != value {
+      cached[key] = value
+      UserDefaults.standard.set(value, forKey: name + "." + key.label)
+    }
+    if key == .lock || key == .page {
+      UserDefaults.standard.set(true,forKey: name + ".supported." + key.label)
+    }
+  }
+  private func automaticKeys() -> [Property] {
+    Property.settings.filter { key in
+      guard key == .lock || key == .page else { return true }
+      let flag = cacheID.flatMap { UserDefaults.standard.object(forKey: $0 + ".supported." + key.label) as? Bool }
+      let include = flag ?? (firmware != "2.1.1_0016")
+      if !include { results[key] = "Manual only" }
+      return include
+    }
+  }
+  func backgroundRefresh() {
+    guard authorized else { return }
+    if busy { deferredSettings = true; return }
+    reads = automaticKeys().filter { $0 != .brightness || brightness == nil }
+    nextSetting()
+  }
   private var checked = Set<Property>()
   private func preference(_ key: Property) -> String? {
     selected.map { "lastConfirmed." + $0.id.uuidString + "." + key.label }
@@ -118,7 +160,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.6 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.7 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -428,6 +470,13 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     lastSave = .distantPast
     results = [:]
     retrying = false
+    background?.invalidate()
+    cacheID = nil
+    cached = [:]
+    battery = [nil,nil]
+    usb = [nil,nil]
+    usbTime = nil
+    newest = [:]
     checked = []
     settings = [:]
     target = nil
@@ -500,6 +549,9 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       record("Retry read " + key.label + " • " + reason)
       readSetting(key, retry: true)
       return true
+    }
+    if let name = cacheID, key == .lock || key == .page {
+      UserDefaults.standard.set(false, forKey: name + ".supported." + key.label)
     }
     results[key] = reason
     record("Unavailable " + key.label + " • " + reason)
@@ -642,7 +694,10 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
           freshness = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.expireReadings(at: Date())
           }
-          // Power arrives independently. Only ask for display brightness at startup.
+          prepareCache(id)
+          background = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
+            self?.backgroundRefresh()
+          }
           readBrightness()
         }
         return
@@ -658,12 +713,14 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       guard let encrypted = output.message else { return }
       detail += " • assembled \(encrypted.count) B"
       guard let frame = try secure?.read(encrypted) else { return }
+      let counter = u16(encrypted)
+      if secure?.reordered == true { packetStats["Verified out of order", default:0] += 1 }
       if data.count == 5 || data.count == 11 {
         let name = "Verified \(data.count) B end • assembled \(encrypted.count) B • op \(frame.opcode)"
         packetStats[name,default:0] += 1
       }
       if frame.opcode == 4 {
-        if frame.version == 2, let fields = frame.properties() { update(fields) }
+        if frame.version == 2, let fields = frame.properties() { update(fields, counter: counter) }
         return
       }
       if frame.opcode == 7 { return }
@@ -701,9 +758,15 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         nextSetting()
         return
       }
-      update(props)
+      update(props, counter: counter)
       if let key = target {
-        if let value = props.first(where: { $0.key == key })?.settingValue {
+        if let latest = newest[key], latest > counter {
+          results[key] = "Newer update"
+          record("Superseded reply " + key.label)
+          nextSetting()
+          return
+        }
+        if newest[key] == counter, let value = props.first(where: { $0.key == key })?.settingValue {
           results[key] = "Available"
           if let name = preference(key) {
             if let expected {
@@ -750,30 +813,47 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       fail("Login failed. Check the device token and reconnect.")
     }
   }
-  private func update(_ fields: [SpecFrame.Result]) {
+  private func update(_ fields: [SpecFrame.Result], counter: Int) {
     guard authorized else { return }
     let now = Date()
     expireReadings(at: now)
     var power = [Int: String]()
     for field in fields where field.status == 0 {
+      if let previous = newest[field.key], counter <= previous {
+        packetStats["Superseded property", default:0] += 1
+        continue
+      }
       if let value = field.settingValue {
+        newest[field.key] = counter
+        store(field.key,value)
+        if field.key == .interval && value == 0 { record("Rotation off reported by cable") }
         settings[field.key] = value
         if field.key == .brightness { brightness = value }
       }
       guard field.key.service == 2 else { continue }
+      if field.key.id == 9, let text = field.string, let devices = CablePower.usb(text) {
+        newest[field.key] = counter
+        usb = devices
+        usbTime = now
+        packetStats["Verified USB reports", default:0] += 1
+      }
       if [5, 6, 12].contains(field.key.id), let text = field.string, text.utf8.count <= 512 {
         power[field.key.id] = text
       }
     }
     guard !power.isEmpty else { return }
     readings.merge(power) { _, next in next }
-    if let raw = power[5], let port = CablePower(raw)?.input {
+    if let raw = power[5], let packet = CablePower(raw), let port = packet.input {
+      newest[Property(2,5)] = counter
+      battery = [packet.battery(0),packet.battery(1)]
+      if battery.contains(where: { $0 != nil }) { packetStats["Battery reports",default:0] += 1 }
       inputTime = now
       input = port
     }
     var decoded = power[12].flatMap { CablePower($0)?.outputs(at: now) }
     if decoded == nil, power[12] == nil { decoded = Sample.decodePower(power[6]) }
-    if var sample = decoded {
+    if var sample = decoded, counter > (newest[Property(2,12)] ?? -1) {
+      newest[Property(2,12)] = counter
       if let time = inputTime, abs(now.timeIntervalSince(time)) <= 2 { sample.input = input }
       outputCount += 1
       if outputCount == 1 || outputCount % 60 == 0 || output == nil {
@@ -830,11 +910,12 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   func loadSettings() {
     guard authorized else { return }
+    background?.invalidate()
     if busy {
       if reads.isEmpty { deferredSettings = true }
       return
     }
-    reads = Property.settings
+    reads = automaticKeys()
     nextSetting()
   }
   private func nextSetting() {
@@ -842,7 +923,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     target = nil
     if deferredSettings {
       deferredSettings = false
-      reads = Property.settings
+      reads = automaticKeys()
     }
     if !reads.isEmpty { readSetting(reads.removeFirst()) }
     else if settings.count > 1 && settingNote.hasPrefix("Received") {

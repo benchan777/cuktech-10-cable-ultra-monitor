@@ -262,18 +262,35 @@ final class Capture {
 struct CablePower {
   private let data: [UInt8]
   init?(_ text: String) {
+    guard let bytes = Self.checked(text, length: 11) else { return nil }
+    data = bytes
+  }
+  func battery(_ port: Int) -> Int? {
+    guard (0...1).contains(port), data[1] & (1 << port) != 0, data[3+port] <= 100 else { return nil }
+    return Int(data[3+port])
+  }
+  static func usb(_ text: String) -> [String?]? {
+    guard let b = checked(text, length: 14) else { return nil }
+    return [1,7].map { i -> String? in
+      let v = Int(b[i])*256 + Int(b[i+1]), p = Int(b[i+2])*256 + Int(b[i+3])
+      guard v > 0, v < 65535, p > 0, p < 65535 else { return nil }
+      let name = [0x05ac:"Apple",0x18d1:"Google",0x04e8:"Samsung",0x045e:"Microsoft"][v] ?? "USB"
+      return name + String(format: " %04X:%04X", v, p)
+    }
+  }
+  static func checked(_ text: String, length: Int) -> [UInt8]? {
     let hex = Array(text.utf8)
-    guard hex.count == 22, hex.allSatisfy({
+    guard hex.count == 2*length, hex.allSatisfy({
       (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
     }) else { return nil }
     var bytes = [UInt8]()
-    for i in stride(from: 0, to: 22, by: 2) {
+    for i in stride(from: 0, to: hex.count, by: 2) {
       guard let byte = UInt8(String(decoding: hex[i..<(i+2)], as: UTF8.self), radix: 16)
       else { return nil }
       bytes.append(byte)
     }
     guard bytes.dropLast().reduce(UInt8(0), &+) == bytes.last else { return nil }
-    data = bytes
+    return bytes
   }
   private func port(_ i: Int) -> Port? {
     func scaled(_ n: Int) -> Double { Double(Int(data[n]) * 256 + Int(data[n+1])) / 1000 }
@@ -301,7 +318,7 @@ extension Property {
 extension SpecFrame.Result {
   var settingValue: Int? {
     guard status == 0, bytes.count == 1, type == 1 || type == 0,
-      key.allowed(Int(bytes[0])) else { return nil }
+      (key.allowed(Int(bytes[0])) || (key == .interval && bytes[0] == 0)) else { return nil }
     return Int(bytes[0])
   }
 }

@@ -125,6 +125,10 @@ precondition(r.powerRatio?.loss == 2 && r.powerRatio?.efficiency == 97.5)
 precondition(r.report.contains("Discarded") && !r.report.contains(testToken) && !r.report.contains(inputText))
 r.loadSettings()
 for (i,key) in Property.settings.enumerated() {
+  if i >= 8 {
+    precondition(!r.busy && r.results[key] == "Manual only")
+    r.retrySetting(key)
+  }
   let n: UInt8 = key == .brightness ? 65 : key == .interval ? 5 : 0
   try reply(12+i,3,[1,UInt8(key.service),UInt8(key.id),0,0,0,1,16,n],tid:8+i)
 }
@@ -165,7 +169,23 @@ let longEvent: Bytes = [39,32,0,0,4,1,2,9,0,28,160] + Bytes(repeating:48,count:2
 let longMessage = word(32) + (try PacketCipher(keys.device,keys.deviceIV,32).seal(longEvent))
 push("001B",0,longMessage)
 push("001B",0,longMessage)
-precondition(r.report.contains("duplicate counter") && r.report.contains("older counter"))
+precondition(r.report.contains("duplicate counter"))
+func checksum(_ data: Bytes) -> String {
+  (data + [data.reduce(UInt8(0),&+)]).map { String(format:"%02X",$0) }.joined()
+}
+let deviceText = checksum([0,0x18,0xd1,0x12,0x34,0,0,0x05,0xac,0x56,0x78,0,0])
+let ids: Bytes = [39,32,0,0,4,1,2,9,0,28,160] + Array(deviceText.utf8)
+push("001B",0,word(35) + (try PacketCipher(keys.device,keys.deviceIV,35).seal(ids)))
+precondition(r.usb[0] == "Google 18D1:1234" && r.usb[1] == "Apple 05AC:5678")
+let levelText = checksum([0,3,0,67,255,78,32,15,160,0])
+try sendPower(34,5,levelText,inline:true)
+precondition(r.battery[0] == 67 && r.battery[1] == nil)
+try sendPower(33,5,inputText,inline:true)
+precondition(r.battery[0] == 67 && r.packetStats["Verified out of order"] == 2 && r.packetStats["Superseded property"] == 1)
+precondition(!r.report.contains("18D1") && !r.report.contains(deviceText))
+r.expireReadings(at:Date().addingTimeInterval(16))
+precondition(r.usb[0] == nil && r.battery[0] == nil)
+print("PASS • reordered notifications, stale suppression, USB and battery decoding, expiry, log privacy")
 precondition(r.report.contains("Verified 5 B end") && r.report.contains("Verified 11 B end"))
 precondition(r.authorized && !r.busy && !r.report.contains(testToken))
 print("PASS • individual lock retry, timeout limit, safe charging and UFCS read-back, 5/11-byte tails and stale counters")
@@ -185,6 +205,7 @@ discover(207)
 r.connect(r.devices[0])
 r.centralManager(m, didConnect: p)
 r.peripheral(p, didDiscoverCharacteristicsFor: s, error: nil)
+r.firmware = "2.1.1_0016"
 r.startLogin(testToken, remember:false)
 ack("0019")
 keys = try SessionKeys(token:hexToken(testToken)!,local:Bytes(sink.last!.1.dropFirst(2)),remote:remote)
@@ -192,6 +213,7 @@ push("0019",13,remote)
 push("0019",12,keys.deviceProof)
 ack("0019")
 deliver("0010",[33,0,0,0])
+precondition(r.cached[.safe2] == 1 && r.settings[.safe2] == nil)
 try reply(0,3,[1,2,2,0,0,0,1,16,65],tid:31)
 for (i,k) in [Property.safe1,.safe2,.ufcs1,.ufcs2].enumerated() {
   r.retrySetting(k)
@@ -199,7 +221,10 @@ for (i,k) in [Property.safe1,.safe2,.ufcs1,.ufcs2].enumerated() {
   try reply(i+1,3,[1,UInt8(k.service),UInt8(k.id),0,0,0,1,16,v],tid:32+i)
   precondition(r.results[k] == (v == 1 ? "Retained" : "Changed"))
 }
+r.backgroundRefresh()
+precondition(r.busy && r.results[.display] == "Reading")
 r.stop()
+print("PASS • firmware-scoped cache and background refresh")
 print("PASS • independent safe charging and UFCS retention checks after reconnect")
 sink = []
 enabledNotifications = []

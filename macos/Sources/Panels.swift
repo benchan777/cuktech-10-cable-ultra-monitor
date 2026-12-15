@@ -171,6 +171,23 @@ struct Diagnostics: View {
             }
           }
       }.card()
+      if radio.authorized {
+      VStack(alignment: .leading, spacing: 10) {
+        Text("Setting checks").font(.headline)
+        Text("Manual only means automatic checks are paused after repeated timeouts. Retry probes a single setting without changing it.").foregroundStyle(.secondary)
+        ForEach(Property.settings, id: \.self) { key in
+          HStack {
+            Text(key.title)
+            Text(key.label).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text(radio.results[key] ?? "Unchecked")
+              .foregroundStyle(radio.settings[key] == nil || ["Mismatch","Changed"].contains(radio.results[key] ?? "") ? gold : aqua)
+            Button("Retry") { radio.retrySetting(key) }.controlSize(.small).disabled(radio.busy)
+          }
+        }
+        Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(.secondary)
+      }.card()
+      }
       if !radio.packetStats.isEmpty {
         VStack(alignment: .leading, spacing: 8) {
           Text("Packet summary").font(.headline)
@@ -403,72 +420,46 @@ struct LiveControls: View {
   @EnvironmentObject var radio: Radio
   @State private var level = 50.0
   @ViewBuilder func toggle(_ title: String, _ key: Property) -> some View {
-    if let value = radio.settings[key] {
-      Toggle(title, isOn: Binding(get: { value == 1 }, set: { radio.apply(key, $0 ? 1 : 0) }))
+    if let value = radio.shown(key) {
+      Toggle(title + (radio.settings[key] == nil ? " · cached" : ""), isOn: Binding(get: { value == 1 }, set: { radio.apply(key, $0 ? 1 : 0) }))
+        .disabled(radio.settings[key] == nil)
     } else { LabeledContent(title, value: "—").foregroundStyle(.secondary) }
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
+        Label("Cable settings", systemImage: "slider.horizontal.3").font(.headline)
         if radio.busy { ProgressView().controlSize(.small) }
-        Text(radio.settingNote.isEmpty ? "Read settings to enable controls" : radio.settingNote)
+        Text(radio.settingNote.isEmpty ? "Checking cable settings…" : radio.settingNote).foregroundStyle(.secondary)
         Spacer()
         Button("Refresh settings") { radio.loadSettings() }
       }
       VStack(alignment: .leading, spacing: 16) {
-        Text("Cable display").font(.headline)
         toggle("Screen display", .display)
-        if let current = radio.brightness {
+        if let current = radio.shown(.brightness) {
           HStack {
-            Text("Brightness")
+            Text(radio.settings[.brightness] == nil ? "Brightness · cached" : "Brightness")
             Slider(value: $level, in: 10...100, step: 1)
             Text("\(Int(level))%").monospacedDigit()
             Button("Apply") { radio.setBrightness(Int(level)) }.disabled(current == Int(level) || radio.settings[.brightness] == nil)
-          }.onAppear { level = Double(max(10,current)) }
+          }.disabled(radio.settings[.brightness] == nil).onAppear { level = Double(max(10,current)) }
             .onChange(of: current) { _, n in level = Double(max(10,n)) }
         } else { LabeledContent("Brightness", value: "—") }
-        toggle("Lock screen interface", .lock)
-        if radio.settings[.lock] == 1, let page = radio.settings[.page] {
-          Picker("Screen", selection: Binding(get: {page}, set: {radio.apply(.page,$0)})) {
+        if radio.shown(.lock) != nil { toggle("Lock screen interface", .lock) }
+        if radio.shown(.lock) == 1, let page = radio.shown(.page) {
+          Picker(radio.settings[.page] == nil ? "Screen · cached" : "Screen", selection: Binding(get: {page}, set: {radio.apply(.page,$0)})) {
             Text("Main").tag(0)
             Text("OUT1 + OUT2").tag(1)
-          }.pickerStyle(.segmented)
-        } else if let interval = radio.settings[.interval] {
-          Picker("Rotate every", selection: Binding(get: {interval}, set: {radio.apply(.interval,$0)})) {
+          }.pickerStyle(.segmented).disabled(radio.settings[.page] == nil || radio.settings[.lock] != 1)
+        } else if let interval = radio.shown(.interval) {
+          Picker(radio.settings[.interval] == nil ? "Rotation · cached" : "Rotation", selection: Binding(get: {interval}, set: {radio.apply(.interval,$0)})) {
+            if interval == 0 { Text("Off").tag(0) }
             ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
-          }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1)
+          }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1 || radio.settings[.interval] == nil)
         }
-      }.card()
-      HStack(alignment: .top, spacing: 16) {
-        VStack(alignment: .leading, spacing: 16) {
-          Text("OUT1").foregroundStyle(aqua).bold()
-          toggle("Safe charging", .safe1)
-          toggle("UFCS", .ufcs1)
-          Text("USB data · 480 Mbps").foregroundStyle(.secondary)
-        }.card()
-        VStack(alignment: .leading, spacing: 16) {
-          Text("OUT2").foregroundStyle(gold).bold()
-          toggle("Safe charging", .safe2)
-          toggle("UFCS", .ufcs2)
-          toggle("SCP", .scp2)
-        }.card()
       }
-      VStack(alignment: .leading, spacing: 10) {
-        Text("Setting checks").font(.headline)
-        ForEach(Property.settings, id: \.self) { key in
-          HStack {
-            Text(key.title)
-            Text(key.label).font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Text(radio.results[key] ?? "Unchecked")
-              .foregroundStyle(radio.settings[key] == nil || ["Mismatch","Changed"].contains(radio.results[key] ?? "") ? gold : aqua)
-            Button("Retry") { radio.retrySetting(key) }.controlSize(.small)
-          }
-        }
-        Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(.secondary)
-      }.card()
       Text("Changing charging protocols may briefly interrupt power. A dash means the cable has not confirmed that setting.").foregroundStyle(.secondary)
-    }.disabled(radio.busy)
-      .onAppear { radio.loadSettings() }
+    }.card().disabled(radio.busy)
+
   }
 }
