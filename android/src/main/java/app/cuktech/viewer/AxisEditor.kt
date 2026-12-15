@@ -23,7 +23,7 @@ internal fun AxisEditor(
     apply: (Array<String>) -> Unit,
 ) {
     var draft by rememberSaveable { mutableStateOf(fields.copyOf()) }
-    val valid = axes.all { draft.limits(it.metric)?.valid() != false }
+    val valid = axes.all { draft.limits(it)?.valid() != false }
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -41,14 +41,14 @@ internal fun AxisEditor(
             )
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Text(
-                    "Set both limits or leave both blank for auto. Use − and + to zoom vertically.",
+                    "Leave either limit blank for Auto. Use − and + to zoom vertically.",
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
                 for (axis in axes) {
                     val m = axis.metric
                     val index = m.column * 2
-                    val manual = draft.limits(m)
+                    val manual = draft.limits(axis)
                     val error = manual?.valid() == false
                     fun set(range: AxisLimits?) {
                         draft =
@@ -68,7 +68,9 @@ internal fun AxisEditor(
                             )
                             if (manual == null)
                                 Text(
-                                    axisNumber(axis.bottom) + " – " + axisNumber(axis.top),
+                                    displayNumber(axis.bottom, axis.step) +
+                                        " – " +
+                                        displayNumber(axis.top, axis.step),
                                     color = Color(0xffb2c0d2),
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
@@ -103,43 +105,52 @@ internal fun AxisEditor(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (j in 0..1) {
                             val label = if (j == 0) "Minimum" else "Maximum"
-                            val hint = axisNumber(if (j == 0) axis.bottom else axis.top)
-                            OutlinedTextField(
-                                value = draft[index + j],
-                                onValueChange = { input ->
-                                    draft = draft.copyOf().apply { this[index + j] = input }
-                                },
-                                modifier =
-                                    Modifier.weight(1f).semantics {
-                                        contentDescription = m.title + " " + label
+                            val hint =
+                                "Auto (" +
+                                    displayNumber(
+                                        if (j == 0) manual?.low ?: axis.bottom
+                                        else manual?.high ?: axis.top,
+                                        axis.step,
+                                    ) +
+                                    ")"
+                            Column(Modifier.weight(1f)) {
+                                Text(label, fontSize = 12.sp, color = Color(0xffbfccdc))
+                                OutlinedTextField(
+                                    value = draft[index + j],
+                                    onValueChange = { input ->
+                                        draft = draft.copyOf().apply { this[index + j] = input }
                                     },
-                                label = { Text(label) },
-                                placeholder = { Text(hint, fontSize = 14.sp, maxLines = 1) },
-                                singleLine = true,
-                                isError = error,
-                                keyboardOptions =
-                                    KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                colors =
-                                    OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White,
-                                        errorTextColor = Color.White,
-                                        focusedBorderColor = m.tint,
-                                        focusedLabelColor = m.tint,
-                                        cursorColor = m.tint,
-                                        unfocusedBorderColor = Color(0xff69798c),
-                                        unfocusedLabelColor = Color(0xffbfccdc),
-                                        unfocusedPlaceholderColor = Color(0xff9cabbc),
-                                        focusedPlaceholderColor = Color(0xff9cabbc),
-                                        errorBorderColor = Color(0xffff9b98),
-                                        errorLabelColor = Color(0xffff9b98),
-                                    ),
-                            )
+                                    modifier =
+                                        Modifier.fillMaxWidth().semantics {
+                                            contentDescription = m.title + " " + label
+                                        },
+                                    placeholder = { Text(hint, fontSize = 12.sp, maxLines = 1) },
+                                    singleLine = true,
+                                    isError = error,
+                                    keyboardOptions =
+                                        KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    colors =
+                                        OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            errorTextColor = Color.White,
+                                            focusedBorderColor = m.tint,
+                                            focusedLabelColor = m.tint,
+                                            cursorColor = m.tint,
+                                            unfocusedBorderColor = Color(0xff69798c),
+                                            unfocusedLabelColor = Color(0xffbfccdc),
+                                            unfocusedPlaceholderColor = Color(0xff9cabbc),
+                                            focusedPlaceholderColor = Color(0xff9cabbc),
+                                            errorBorderColor = Color(0xffff9b98),
+                                            errorLabelColor = Color(0xffff9b98),
+                                        ),
+                                )
+                            }
                         }
                     }
                     if (error)
                         Text(
-                            "Enter two numbers with maximum above minimum.",
+                            "Use valid numbers or leave blank. Maximum must exceed minimum.",
                             color = Color(0xffffaba5),
                             fontSize = 12.sp,
                             lineHeight = 16.sp,

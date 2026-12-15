@@ -84,7 +84,9 @@ private fun RowScope.Tile(
 ) {
     val shape = RoundedCornerShape(11.dp)
     val value =
-        if (reading.values[m.column].isFinite()) reading.raw[m.column] + " " + m.unit else "—"
+        if (reading.values[m.column].isFinite())
+            remember(reading, m) { displayNumber(reading.values[m.column]) } + " " + m.unit
+        else "—"
     val height = if (compact) 52.dp else 64.dp
     val density = LocalDensity.current
     BoxWithConstraints(
@@ -199,7 +201,9 @@ fun GraphViewer(
     var editing by rememberSaveable(initial) { mutableStateOf(false) }
     var divisions by remember(data) { mutableIntStateOf(6) }
     val bands =
-        remember(data, visible, automatic, fields) { data.withLimits(automatic, visible, fields) }
+        remember(data, visible, automatic, fields, mask, divisions) {
+            data.withLimits(automatic, visible, fields, mask, divisions)
+        }
     val custom = bands.items.any { it.fixed }
     fun change(w: Viewport) {
         if (window != w) {
@@ -594,7 +598,7 @@ fun GraphViewer(
         if (editing) {
             val axes =
                 remember(automatic, mask, divisions, fullRange) {
-                    automatic.items.map { it.axis(mask, fullRange, divisions) }
+                    automatic.items.map { it.axis(mask, false, divisions) }
                 }
             AxisEditor(fields, axes, { editing = false }) {
                 fields = it

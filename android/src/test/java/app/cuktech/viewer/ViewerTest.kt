@@ -61,6 +61,7 @@ class ViewerTest {
         rule.onNodeWithText("Edit limits…").performClick()
         save("Limits")
         rule.onNodeWithContentDescription("Voltage Minimum").performTextReplacement("14.67")
+        rule.onNodeWithText("Apply").assertIsEnabled()
         rule.onNodeWithContentDescription("Voltage Maximum").performTextReplacement("14.65")
         rule.onNodeWithText("Apply").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Voltage Maximum").performTextReplacement("14.68")
@@ -235,7 +236,7 @@ class ViewerTest {
             )
             .assertIsDisplayed()
         val pos = after.split(' ')[1].toInt() - 1
-        rule.onNodeWithText(d.rows[pos].raw[1] + " A").assertExists()
+        rule.onNodeWithText(displayNumber(d.rows[pos].values[1]) + " A").assertExists()
         rule.onNodeWithText("Current").performClick()
         rule.onNodeWithContentDescription("Reset").assertDoesNotExist()
         rule.onNodeWithText("Reset").assertIsNotEnabled()

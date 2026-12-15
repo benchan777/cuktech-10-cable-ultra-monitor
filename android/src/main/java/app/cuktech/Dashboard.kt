@@ -256,7 +256,7 @@ fun Dashboard() {
                 }
             }
         }
-        Stats(live)
+        Stats(live, showOutputs = false)
     }
 }
 
@@ -468,7 +468,7 @@ private fun EnergyBlock(label: String, content: @Composable ColumnScope.() -> Un
 }
 
 @Composable
-fun Stats(rec: Recording) {
+fun Stats(rec: Recording, showOutputs: Boolean = true) {
     val m = model()
     val paired = rec.pairedTime > 0
     EnergyBlock(if (rec.demo) "Demo session · both outputs" else "Session totals · both outputs") {
@@ -493,25 +493,31 @@ fun Stats(rec: Recording) {
             }
         }
 
+        HorizontalDivider()
+        StatLine("Energy estimated during gaps", rec.estimated.f(3) + " Wh")
+        Small(
+            "Output totals already include estimates for gaps over 2 seconds and up to 5 seconds."
+        )
         if (rec.input < rec.paired)
             Small("Output exceeds measured input. Check calibration and timing.")
     }
-    EnergyBlock("Energy by output") {
-        Line {
-            listOf(rec.wh1, rec.wh2).forEachIndexed { index, wh ->
-                Column(Modifier.weight(1f)) {
-                    Small("OUT${index+1}")
-                    Reading(
-                        wh.f(3) + " Wh",
-                        full,
-                        MaterialTheme.typography.titleMedium,
-                        ink(index),
-                        TextAlign.Start,
-                    )
+    if (showOutputs)
+        EnergyBlock("Energy by output") {
+            Line {
+                listOf(rec.wh1, rec.wh2).forEachIndexed { index, wh ->
+                    Column(Modifier.weight(1f)) {
+                        Small("OUT${index+1}")
+                        Reading(
+                            wh.f(3) + " Wh",
+                            full,
+                            MaterialTheme.typography.titleMedium,
+                            ink(index),
+                            TextAlign.Start,
+                        )
+                    }
                 }
             }
         }
-    }
     if (rec.samples > 1) {
         EnergyBlock("Sampling") {
             StatLine("Samples", rec.samples.toString())
@@ -521,7 +527,7 @@ fun Stats(rec: Recording) {
             StatLine("Average interval", (rec.seconds / (rec.samples - 1)).f(3) + " s")
             StatLine("Min / max interval", rec.min.f(3) + " / " + rec.max.f(3) + " s")
             HorizontalDivider()
-            StatLine("Estimated intervals", "${rec.gaps} · ${rec.estimated.f(3)} Wh")
+            StatLine("Estimated intervals", rec.gaps.toString())
             StatLine("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s")
             Small(
                 "Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded."
@@ -545,6 +551,9 @@ private data class Point(
     val interrupted: Boolean = false,
 )
 
+internal fun historyRanges(durationMs: Long) =
+    listOf(1, 5, 15).filter { it * 60000L < durationMs } + 0
+
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
 
 @Composable
@@ -554,14 +563,22 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     val unit = listOf("W", "Wh", "V", "A", "dBm")[kind]
     val places = if (kind == 1) 3 else if (kind == 4) 0 else 2
     var menu by remember { mutableStateOf(false) }
-    val range = m.text("window", "1").toInt()
+    var historyMinutes by remember(rec.id) { mutableIntStateOf(0) }
+    val range = if (history) historyMinutes else m.text("window", "1").toInt()
     var span by remember(rec.id, range) { mutableDoubleStateOf(range * 60.0) }
     val seconds = span.roundToInt()
     val scale =
         if (seconds % 60 == 0) "${seconds/60} min"
         else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
-    val last = if (kind == 4) rec.signals.lastOrNull()?.time else rec.rows.lastOrNull()?.time
-    val start = if (history) 0L else (last ?: 0L) - seconds * 1000L
+    val beginning =
+        listOfNotNull(rec.rows.firstOrNull()?.time, rec.signals.firstOrNull()?.time).minOrNull()
+            ?: 0L
+    val last =
+        if (history)
+            listOfNotNull(rec.rows.lastOrNull()?.time, rec.signals.lastOrNull()?.time).maxOrNull()
+        else if (kind == 4) rec.signals.lastOrNull()?.time else rec.rows.lastOrNull()?.time
+    val options = if (history) historyRanges((last ?: beginning) - beginning) else listOf(1, 5, 15)
+    val start = if (history && range == 0) beginning else (last ?: 0L) - seconds * 1000L
     // Cursor motion and unrelated UI updates can reuse the same time window.
     val rows =
         remember(rec, kind, start, last, rec.samples, rec.signals.size) {
@@ -588,8 +605,8 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     val a = ink(0)
     val b = ink(1)
     var cursor by remember(rec.id, kind, range) { mutableStateOf<Float?>(null) }
-    val first = if (!history && last != null) start else rows.firstOrNull()?.time ?: 0L
-    val duration = ((rows.lastOrNull()?.time ?: first) - first).coerceAtLeast(1L)
+    val first = if (last != null) start else 0L
+    val duration = ((last ?: first) - first).coerceAtLeast(1L)
     val selected =
         cursor?.let { x -> rows.minByOrNull { abs(it.time - first - duration * x.toDouble()) } }
             ?: rows.lastOrNull()
@@ -633,7 +650,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                     Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         .padding(2.dp)
                 ) {
-                    listOf(1, 5, 15).forEach { minutes ->
+                    options.forEach { minutes ->
                         val picked = seconds == minutes * 60
                         Box(
                             Modifier.widthIn(min = 52.dp)
@@ -646,17 +663,19 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                                 .clickable {
                                     span = minutes * 60.0
                                     cursor = null
-                                    m.set("window", minutes.toString())
+                                    if (history) historyMinutes = minutes
+                                    else m.set("window", minutes.toString())
                                 }
                                 .semantics {
                                     this.selected = picked
-                                    contentDescription = "$minutes minutes"
+                                    contentDescription =
+                                        if (minutes == 0) "All" else "$minutes minutes"
                                 }
                                 .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                "${minutes}m",
+                                if (minutes == 0) "All" else "${minutes}m",
                                 style = MaterialTheme.typography.labelLarge,
                                 color =
                                     if (picked) MaterialTheme.colorScheme.onPrimary
@@ -668,8 +687,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
             }
         }
         BoxWithConstraints(full) {
-            if (history) selector()
-            else if (narrow || maxWidth < 295.dp)
+            if (narrow || maxWidth < (if (history) 380.dp else 295.dp))
                 Column {
                     selector()
                     presets()
@@ -737,7 +755,12 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     val height = 126.dp
     val footerHeight = maxOf(52.dp, scaled(36))
     if (selected == null) {
-        Spacer(full.height(height + 20.dp + footerHeight))
+        if (history)
+            Small(
+                if (kind == 4) "No Bluetooth signal samples in this range"
+                else "No measurements in this range"
+            )
+        else Spacer(full.height(height + 20.dp + footerHeight))
         return
     }
     val max = remember(rows) { rows.maxOf { maxOf(it.a, it.b ?: it.a) } }
@@ -870,7 +893,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
             } else {
                 Small(date(first, "HH:mm:ss"))
                 if (!history) Small(scale)
-                Small(date(rows.last().time, "HH:mm:ss"))
+                Small(date(last ?: rows.last().time, "HH:mm:ss"))
             }
         }
     }

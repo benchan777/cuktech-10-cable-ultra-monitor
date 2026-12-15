@@ -10,7 +10,7 @@ Recordings are ordered by time. A shared reading at an automatic segment boundar
 
 Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
-## Monitor in 0.22.0 beta 1
+## Monitor in 0.22.1 beta 1
 
 Session energy separates five-second readings, session totals, energy by output and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
 
@@ -27,7 +27,7 @@ Tap or swipe between **Monitor** and **Sessions** below the header. Drag inside 
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.22.0-beta1) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.22.1-beta1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. No Internet permission or cloud login is used.

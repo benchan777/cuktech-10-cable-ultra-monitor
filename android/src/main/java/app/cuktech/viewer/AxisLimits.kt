@@ -25,19 +25,48 @@ internal data class AxisLimits(val low: Double, val high: Double) {
     }
 }
 
-internal fun Array<String>.limits(m: Metric): AxisLimits? {
+// Shorten display strings only. Keep extra digits for unusually close ticks.
+internal fun displayNumber(value: Double, step: Double = 0.0): String {
+    if (!value.isFinite()) return "—"
+    if (value == 0.0) return "0"
+    val digits = if (step > 0) (ceil(log10(abs(value) / step)).toInt() + 2).coerceIn(6, 15) else 6
+    val n = BigDecimal.valueOf(value).round(MathContext(digits)).stripTrailingZeros()
+    return if (abs(value) < 1e-4 || abs(value) >= 1e6) {
+        val exponent = n.precision() - n.scale() - 1
+        n.movePointLeft(exponent).stripTrailingZeros().toPlainString() + "e" + exponent
+    } else n.toPlainString()
+}
+
+internal fun Array<String>.limits(axis: TraceAxis): AxisLimits? {
+    val m = axis.metric
     val index = m.column * 2
     fun parse(i: Int) = this[i].trim().replace(',', '.').toDoubleOrNull() ?: Double.NaN
     if (this[index].isBlank() && this[index + 1].isBlank()) return null
-    return AxisLimits(parse(index), parse(index + 1))
+    val autoLow = this[index].isBlank()
+    val autoHigh = this[index + 1].isBlank()
+    val low = if (autoLow) axis.bottom else parse(index)
+    val high = if (autoHigh) axis.top else parse(index + 1)
+    val range = AxisLimits(low, high)
+    if (range.valid() || (!autoLow && !autoHigh)) return range
+    // Panning can put every sample beyond the pinned edge. Retain a usable span.
+    val anchor = if (autoLow) high else low
+    val width = max(axis.top - axis.bottom, max(.001, abs(anchor) * .05))
+    return if (autoLow) AxisLimits(max(-1e20, high - width), high)
+    else AxisLimits(low, min(1e20, low + width))
 }
 
-internal fun GraphData.withLimits(source: Bands, visible: IntRange, fields: Array<String>): Bands {
-    if (source.items.none { fields.limits(it.metric) != null }) return source
+internal fun GraphData.withLimits(
+    source: Bands,
+    visible: IntRange,
+    fields: Array<String>,
+    mask: Int,
+    divisions: Int,
+): Bands {
+    if (fields.all { it.isBlank() }) return source
     val outside = BooleanArray(visible.count())
     val items =
         source.items.map { band ->
-            val limit = fields.limits(band.metric)
+            val limit = fields.limits(band.axis(mask, false, divisions))
             val low = limit?.low ?: band.focus.low
             val high = limit?.high ?: band.focus.high
             var below = 0

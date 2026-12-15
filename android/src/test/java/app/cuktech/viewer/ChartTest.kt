@@ -6,6 +6,25 @@ import org.junit.Test
 
 class ChartTest {
     @Test
+    fun independentLimits() {
+        val band = Band(Metric.VOLTAGE, 20.0, 25.0, GraphScale(20.0, 25.0, 0, 0))
+        val a = TraceAxis(band, 19.0, 25.2, 6, false)
+        val draft = automaticAxes()
+        assertNull(draft.limits(a))
+        draft[0] = "15"
+        assertEquals(AxisLimits(15.0, 25.2), draft.limits(a))
+        assertTrue(draft.limits(TraceAxis(band, 1.0, 3.0, 6, false))!!.valid())
+        draft[0] = ""
+        draft[1] = "21"
+        assertEquals(AxisLimits(19.0, 21.0), draft.limits(a))
+        draft[0] = "22"
+        assertFalse(draft.limits(a)!!.valid())
+        assertEquals("24.1235", displayNumber(24.12345678))
+        assertNotEquals("0", displayNumber(1.2e-9))
+        assertEquals("0", displayNumber(0.0))
+    }
+
+    @Test
     fun scalesUseCorrectExtremes() {
         val random = Random(12)
         for (i in 0..50) {

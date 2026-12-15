@@ -13,6 +13,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RecordingTest {
+    @Test
+    fun historyWindowOptions() {
+        assertEquals(listOf(0), historyRanges(60000))
+        assertEquals(listOf(1, 5, 0), historyRanges(301000))
+        assertEquals(listOf(1, 5, 15, 0), historyRanges(2700000))
+    }
+
     private val m
         get() = RuntimeEnvironment.getApplication() as Monitor
 

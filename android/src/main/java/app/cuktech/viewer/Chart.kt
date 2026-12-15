@@ -126,12 +126,12 @@ class TraceAxis(
                         divisions -> bottom
                         else -> top - step * i
                     }
-                if (i == 0 || i == divisions) axisNumber(v)
+                if (i == 0 || i == divisions) displayNumber(v, step)
                 else
                     java.math.BigDecimal.valueOf(v)
                         .setScale(digits, java.math.RoundingMode.HALF_UP)
-                        .stripTrailingZeros()
-                        .toPlainString()
+                        .toDouble()
+                        .let { displayNumber(it, step) }
             }
         }
         var digits = 0
@@ -143,7 +143,7 @@ class TraceAxis(
         List(divisions + 1) { i ->
             val value = bottom + (divisions - i) * step
             val v = if (abs(value) < step * 1e-5) 0.0 else value
-            if (abs(v) >= 1e6 || digits > 7) String.format(Locale.US, "%.4g", v).replace("e+", "e")
+            if (abs(v) >= 1e6 || digits > 6) displayNumber(v, step)
             else String.format(Locale.US, "%." + digits + "f", v)
         }
     }
