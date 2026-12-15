@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.12 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.13 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -73,3 +73,9 @@ Settings replaces Diagnostics. Connection holds connection and notification pref
 ## Version 0.12
 
 The compact toolbar retains the cable model and version beside Cuktech. Connection controls sit at the trailing edge. Navigation remains fixed above scrolling content with the top edge effect disabled. The window uses midnight charcoal in dark mode with solid teal and warm graphite output cards, a lighter slate for nested panels and muted blue-gray outlines. Light mode retains its system background and white cards. Measurement colors and chart gradients are unchanged.
+
+## Version 0.13
+
+Use the centered title-bar tabs or ⌘1, ⌘2 and ⌘3 to switch pages. Narrow windows show symbols with tooltips. The graph menu remembers Power, Accumulated energy, Voltage, Current or Bluetooth signal across launches. Hover to inspect samples. Energy is cumulative from the start of the live session or saved recording segment, independent of the visible range. CSV exports include output Wh. Bluetooth signal is a single cable reading in dBm collected approximately every five seconds. Signal samples are saved separately in the local session history. Older recordings and demos have no Bluetooth history.
+
+On Monitor, choose Reset Session beside Export CSV and confirm Save and Reset. The current recording is saved before totals and history clear. If the save fails, the recording continues. Calibration, settings and the authenticated connection remain active.

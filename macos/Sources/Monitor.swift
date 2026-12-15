@@ -147,79 +147,119 @@ struct Sparkline:View {
   }
 }
 
-struct Curve: View {
-  let samples:[Sample]
+struct Curve:View {
+  let session:Session
   var export:(()->Void)? = nil
+  var reset:(()->Void)? = nil
+  @AppStorage("graphKind") private var kind = GraphKind.power
   @State private var seconds = 60
-  @State private var pointer:Date?
-  @Environment(\.accessibilityReduceMotion) var reduce
-  @Environment(\.colorSchemeContrast) var contrast
+  @State private var confirming = false
+  private var empty:Bool { session.samples.isEmpty && session.signals.isEmpty }
   var body:some View {
-    let end = samples.last?.time ?? Date()
-    let start = end.addingTimeInterval(-Double(seconds))
-    let rows = samples.filter { $0.time >= start && $0.time <= end }
-    let top = PlotScale.ceiling(rows.map { max($0.one.watts,$0.two.watts) }.max() ?? 0)
-    let points = PlotPoint.points(rows)
-    let focus = pointer.flatMap { PlotScale.nearest(rows,$0) }
     VStack(spacing:12) {
-      HStack(spacing:12) {
-        Text("Power over time").font(.title3.bold())
-        Label("OUT1",systemImage:"circle.fill").foregroundStyle(aqua).font(.callout)
-        Label("OUT2",systemImage:"circle.fill").foregroundStyle(gold).font(.callout)
-        Spacer()
+      HStack(spacing:9) {
+        Menu {
+          Picker("Measurement",selection:$kind) {
+            ForEach(GraphKind.allCases,id:\.self) { option in
+              Text(option.rawValue + " (" + option.unit + ")").tag(option)
+            }
+          }.pickerStyle(.inline)
+        } label: {
+          Text(kind.rawValue + " (" + kind.unit + ")").font(.headline)
+        }.fixedSize().help("Choose a measurement")
+        if kind != .signal {
+          ForEach(["OUT1","OUT2"],id:\.self) { port in
+            Label(port,systemImage:"circle.fill").foregroundStyle(port == "OUT1" ? aqua : gold).font(.caption)
+          }
+        }
+        Spacer(minLength:2)
+        if let reset {
+          Button("Reset Session") { confirming = true }
+            .buttonStyle(.glass).disabled(empty)
+            .confirmationDialog("Save this recording and start a new session?",isPresented:$confirming,titleVisibility:.visible) {
+              Button("Save and Reset") { reset() }
+              Button("Cancel",role:.cancel) {}
+            } message: {
+              Text("The current recording will be saved in Sessions. All energy totals, sampling statistics and graphs will start over. The cable stays connected and authenticated.")
+            }
+        }
         if let export {
-          Button(action:export) { Label("Export CSV",systemImage:"square.and.arrow.up") }.buttonStyle(.glass).disabled(samples.isEmpty)
+          Button("Export CSV",action:export).buttonStyle(.glass).disabled(session.samples.isEmpty)
+            .help("Export electrical readings and accumulated energy")
         }
         Picker("Range",selection:$seconds) {
           ForEach([60,300,900],id:\.self) { t in Text("\(t/60) min").tag(t) }
-        }.labelsHidden().pickerStyle(.segmented).frame(width:190).padding(3).glassCapsule()
+        }.labelsHidden().pickerStyle(.segmented).frame(width:169).padding(3).glassCapsule()
       }
-      Chart {
-        trace(points,first:true)
-        trace(points,first:false)
-        if let focus {
-          RuleMark(x:.value("Time",focus.time)).foregroundStyle(TileInk.secondary)
-            .annotation(position:.top,alignment:.center,spacing:3,overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) {
-              VStack(alignment:.leading,spacing:3) {
-                Text(focus.time.formatted(date:.omitted,time:.standard))
-                Text("OUT1   " + number(focus.one.watts,2) + " W").foregroundStyle(aqua)
-                Text("OUT2   " + number(focus.two.watts,2) + " W").foregroundStyle(gold)
-              }.monospacedDigit().font(.callout).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
-            }
-          PointMark(x:.value("Time",focus.time),y:.value("Watts",focus.one.watts)).foregroundStyle(aqua)
-          PointMark(x:.value("Time",focus.time),y:.value("Watts",focus.two.watts)).foregroundStyle(gold)
-        }
-      }
-      .chartYScale(domain:0...top).chartXScale(domain:start...end)
-      .chartYAxis {
-        AxisMarks(position:.leading,values:.automatic(desiredCount:5)) {
-          AxisGridLine(stroke:StrokeStyle(dash:[3,4])).foregroundStyle(Color.primary.opacity(contrast == .increased ? 0.5 : 0.14))
-          AxisValueLabel()
-        }
-      }.chartXAxis { AxisMarks(values:.automatic(desiredCount:5)) { AxisValueLabel(format:.dateTime.hour().minute().second()) } }
-      .chartOverlay { proxy in
-        GeometryReader { geo in
-          Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
-            guard case .active(let point) = phase,let anchor = proxy.plotFrame,geo[anchor].contains(point) else { pointer = nil; return }
-            pointer = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self)
-          }
-        }
-      }.frame(height:190)
-        .animation(reduce || pointer != nil ? nil : .easeOut(duration:0.2),value:end)
-        .overlay { if rows.isEmpty { Text("No power samples").foregroundStyle(TileInk.secondary) } }
+      MeasurementPlot(window:GraphWindow(session,kind,seconds:seconds))
+        .id(kind)
     }.card()
   }
-  @ChartContentBuilder func trace(_ rows:[PlotPoint],first:Bool) -> some ChartContent {
-    let color = first ? aqua : gold
-    let port = first ? "OUT1" : "OUT2"
-    ForEach(rows) { point in
-      let row = point.reading
-      let series = port + String(point.segment)
-      let watts = first ? row.one.watts : row.two.watts
-      AreaMark(x:.value("Time",row.time),yStart:.value("Watts",0.0),yEnd:.value("Watts",watts),series:.value("Output",series))
+}
+
+struct MeasurementPlot:View {
+  let window:GraphWindow
+  @State private var pointer:Date?
+  @Environment(\.accessibilityReduceMotion) var reduce
+  @Environment(\.colorSchemeContrast) var contrast
+  private var kind:GraphKind { window.kind }
+  private var firstColor:Color { kind == .signal ? Ink.input : aqua }
+  private func value(_ v:Double) -> String { number(v,kind.decimals) + " " + kind.unit }
+  private func tooltip(_ row:GraphRow) -> some View {
+    VStack(alignment:.leading,spacing:3) {
+      Text(row.time.formatted(date:.omitted,time:.standard))
+      Text((kind == .signal ? "Signal   " : "OUT1   ") + value(row.one)).foregroundStyle(firstColor)
+      if let second = row.two { Text("OUT2   " + value(second)).foregroundStyle(gold) }
+    }.monospacedDigit().font(.callout).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
+  }
+  var body:some View {
+    let focus = pointer.flatMap { window.nearest($0) }
+    Chart {
+      trace(first:true)
+      if kind != .signal { trace(first:false) }
+      if let focus {
+        RuleMark(x:.value("Time",focus.time)).foregroundStyle(TileInk.secondary)
+          .annotation(position:.top,alignment:.center,spacing:3,overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) { tooltip(focus) }
+        PointMark(x:.value("Time",focus.time),y:.value(kind.unit,focus.one)).foregroundStyle(firstColor)
+        if let second = focus.two {
+          PointMark(x:.value("Time",focus.time),y:.value(kind.unit,second)).foregroundStyle(gold)
+        }
+      }
+    }.chartYScale(domain:window.bounds).chartXScale(domain:window.start...window.end)
+    .chartYAxis {
+      AxisMarks(position:.leading,values:.automatic(desiredCount:5)) {
+        AxisGridLine(stroke:StrokeStyle(dash:[3,4])).foregroundStyle(Color.primary.opacity(contrast == .increased ? 0.5 : 0.14))
+        AxisValueLabel()
+      }
+    }.chartXAxis { AxisMarks(values:.automatic(desiredCount:5)) { AxisValueLabel(format:.dateTime.hour().minute().second()) } }
+    .chartOverlay { proxy in
+      GeometryReader { geo in
+        Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
+          guard case .active(let point) = phase,let anchor = proxy.plotFrame,geo[anchor].contains(point) else { pointer = nil; return }
+          pointer = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self)
+        }
+      }
+    }.frame(height:190)
+      .animation(reduce || pointer != nil ? nil : .easeOut(duration:0.2),value:window.end)
+      .overlay {
+        if window.rows.isEmpty {
+          Text(kind == .signal ? "No Bluetooth signal samples in this range" : "No measurements in this range").foregroundStyle(TileInk.secondary)
+        }
+      }
+  }
+  @ChartContentBuilder private func trace(first:Bool) -> some ChartContent {
+    let color = first ? firstColor : gold
+    let port = kind == .signal ? "Signal" : first ? "OUT1" : "OUT2"
+    ForEach(window.rows) { row in
+      let series = port + String(row.segment)
+      let y = first ? row.one : row.two ?? 0
+      AreaMark(x:.value("Time",row.time),yStart:.value(kind.unit,window.bounds.lowerBound),yEnd:.value(kind.unit,y),series:.value("Output",series))
         .foregroundStyle(LinearGradient(colors:[color.opacity(0.19),color.opacity(0.01)],startPoint:.top,endPoint:.bottom))
-      LineMark(x:.value("Time",row.time),y:.value("Watts",watts),series:.value("Output",series))
+      LineMark(x:.value("Time",row.time),y:.value(kind.unit,y),series:.value("Output",series))
         .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth:contrast == .increased ? 3 : 2,dash:!first && contrast == .increased ? [6,3] : []))
+      if kind == .signal || window.rows.count == 1 {
+        PointMark(x:.value("Time",row.time),y:.value(kind.unit,y)).symbolSize(11).foregroundStyle(color)
+      }
     }
   }
 }
@@ -249,8 +289,12 @@ struct Monitor: View {
         PortView(title: "OUT2", color: gold, reading: last?.two, energy: session.twoWh)
       }
       if radio.authorized && !studio.demo {
-        Curve(samples:session.samples,export:{ studio.export(session,live:true) })
-      } else { Curve(samples:session.samples) }
+        Curve(session:session,export:{ studio.export(session,live:true) },reset:{
+          if !radio.resetSession(expected:session.id) && studio.issue == nil {
+            studio.issue = "The session could not be saved or the connection changed. No reset was performed."
+          }
+        }).id(session.id)
+      } else { Curve(session:session) }
       if studio.demo || radio.authorized {
         ControlsPanel()
         if !studio.demo { EnergySummary(session:session).card() }

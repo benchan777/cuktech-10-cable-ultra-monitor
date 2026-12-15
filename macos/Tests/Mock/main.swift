@@ -205,10 +205,32 @@ precondition(r.report.contains("Verified 5 B end") && r.report.contains("Verifie
 precondition(r.authorized && !r.busy && !r.report.contains(testToken))
 print("PASS • individual lock retry, timeout limit, safe charging and UFCS read-back, 5/11-byte tails and stale counters")
 var savedLive: Session?
-r.saveHistory = { savedLive = $0 }
+r.peripheral(p,didReadRSSI:NSNumber(value:-53),error:nil)
+r.peripheral(p,didReadRSSI:NSNumber(value:127),error:nil)
+precondition(r.live.signals.count == 1 && r.live.signals.first?.dbm == -53)
+let beforeReset = r.live.id
+let firstArchive = r.activeArchive
+let beforeSettings = r.settings
+r.calibrate([1.02,0.99])
+r.saveHistory = { _ in false }
+precondition(!r.resetSession(expected:beforeReset))
+precondition(r.live.id == beforeReset && r.live.samples.count == 3 && r.authorized)
+r.saveHistory = { savedLive = $0; return true }
+precondition(!r.resetSession(expected:UUID()))
+precondition(r.resetSession(expected:beforeReset))
+precondition(savedLive?.samples.count == 3 && savedLive?.signals.first?.dbm == -53)
+precondition(r.live.id != beforeReset && r.activeArchive != firstArchive)
+precondition(r.authorized && r.connected && r.live.samples.isEmpty && r.live.signals.isEmpty)
+precondition(r.live.wattHours == 0 && r.live.paired == 0 && r.live.byDevice.isEmpty && r.powerRatio == nil)
+precondition(r.settings == beforeSettings && r.factors == [1.02,0.99])
+try sendPower(36,5,inputText,inline:true)
+try sendPower(37,12,outputText,inline:true)
+precondition(r.connection == .live && r.authorized && r.live.samples.count == 1 && r.live.wattHours == 0)
+r.calibrate([1,1])
+print("PASS • reset rejected on save failure, archive before reset, signals, retained settings and authenticated updates")
 print("PASS • rejected packet, missing write ACK, power recovery, controls, port isolation and loss")
 r.centralManager(m, didDisconnectPeripheral: p, error: nil)
-precondition(savedLive?.isLive == true && savedLive?.samples.count == 3)
+precondition(savedLive?.isLive == true && savedLive?.samples.count == 1)
 precondition(r.output == nil && r.input == nil && r.live.samples.isEmpty)
 precondition(!r.connected && r.status.contains("Reconnecting"))
 precondition(r.connection == .retrying)

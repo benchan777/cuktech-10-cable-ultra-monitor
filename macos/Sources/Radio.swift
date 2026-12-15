@@ -118,15 +118,40 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   private var launched = false
   private let targetKey = "verifiedCable"
-  var saveHistory: ((Session) -> Void)?
+  var saveHistory: ((Session) -> Bool)?
   private var archive = Session()
   var activeArchive: UUID? { authorized ? archive.id : nil }
   private var deferredSettings = false
   private var lastSave = Date.distantPast
-  func checkpoint() {
-    guard !archive.samples.isEmpty else { return }
-    saveHistory?(archive)
+  @discardableResult func checkpoint() -> Bool {
+    guard !archive.samples.isEmpty || !archive.signals.isEmpty else { return true }
+    guard saveHistory?(archive) == true else {
+      record("Session save failed")
+      return false
+    }
     lastSave = Date()
+    return true
+  }
+  @discardableResult func resetSession(expected id:UUID) -> Bool {
+    guard connected, authorized, live.id == id, !live.samples.isEmpty || !live.signals.isEmpty else { return false }
+    guard checkpoint() else { return false }
+    archive = Session()
+    live = Session()
+    lastSave = .distantPast
+    rolling = RollingPower()
+    powerRatio = nil
+    outputCount = 0
+    input = nil
+    inputTime = nil
+    inputTick = nil
+    output = nil
+    origin = .now
+    loginTime = Date()
+    waitingTooLong = false
+    access = "Authenticated · waiting for output"
+    record("Session saved and reset · connection retained")
+    selected?.peripheral.readRSSI()
+    return true
   }
   func launch() {
     guard !launched else { return }
@@ -226,7 +251,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.12 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.13 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -429,6 +454,13 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   func peripheral(_ p: CBPeripheral, didReadRSSI rssi: NSNumber, error: Error?) {
     if wanted == p.identifier && connected && error == nil && rssi.intValue != 127 {
       signal = rssi.intValue
+      if authorized {
+        let reading = SignalSample(time:Date(),dbm:rssi.intValue)
+        live.signals.append(reading)
+        archive.isLive = true
+        archive.signals.append(reading)
+        if live.signals.count > 3600 { live.signals.removeFirst() }
+      }
     }
   }
   func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
@@ -960,8 +992,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
       live.add(sample)
       archive.isLive = true
       archive.add(sample)
-      if archive.samples.count >= 3600 {
-        checkpoint()
+      if archive.samples.count >= 3600 && checkpoint() {
         archive = Session()
         archive.isLive = true
         archive.add(sample)

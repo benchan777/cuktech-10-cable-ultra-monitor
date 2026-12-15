@@ -235,3 +235,31 @@ do {
   precondition(replay.devices([:]) == recording.devices([:]))
   print("PASS • batch selection, changing active recording, saved device aliases, chart gaps, hover and dynamic scale")
 }
+
+do {
+  var log = Session()
+  let base = Date(timeIntervalSince1970:100)
+  let original = try JSONSerialization.jsonObject(with:JSONEncoder().encode(log)) as! [String:Any]
+  let legacy = try JSONSerialization.data(withJSONObject:original.filter { $0.key != "signals" })
+  let previous = try JSONDecoder().decode(Session.self,from:legacy)
+  precondition(previous.signals.isEmpty)
+  for t in 0...120 {
+    let now = base.addingTimeInterval(Double(t))
+    log.add(Sample(time:now,one:Port(volts:12,amps:2),two:Port(volts:5,amps:1)))
+    if t%5 == 0 { log.signals.append(SignalSample(time:now,dbm:-60+t%9)) }
+  }
+  let restored = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(log))
+  let watts = GraphWindow(restored,.power,seconds:60)
+  let wh = GraphWindow(restored,.energy,seconds:60)
+  let volts = GraphWindow(restored,.voltage,seconds:300)
+  let amps = GraphWindow(restored,.current,seconds:900)
+  let dbm = GraphWindow(restored,.signal,seconds:60)
+  precondition(watts.rows.count == 61 && watts.rows.last?.one == 24 && watts.rows.last?.two == 5)
+  precondition(abs(wh.rows.first!.one - 0.4) < 1e-10 && wh.rows.last?.two == log.twoWh)
+  precondition(wh.rows.last?.one == log.oneWh && wh.bounds.upperBound >= log.oneWh)
+  precondition(volts.rows.last?.one == 12 && amps.rows.last?.two == 1)
+  precondition(dbm.rows.count == 13 && dbm.bounds.upperBound < 0 && dbm.bounds.lowerBound <= -60)
+  precondition(dbm.nearest(dbm.end)?.one == -57 && dbm.rows.first?.two == nil)
+  precondition(restored.csv.contains("out1_Wh,out2_Wh"))
+  print("PASS • five graph modes, range-independent Wh, dBm scaling, hover and legacy recordings")
+}

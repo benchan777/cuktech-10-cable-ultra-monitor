@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.13
+
+Add session reset, selectable charts and title bar navigation.
+
+Download **Cuktech-0.13-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`bce0e9d5d1cf33488d5b228b789f5b6639719f22d0376c808e966c0eab6ca022`
+
 ## 0.12
 
 Refine the dark palette and compact the toolbar.

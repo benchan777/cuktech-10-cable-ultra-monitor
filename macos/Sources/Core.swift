@@ -107,6 +107,8 @@ struct Sample: Codable, Identifiable {
   var elapsed: Double? = nil
   var device1: String? = nil
   var device2: String? = nil
+  var accumulated1: Double? = nil
+  var accumulated2: Double? = nil
   var id: Date { time }
   func interval(after old: Sample) -> Double {
     if let current = elapsed, let prior = old.elapsed { return current - prior }
@@ -123,6 +125,7 @@ struct Sample: Codable, Identifiable {
 struct Session: Codable, Identifiable {
   var id = UUID()
   var samples: [Sample] = []
+  var signals:[SignalSample] = []
   var isLive: Bool?
   var oneWh: Double = 0
   var twoWh: Double = 0
@@ -146,10 +149,11 @@ struct Session: Codable, Identifiable {
     let key = before == after ? (after ?? "Unknown") : "Unknown"
     byDevice[key,default:0] += wh
   }
-  enum CodingKeys: CodingKey { case samples, id, isLive }
+  enum CodingKeys: CodingKey { case samples, id, isLive, signals }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     id = try c.decode(UUID.self, forKey: .id)
+    signals = try c.decodeIfPresent([SignalSample].self,forKey:.signals) ?? []
     isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive)
     for sample in try c.decode([Sample].self, forKey: .samples) { add(sample) }
   }
@@ -177,13 +181,16 @@ struct Session: Codable, Identifiable {
       } else { skipped += dt }
     }
     sampleCount += 1
-    samples.append(s)
+    var stored = s
+    stored.accumulated1 = oneWh
+    stored.accumulated2 = twoWh
+    samples.append(stored)
   }
   var csv: String { exportCSV(live: false) }
   func exportCSV(live: Bool) -> String {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor\n"
+    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh\n"
       + samples.enumerated().map { index, s in
         let delta = index == 0 ? 0 : s.interval(after:samples[index-1])
         let status = index == 0 ? "start" : delta > 5 ? "excluded" : delta > 2 ? "estimated" : "regular"
@@ -191,7 +198,7 @@ struct Session: Codable, Identifiable {
           s.one.volts, s.one.amps, s.one.watts, s.two.volts, s.two.amps, s.two.watts, s.total,
         ]
         let input = s.input.map { [String($0.volts), String($0.amps), String($0.watts)] } ?? ["","",""]
-        let extra = [s.elapsed.map { String($0) } ?? "", status, String(s.one.factor ?? 1), String(s.two.factor ?? 1)]
+        let extra = [s.elapsed.map { String($0) } ?? "", status, String(s.one.factor ?? 1), String(s.two.factor ?? 1), String(s.accumulated1 ?? 0), String(s.accumulated2 ?? 0)]
         let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input + extra
         return row.joined(separator: ",") + "\n"
       }.joined()
@@ -509,5 +516,86 @@ struct PlotPoint: Identifiable {
       }
       return PlotPoint(reading:row,segment:segment)
     }
+  }
+}
+
+struct SignalSample:Codable {
+  let time:Date
+  let dbm:Int
+}
+
+enum GraphKind:String, CaseIterable {
+  case power = "Power", energy = "Accumulated energy", voltage = "Voltage", current = "Current", signal = "Bluetooth signal"
+  var unit:String {
+    switch self {
+    case .power: return "W"
+    case .energy: return "Wh"
+    case .voltage: return "V"
+    case .current: return "A"
+    case .signal: return "dBm"
+    }
+  }
+  var decimals:Int { self == .signal ? 0 : self == .energy ? 3 : 2 }
+  func value(_ s:Sample, first:Bool) -> Double {
+    let port = first ? s.one : s.two
+    switch self {
+    case .power: return port.watts
+    case .voltage: return port.volts
+    case .current: return port.amps
+    case .energy: return (first ? s.accumulated1 : s.accumulated2) ?? 0
+    case .signal: return 0
+    }
+  }
+}
+
+struct GraphRow:Identifiable {
+  let time:Date
+  let one:Double
+  let two:Double?
+  let segment:Int
+  var id:Date { time }
+}
+struct GraphWindow {
+  let rows:[GraphRow]
+  let bounds:ClosedRange<Double>
+  let start:Date
+  let end:Date
+  let kind:GraphKind
+  init(_ session:Session,_ type:GraphKind,seconds:Int) {
+    kind = type
+    let last = session.samples.last?.time ?? .distantPast
+    let recent = max(last,session.signals.last?.time ?? .distantPast)
+    let finish = recent == .distantPast ? Date() : recent
+    let from = finish.addingTimeInterval(-Double(seconds))
+    end = finish
+    start = from
+    if type == .signal {
+      var section = 0
+      var previous:Date?
+      let visible = session.signals.filter { $0.time >= from && $0.time <= finish }
+      rows = visible.map { sample in
+        if let t = previous, sample.time.timeIntervalSince(t) > 10 { section += 1 }
+        previous = sample.time
+        return GraphRow(time:sample.time,one:Double(sample.dbm),two:nil,segment:section)
+      }
+      let low = Double(visible.map(\.dbm).min() ?? -90)
+      let high = Double(visible.map(\.dbm).max() ?? -40)
+      bounds = (floor((low-3)/5)*5)...(ceil((high+3)/5)*5)
+    } else {
+      let points = PlotPoint.points(session.samples.filter { $0.time >= from && $0.time <= finish })
+      rows = points.map { p in
+        GraphRow(time:p.reading.time,one:type.value(p.reading,first:true),two:type.value(p.reading,first:false),segment:p.segment)
+      }
+      let peak = rows.reduce(0.0) { max($0,$1.one,$1.two ?? 0) }
+      let minScale = type == .energy ? 0.001 : 0.01
+      let scale = pow(10.0,floor(log10(max(minScale,peak)))) / 5
+      let upper = peak >= 5 ? PlotScale.ceiling(peak) : max(minScale,ceil(peak*1.06/scale)*scale)
+      bounds = 0...upper
+    }
+  }
+  func nearest(_ time:Date) -> GraphRow? {
+    guard let row = rows.min(by:{abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time))}),
+      abs(row.time.timeIntervalSince(time)) <= (kind == .signal ? 5 : 2.5) else { return nil }
+    return row
   }
 }

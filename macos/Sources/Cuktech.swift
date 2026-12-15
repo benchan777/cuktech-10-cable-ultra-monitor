@@ -13,7 +13,7 @@ struct CuktechApp: App {
     Window("Cuktech", id: "main") {
       Dashboard().environmentObject(radio).environmentObject(studio)
         .onAppear {
-          radio.saveHistory = { [weak studio] value in studio?.saveLive(value) }
+          radio.saveHistory = { [weak studio] value in studio?.saveLive(value) ?? false }
           radio.launch()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in radio.checkpoint() }
@@ -22,6 +22,13 @@ struct CuktechApp: App {
         }
         .preferredColorScheme(scheme).tint(aqua)
     }.defaultSize(width: 1010, height: 820).windowToolbarStyle(.unifiedCompact(showsTitle:false))
+    .commands {
+      CommandMenu("Navigate") {
+        Button("Monitor") { studio.page = .monitor }.keyboardShortcut("1",modifiers:.command)
+        Button("Sessions") { studio.page = .history }.keyboardShortcut("2",modifiers:.command)
+        Button("Settings") { studio.page = .details }.keyboardShortcut("3",modifiers:.command)
+      }
+    }
     MenuBarExtra {
       QuickPanel().environmentObject(radio).environmentObject(studio).preferredColorScheme(scheme)
     } label: {
@@ -94,6 +101,7 @@ struct Dashboard: View {
       }.font(.system(size:12,weight:.medium)).controlSize(.small)
        .padding(.horizontal,7).frame(minHeight:28).glassCapsule()
   }
+  @State private var compact = false
   private var navigation:some View {
     HStack(spacing:2) {
       ForEach(Page.allCases,id:\.self) { page in
@@ -102,18 +110,19 @@ struct Dashboard: View {
         } label: {
           HStack(spacing:5) {
             Image(systemName:page.symbol).font(.system(size:11,weight:.medium))
-            Text(page.rawValue).font(.system(size:12,weight:.semibold))
+            if !compact { Text(page.rawValue).font(.system(size:12,weight:.semibold)) }
           }
-            .frame(width:96,height:26).foregroundStyle(studio.page == page ? Color.black : (scheme == .dark ? Midnight.label : Color.primary))
+            .frame(width:compact ? 41 : 96,height:26).foregroundStyle(studio.page == page ? Color.black : (scheme == .dark ? Midnight.label : Color.primary))
             .background(studio.page == page ? Color(red:0.30,green:0.87,blue:0.90) : .clear,in:Capsule())
             .padding(.vertical,2).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(studio.page == page ? .isSelected : [])
+        }.buttonStyle(.plain)
+          .help(page.rawValue + "  ⌘" + (page == .monitor ? "1" : page == .history ? "2" : "3"))
+          .accessibilityLabel(page.rawValue).accessibilityAddTraits(studio.page == page ? .isSelected : [])
       }
-    }.padding(.horizontal,2).glassCapsule().padding(.vertical,4)
+    }.padding(.horizontal,2).glassCapsule().fixedSize()
   }
   var body: some View {
     VStack(spacing:0) {
-      navigation.frame(maxWidth:.infinity)
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if radio.scanning {
@@ -172,6 +181,7 @@ struct Dashboard: View {
       .foregroundStyle(TileInk.primary)
       .frame(minWidth:860,minHeight:610)
       .background((scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)).ignoresSafeArea())
+      .onGeometryChange(for:Bool.self) { $0.size.width < 970 } action: { compact = $0 }
       .toolbarBackgroundVisibility(.hidden,for:.windowToolbar)
       .toolbar {
         ToolbarItem(placement:.navigation) {
@@ -179,9 +189,10 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.12").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.13").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible,placement:.primaryAction)
         ToolbarItem(placement:.primaryAction) { connection }.sharedBackgroundVisibility(.hidden)
       }

@@ -162,7 +162,7 @@ struct HistoryRow: View {
         if expanded {
           VStack(spacing:12) {
             if entry.isLive == true { EnergySummary(session:entry) }
-            Curve(samples:entry.samples)
+            Curve(session:entry)
           }.padding(.top,10)
         }
       } label: {

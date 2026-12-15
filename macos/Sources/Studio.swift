@@ -59,11 +59,11 @@ final class Studio: ObservableObject {
     session = Session()
     controls = Controls()
   }
-  func saveLive(_ segment: Session) {
-    guard segment.isLive == true, !segment.samples.isEmpty else { return }
+  func saveLive(_ segment: Session) -> Bool {
+    guard segment.isLive == true, !segment.samples.isEmpty || !segment.signals.isEmpty else { return false }
     var updated = history.filter { $0.id != segment.id }
     updated.insert(segment, at: 0)
-    persist(updated)
+    return persist(updated)
   }
   func saveSession() {
     guard demo, !session.samples.isEmpty else { return }
