@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.15.3 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.16 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -21,6 +21,12 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 3. In Settings → Device, check the firmware version. The app reads it automatically when connecting. Signal strength refreshes every five seconds.
 4. Unplug and reconnect power to check automatic reconnect. Disconnect stops automatic retries. If permission is denied, enable Cuktech under System Settings → Privacy & Security → Bluetooth.
 5. Open Settings → Diagnostics to copy a report or clear the log. The last 600 events stay in memory. Reports omit the token, Bluetooth service inventory, raw telemetry, packet counters and device aliases. Review before sharing.
+
+## Version 0.16
+
+Session energy groups live averages, totals for both outputs, device energy and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
+
+On first launch, Cuktech migrates Sessions.json into individual compressed recordings in Current/Recordings-v1 under Application Support. The original file stays as a backup, including copies of any earlier sessions later deleted from the new history. History reads previews until you expand or export a recording. Periodic checkpoints and exports run in the background. Reset, rollover and disconnect wait for storage.
 
 ## Version 0.15
 
@@ -53,7 +59,7 @@ Click the pencil to name a recognized device. Names apply to the same USB vendor
 
 Automatic telemetry drives the monitor. Refresh requests one update of power and brightness. The recurring poll has been removed.
 
-Open Device energy and sampling in Monitor or Sessions. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
+Open Sampling under Session energy in Monitor or Sessions. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
 
 A device total combines both ports for a USB vendor and product pair. Devices sharing those IDs are grouped. Unidentified and changing IDs are pooled separately. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
 

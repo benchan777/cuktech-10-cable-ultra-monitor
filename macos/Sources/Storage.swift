@@ -1,0 +1,154 @@
+import Foundation
+import zlib
+
+// A compact preview lets the history list read just the header, even on cold launch.
+struct SessionHeader: Codable, Identifiable {
+  let id: UUID
+  let revision: UUID
+  let isLive: Bool?
+  let start: Date?
+  let count: Int
+  let oneWh, twoWh: Double
+  let devices: [String]
+  let preview: [Sample]
+  let bytes: Int
+  var wattHours: Double { oneWh + twoWh }
+
+  init(_ session: Session, bytes: Int) {
+    id = session.id
+    revision = UUID()
+    isLive = session.isLive
+    start = session.samples.first?.time
+    count = session.samples.count
+    oneWh = session.oneWh
+    twoWh = session.twoWh
+    self.bytes = bytes
+    var keys = Set(session.byDevice.keys.filter { $0 != "Unknown" })
+    if let last = session.samples.last {
+      for key in [last.device1,last.device2].compactMap({$0}) { keys.insert(key) }
+    }
+    devices = keys.sorted()
+    let n = min(120,session.samples.count)
+    var points = [Sample]()
+    var prior = -1
+    for i in 0..<n {
+      let index = i * (session.samples.count-1) / max(1,n-1)
+      var point = session.samples[index]
+      if prior >= 0 {
+        for j in (prior+1)...index {
+          let row = session.samples[j]
+          if row.interrupted == true || row.interval(after:session.samples[j-1]) > 5 {
+            point.interrupted = true
+            break
+          }
+        }
+      }
+      points.append(point)
+      prior = index
+    }
+    preview = points
+  }
+  func title(_ names:[String:String]) -> String {
+    if isLive != true { return "Demo" }
+    return devices.isEmpty ? "Unidentified device" : devices.map {
+      let device = Accessory(raw:$0)
+      return names[device.code] ?? device.name
+    }.joined(separator:" + ")
+  }
+}
+
+// All operations are serialized by Studio. Each atomic file contains a big-endian
+// header length, binary plist summary, and lossless zlib-compressed session JSON.
+struct SessionStore {
+  let root: URL
+  private var directory: URL { root.appendingPathComponent("Recordings-v1") }
+  private func path(_ id:UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".ctz") }
+  private let fm = FileManager.default
+  enum Failure: Error { case corrupt, compression, unavailable }
+
+  func prepare() throws -> [SessionHeader] {
+    if !fm.fileExists(atPath:directory.path) {
+      try fm.createDirectory(at:root,withIntermediateDirectories:true)
+      let staging = root.appendingPathComponent("Migration-" + UUID().uuidString)
+      try fm.createDirectory(at:staging,withIntermediateDirectories:false)
+      defer { try? fm.removeItem(at:staging) }
+      let legacy = root.appendingPathComponent("Sessions.json")
+      if fm.fileExists(atPath:legacy.path) {
+        let sessions = try JSONDecoder().decode([Session].self,from:Data(contentsOf:legacy))
+        var seen = Set<UUID>()
+        for session in sessions {
+          guard seen.insert(session.id).inserted else { throw Failure.corrupt }
+          let file = staging.appendingPathComponent(path(session.id).lastPathComponent)
+          _ = try write(session,to:file)
+          let verified = try read(file)
+          guard verified.id == session.id, verified.samples.count == session.samples.count,
+                verified.signals.count == session.signals.count, verified.wattHours == session.wattHours
+          else { throw Failure.corrupt }
+        }
+      }
+      // The original Sessions.json remains untouched. Only publish a complete migration.
+      try fm.moveItem(at:staging,to:directory)
+    }
+    return try fm.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil)
+      .filter { $0.pathExtension == "ctz" }.map { file in
+        let handle = try FileHandle(forReadingFrom:file)
+        defer { try? handle.close() }
+        let item = try header(handle)
+        guard file.lastPathComponent == path(item.id).lastPathComponent else { throw Failure.corrupt }
+        return item
+      }.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+  }
+
+  func save(_ session:Session) throws -> SessionHeader { try write(session,to:path(session.id)) }
+  func load(_ id:UUID) throws -> Session {
+    let value = try read(path(id))
+    guard value.id == id else { throw Failure.corrupt }
+    return value
+  }
+  func delete(_ id:UUID) throws { try fm.removeItem(at:path(id)) }
+
+  private func write(_ session:Session,to url:URL) throws -> SessionHeader {
+    let raw = try JSONEncoder().encode(session)
+    let item = SessionHeader(session,bytes:raw.count)
+    let header = try PropertyListEncoder().encode(item)
+    guard header.count <= 4194304, raw.count <= 268435456 else { throw Failure.compression }
+    var length = compressBound(UInt(raw.count))
+    var packed = Data(count:Int(length))
+    let code = packed.withUnsafeMutableBytes { out in raw.withUnsafeBytes { src in
+      compress2(out.bindMemory(to:UInt8.self).baseAddress,&length,
+                src.bindMemory(to:UInt8.self).baseAddress,UInt(raw.count),Z_BEST_SPEED)
+    }}
+    guard code == Z_OK else { throw Failure.compression }
+    var size = UInt32(header.count).bigEndian
+    var file = Data(bytes:&size,count:4)
+    file.append(header)
+    file.append(packed.prefix(Int(length)))
+    try file.write(to:url,options:.atomic)
+    return item
+  }
+
+  private func header(_ handle:FileHandle) throws -> SessionHeader {
+    guard let prefix = try handle.read(upToCount:4),prefix.count == 4 else { throw Failure.corrupt }
+    let length = prefix.reduce(0) { $0*256 + Int($1) }
+    guard (1...4194304).contains(length), let data = try handle.read(upToCount:length),
+          data.count == length else { throw Failure.corrupt }
+    return try PropertyListDecoder().decode(SessionHeader.self,from:data)
+  }
+  private func read(_ file:URL) throws -> Session {
+    let handle = try FileHandle(forReadingFrom:file)
+    defer { try? handle.close() }
+    let item = try header(handle)
+    guard (1...268435456).contains(item.bytes),let packed = try handle.readToEnd(), !packed.isEmpty
+    else { throw Failure.corrupt }
+    var length = UInt(item.bytes)
+    var raw = Data(count:item.bytes)
+    let code = raw.withUnsafeMutableBytes { out in packed.withUnsafeBytes { src in
+      uncompress(out.bindMemory(to:UInt8.self).baseAddress,&length,
+                 src.bindMemory(to:UInt8.self).baseAddress,UInt(packed.count))
+    }}
+    guard code == Z_OK, length == item.bytes else { throw Failure.corrupt }
+    let result = try JSONDecoder().decode(Session.self,from:raw)
+    guard result.id == item.id, result.samples.count == item.count else { throw Failure.corrupt }
+    return result
+  }
+}

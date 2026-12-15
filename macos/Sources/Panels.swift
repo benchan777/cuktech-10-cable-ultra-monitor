@@ -85,7 +85,7 @@ struct SessionsPanel: View {
   @State private var selected = Set<UUID>()
   @State private var pending = Set<UUID>()
   @State private var confirming = false
-  private var eligible:Set<UUID> { Session.eligible(studio.history,excluding:radio.activeArchive).subtracting(radio.segments) }
+  private var eligible:Set<UUID> { Set(studio.history.map(\.id)).subtracting(radio.segments).filter { $0 != radio.activeArchive } }
   private func request(_ ids:Set<UUID>) {
     pending = ids.intersection(eligible)
     confirming = !pending.isEmpty
@@ -121,7 +121,8 @@ struct SessionsPanel: View {
       .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
         Button("Delete",role:.destructive) {
           let deleting = pending.intersection(eligible)
-          if !deleting.isEmpty && studio.persist(studio.history.filter { !deleting.contains($0.id) }) {
+          if !deleting.isEmpty {
+            studio.remove(deleting)
             selected.subtract(deleting)
           }
         }
@@ -134,13 +135,14 @@ struct SessionsPanel: View {
 struct HistoryRow: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
-  let entry:Session
+  @State private var detail:Session?
+  let entry:SessionHeader
   let active:Bool
   @Binding var selected:Bool
   let remove:()->Void
   @State private var expanded = false
   var body: some View {
-    let title = entry.isLive == true ? entry.devices(radio.names).joined(separator:" + ") : "Demo"
+    let title = entry.title(radio.names)
     VStack(alignment:.leading,spacing:12) {
       HStack(spacing:14) {
         if active {
@@ -150,26 +152,40 @@ struct HistoryRow: View {
         }
         VStack(alignment:.leading,spacing:4) {
           Text(title).font(.headline).lineLimit(2).help(title)
-          Text(entry.samples.first?.time.formatted() ?? "—").font(.callout).foregroundStyle(TileInk.secondary)
+          Text(entry.start?.formatted() ?? "—").font(.callout).foregroundStyle(TileInk.secondary)
         }
         Spacer()
-        Sparkline(samples:entry.samples).frame(width:120,height:34)
+        Sparkline(samples:entry.preview).frame(width:120,height:34)
         Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).readingColumn(104)
-        Button("CSV") { studio.export(entry,live:entry.isLive == true) }
+        Button("CSV") {
+          Task {
+            do { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
+            catch { studio.issue = error.localizedDescription }
+          }
+        }
         if !active { Button(role:.destructive,action:remove) { Image(systemName:"trash") }.help("Delete session") }
       }
       DisclosureGroup(isExpanded:$expanded) {
         if expanded {
           VStack(spacing:12) {
-            if entry.isLive == true { EnergySummary(session:entry) }
-            Curve(session:entry)
-          }.padding(.top,10)
+            if let detail {
+              if entry.isLive == true { EnergySummary(session:detail) }
+              Curve(session:detail)
+            } else { Text("Loading recording…") }
+          }.padding(.top,10).task(id:entry.revision) {
+            do {
+              let loaded = try await studio.load(entry.id)
+              if !Task.isCancelled { detail = loaded }
+            } catch {
+              if !Task.isCancelled { expanded = false; studio.issue = error.localizedDescription }
+            }
+          }.onDisappear { detail = nil }
         }
       } label: {
         HStack(spacing:16) {
           Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(160,alignment:.leading)
           Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(160,alignment:.leading)
-          Text("\(entry.samples.count) samples").foregroundStyle(TileInk.secondary)
+          Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
         }.monospacedDigit()
       }
     }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
@@ -237,7 +253,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.15.3")
+        LabeledContent("Cuktech for macOS",value:"0.16")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -505,61 +521,75 @@ struct EnergySummary: View {
           Text("Combined").font(.caption.bold()).foregroundStyle(aqua).padding(.horizontal,9).padding(.vertical,4).background(aqua.opacity(0.13),in:Capsule())
         }
       }
-      HStack {
-        item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh", Ink.input)
-        item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
-        item("Session efficiency",number(session.efficiency) + "%", Ink.efficiency)
-        item("Coverage",number(session.coverage) + "%")
-        item("Estimated output",number(session.estimatedWh,3) + " Wh", Ink.output)
+      if showLive {
+        block("Live · 5 s average") {
+          HStack {
+            item("Efficiency", number(radio.powerRatio?.efficiency) + "%", Ink.efficiency)
+            item("Power loss", number(radio.powerRatio?.loss,2) + " W", Ink.loss)
+          }
+        }
       }
-      DisclosureGroup(showLive ? "Efficiency, device energy and sampling" : "Device energy and sampling") {
-        VStack(alignment:.leading,spacing:8) {
-          if showLive {
-            HStack {
-              item("Efficiency · 5 s average", number(radio.powerRatio?.efficiency) + "%", Ink.efficiency)
-              item("Power loss · 5 s average", number(radio.powerRatio?.loss,2) + " W", Ink.loss)
-            }
-            Divider()
-          }
-          ForEach(session.byDevice.keys.sorted(),id: \.self) { key in
-            LabeledContent(name(key),value:number(session.byDevice[key],3) + " Wh").monospacedDigit()
-          }
-          Text("Devices with matching USB product IDs share a total across both ports.")
-          Divider()
-          SamplingSummary(session:session)
-        }.padding(.top,8)
+      block("Session totals · both outputs") {
+        HStack {
+          item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh", Ink.input)
+          item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
+          item("Session efficiency",number(session.efficiency) + "%", Ink.efficiency)
+          item("Coverage",number(session.coverage) + "%")
+          item("Estimated output",number(session.estimatedWh,3) + " Wh", Ink.output)
+        }
+        if let loss = session.loss, loss < 0 {
+          Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
+        }
+      }
+      block("Device energy") {
+        if session.byDevice.isEmpty { Text("No energy attributed yet") }
+        ForEach(session.byDevice.keys.sorted(),id: \.self) { key in
+          LabeledContent(name(key),value:number(session.byDevice[key],3) + " Wh").monospacedDigit()
+        }
+        Text("Devices with matching USB product IDs share a total across both ports.")
+          .font(.callout).foregroundStyle(TileInk.secondary)
+      }
+      DisclosureGroup("Sampling") {
+        SamplingSummary(session:session).padding(.top,8)
       }
     }
+  }
+  private func block<Content:View>(_ label:String,@ViewBuilder content:()->Content) -> some View {
+    VStack(alignment:.leading,spacing:9) {
+      Text(label).font(.headline).accessibilityAddTraits(.isHeader)
+      content()
+    }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
+      .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
   }
 }
 
 struct SamplingSummary: View {
   let session: Session
-  private var coverageLine: String {
-    let percent = number(session.coverage)
-    let time = number(session.duration)
-    let matched = number(session.paired)
-    return "Regular coverage \(percent)% of \(time) s  ·  Paired input and output \(matched) s"
-  }
-  private var gapLine: String {
-    let skipped = number(session.skipped)
-    let count = session.gaps - session.shortGaps
-    return "\(session.shortGaps) estimated intervals  ·  \(count) excluded intervals  ·  \(skipped) s excluded"
-  }
   var body: some View {
-    VStack(alignment:.leading,spacing:7) {
-      Text(session.stats).font(.headline)
-      Text(coverageLine)
-      Text(gapLine)
-      Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps are excluded. Input, loss and efficiency use paired readings only.")
-        .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
-      if let loss = session.loss, loss < 0 {
-        Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
+    Grid(alignment:.leading,horizontalSpacing:32,verticalSpacing:10) {
+      GridRow {
+        LabeledContent("Samples",value:String(session.sampleCount))
+        LabeledContent("Duration",value:number(session.duration) + " s")
+        LabeledContent("Paired time",value:number(session.paired) + " s")
       }
+      if session.sampleCount > 1 {
+        GridRow {
+          LabeledContent("Average interval",value:number(session.duration / Double(session.sampleCount - 1),3) + " s")
+          LabeledContent("Minimum",value:number(session.minInterval,3) + " s")
+          LabeledContent("Maximum",value:number(session.maxInterval,3) + " s")
+        }
+      } else { Text("Waiting for two readings") }
+      Divider()
+      GridRow {
+        LabeledContent("Estimated intervals",value:String(session.shortGaps))
+        LabeledContent("Excluded intervals",value:String(session.gaps - session.shortGaps))
+        LabeledContent("Excluded time",value:number(session.skipped) + " s")
+      }
+      Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps are excluded. Input, loss and efficiency use paired readings only.")
+        .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true).gridCellUnsizedAxes(.horizontal)
     }.font(.callout).monospacedDigit()
   }
 }
-
 
 struct MeasurementTools: View {
   @EnvironmentObject var radio: Radio

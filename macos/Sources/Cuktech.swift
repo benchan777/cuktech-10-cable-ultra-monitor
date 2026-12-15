@@ -11,12 +11,12 @@ struct CuktechApp: App {
   @StateObject private var studio = Studio()
   var body: some Scene {
     Window("Cuktech", id: "main") {
-      Dashboard().environmentObject(radio).environmentObject(studio)
+      Dashboard().environmentObject(radio).environmentObject(studio).disabled(!studio.ready)
         .onAppear {
           radio.saveHistory = { [weak studio] value in studio?.saveLive(value) ?? false }
-          radio.recoveryStore = .standard
-          radio.savedSessions = { [weak studio] in studio?.history ?? [] }
-          radio.launch()
+          radio.savePeriodic = { [weak studio] value, done in studio?.periodic(value,completion:done) }
+          radio.savedSessions = { [weak studio] in studio?.recovery() ?? [] }
+          studio.prepare { radio.recoveryStore = .standard; radio.launch() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in radio.finishRecording() }
         .onReceive(NotificationCenter.default.publisher(for: .showMonitor)) { _ in
@@ -42,7 +42,9 @@ struct CuktechApp: App {
   }
 
   // MenuBarExtra sizes its status item from the label's intrinsic image size.
+  private static var cachedStatus:(String,NSImage)?
   private static func statusImage(_ title:String, demo:Bool) -> NSImage {
+    if let cachedStatus, cachedStatus.0 == title { return cachedStatus.1 }
     let size = NSSize(width:demo ? 106 : 62,height:18)
     let image = NSImage(size:size,flipped:false) { rect in
       let text = NSAttributedString(string:title,attributes:[
@@ -53,6 +55,7 @@ struct CuktechApp: App {
       return true
     }
     image.isTemplate = true
+    cachedStatus = (title,image)
     return image
   }
 }
@@ -185,7 +188,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.15.3").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.16").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

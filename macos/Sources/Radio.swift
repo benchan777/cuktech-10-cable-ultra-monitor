@@ -49,7 +49,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   @Published var hasKey = false
   @Published var brightness: Int?
-  @Published var live = Session()
+  @Published var live = Session(window:true)
   @Published private(set) var input: Port?
   @Published private(set) var output: Sample?
   private var inputTime: Date?
@@ -70,9 +70,13 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   private var freshness: Timer?
   func expireReadings(at now: Date) {
-    if let loginTime, live.samples.isEmpty, now.timeIntervalSince(loginTime) >= 15 { waitingTooLong = true }
-    for i in 0..<2 { sockets[i].expire(now) }
-    powerRatio = rolling.values(at: now)
+    if !waitingTooLong, let loginTime, live.samples.isEmpty, now.timeIntervalSince(loginTime) >= 15 { waitingTooLong = true }
+    for i in sockets.indices {
+      var next = sockets[i]
+      next.expire(now)
+      if next != sockets[i] { sockets[i] = next }
+    }
+    updateRatio(now)
     if let time = inputTime, now.timeIntervalSince(time) >= 15 {
       input = nil
       inputTime = nil
@@ -109,7 +113,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     recordingCable = nil
     segments = []
     interrupted = false
-    live = Session()
+    live = Session(window:true)
     archive = Session()
     lastSave = .distantPast
     elapsedBase = 0
@@ -152,18 +156,40 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   var activeArchive: UUID? { authorized ? archive.id : nil }
   private var deferredSettings = false
   private var lastSave = Date.distantPast
+  private func updateRatio(_ now:Date) {
+    let next = rolling.values(at:now)
+    if next?.efficiency != powerRatio?.efficiency || next?.loss != powerRatio?.loss { powerRatio = next }
+  }
+  var savePeriodic: ((Session,@escaping (Bool)->Void)->Void)?
+  private var pendingCheckpoint:UUID?
+  private func periodicCheckpoint() {
+    guard pendingCheckpoint == nil else { return }
+    guard let savePeriodic else { checkpoint(); return }
+    let token = UUID(), id = archive.id
+    pendingCheckpoint = token
+    savePeriodic(archive) { [weak self] ok in
+      guard let self, self.pendingCheckpoint == token, self.archive.id == id else { return }
+      self.pendingCheckpoint = nil
+      if ok { self.markSaved() }
+      else { self.record("Session save failed"); self.lastSave = Date() }
+    }
+  }
   @discardableResult func checkpoint() -> Bool {
+    pendingCheckpoint = nil
     guard !archive.samples.isEmpty || !archive.signals.isEmpty else { return true }
     guard saveHistory?(archive) == true else {
       record("Session save failed")
       return false
     }
+    markSaved()
+    return true
+  }
+  private func markSaved() {
     if let id = recordingCable, !archive.samples.isEmpty {
       if segments.last != archive.id { segments.append(archive.id) }
       recoveryStore?.set([id.uuidString] + segments.map { $0.uuidString },forKey:recoveryKey)
     }
     lastSave = Date()
-    return true
   }
   @discardableResult func resetSession(expected id:UUID) -> Bool {
     guard connected, authorized, live.id == id, !live.samples.isEmpty || !live.signals.isEmpty else { return false }
@@ -173,7 +199,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
     interrupted = false
     elapsedBase = 0
     archive = Session()
-    live = Session()
+    live = Session(window:true)
     lastSave = .distantPast
     rolling = RollingPower()
     powerRatio = nil
@@ -282,7 +308,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.15.3 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.16 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
@@ -450,13 +476,12 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   }
   func peripheral(_ p: CBPeripheral, didReadRSSI rssi: NSNumber, error: Error?) {
     if wanted == p.identifier && connected && error == nil && rssi.intValue != 127 {
-      signal = rssi.intValue
+      if signal != rssi.intValue { signal = rssi.intValue }
       if authorized {
         let reading = SignalSample(time:Date(),dbm:rssi.intValue)
         live.signals.append(reading)
         archive.isLive = true
         archive.signals.append(reading)
-        if live.signals.count > 3600 { live.signals.removeFirst() }
       }
     }
   }
@@ -927,7 +952,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         record("Output stream active • sample \(outputCount)")
       }
       rolling.add(sample)
-      powerRatio = rolling.values(at: now)
+      updateRatio(now)
       output = sample
       live.add(sample)
       archive.isLive = true
@@ -936,9 +961,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
         archive = Session()
         archive.isLive = true
         archive.add(sample)
-      } else if interrupted || now.timeIntervalSince(lastSave) >= 30 { checkpoint() }
+      } else if interrupted || now.timeIntervalSince(lastSave) >= 30 { periodicCheckpoint() }
       interrupted = false
-      if live.samples.count > 3600 { live.samples.removeFirst() }
       access = "Authenticated · output at " + now.formatted(date: .omitted, time: .standard)
     }
   }

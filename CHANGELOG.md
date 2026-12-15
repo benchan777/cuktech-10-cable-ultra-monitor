@@ -1,5 +1,19 @@
 # macOS release archive
 
+## 0.16
+
+Session energy groups five-second averages, combined session totals, energy per device and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Custom names still take priority.
+
+Recording segments are compressed separately. The first launch migrates and verifies old sessions and keeps the original Sessions.json as a backup. History uses previews and loads full samples for details and export. Periodic saves and CSV writes run in the background. Reset and disconnect wait for storage.
+
+The live window uses a circular buffer. Charts cache data, retain peaks and gaps when drawing long traces, and pause plotting while the main window is hidden. Hover uses the original samples. The menu bar reuses unchanged images. Release builds use size optimization and dead-code stripping.
+
+Requires Apple silicon and macOS 27.2.1 or later. Ad hoc signed and not notarized by Apple. Automated logic and mock Bluetooth tests passed. Verification on a physical Mac is pending.
+
+SHA-256
+
+`bb51d4da8c22ff94fe9f6b3b4c493e524f3d027e3f9205e301f34b4d48bbaadc`
+
 ## 0.15.3
 
 Combined output, Input, OUT1 and OUT2 show wattage directly under their labels, with smaller baseline-aligned W suffixes. The output cards retain cyan and amber units and reserve room for three-digit readings.

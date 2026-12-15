@@ -20,19 +20,44 @@ final class Studio: ObservableObject {
   @Published var controls = Controls()
   @Published var profile: Controls?
   @Published var session = Session()
-  @Published var history = [Session]()
+  @Published var history = [SessionHeader]()
   @Published var issue: String?
   private var ticker: Timer?
   private var tick = 0
-  private let store = URL.applicationSupportDirectory.appending(path: "Current/Sessions.json")
+  @Published private(set) var ready = false
+  private var preparing = false
+  private let store = SessionStore(root:URL.applicationSupportDirectory.appending(path:"Current"))
+  private let io = DispatchQueue(label:"app.cuktech.recordings",qos:.utility)
+  private var pending:UUID?
   init() {
     if let data = UserDefaults.standard.data(forKey: "preset") {
       profile = try? JSONDecoder().decode(Controls.self, from: data)
     }
-    if FileManager.default.fileExists(atPath: store.path) {
-      do { history = try JSONDecoder().decode([Session].self, from: Data(contentsOf: store)) } catch
-      { issue = "Could not load saved sessions." }
+  }
+
+  func prepare(_ completion:@escaping ()->Void) {
+    guard !preparing, !ready else { return }
+    preparing = true
+    io.async {
+      do {
+        let headers = try self.store.prepare()
+        DispatchQueue.main.async {
+          self.history = headers
+          self.ready = true
+          completion()
+        }
+      } catch {
+        DispatchQueue.main.async {
+          self.preparing = false
+          self.issue = "Unable to open recordings. " + error.localizedDescription
+        }
+      }
     }
+  }
+  // Only requested after the cable has authenticated.
+  func recovery() -> [Session] {
+    let marker = UserDefaults.standard.stringArray(forKey:"unfinishedRecording.v1") ?? []
+    return io.sync { marker.dropFirst().compactMap { UUID(uuidString:$0) }.compactMap { try? store.load($0) } }
   }
   func saveProfile() {
     profile = controls
@@ -59,28 +84,52 @@ final class Studio: ObservableObject {
     session = Session()
     controls = Controls()
   }
+  private func publish(_ header:SessionHeader) {
+    history.removeAll { $0.id == header.id }
+    history.insert(header,at:0)
+  }
+
+  func periodic(_ value:Session,completion:@escaping (Bool)->Void) {
+    let token = UUID()
+    pending = token
+    io.async {
+      let result = Result { try self.store.save(value) }
+      DispatchQueue.main.async {
+        guard self.pending == token else { return }
+        self.pending = nil
+        completion(self.accept(result))
+      }
+    }
+  }
+  private func accept(_ result:Result<SessionHeader,Error>) -> Bool {
+    do { publish(try result.get()); return true }
+    catch { issue = error.localizedDescription; return false }
+  }
+  // Reset, rollover and disconnect must wait for durable storage.
   func saveLive(_ segment: Session) -> Bool {
-    guard segment.isLive == true, !segment.samples.isEmpty || !segment.signals.isEmpty else { return false }
-    var updated = history.filter { $0.id != segment.id }
-    updated.insert(segment, at: 0)
-    return persist(updated)
+    guard ready, !segment.samples.isEmpty || !segment.signals.isEmpty else { return false }
+    pending = nil
+    return accept(io.sync { Result { try store.save(segment) } })
   }
   func saveSession() {
     guard demo, !session.samples.isEmpty else { return }
-    var updated = history.filter { $0.id != session.id }
-    updated.insert(session, at: 0)
-    if persist(updated) { session = Session() }
+    if saveLive(session) { session = Session() }
   }
-  @discardableResult func persist(_ updated: [Session]) -> Bool {
-    do {
-      try FileManager.default.createDirectory(
-        at: store.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(updated).write(to: store, options: .atomic)
-      history = updated
-      return true
-    } catch {
-      issue = error.localizedDescription
-      return false
+  func remove(_ ids:Set<UUID>) {
+    io.async {
+      for id in ids {
+        do {
+          try self.store.delete(id)
+          DispatchQueue.main.async { self.history.removeAll { $0.id == id } }
+        } catch {
+          DispatchQueue.main.async { self.issue = error.localizedDescription }
+        }
+      }
+    }
+  }
+  func load(_ id:UUID) async throws -> Session {
+    try await withCheckedThrowingContinuation { continuation in
+      io.async { continuation.resume(with:Result { try self.store.load(id) }) }
     }
   }
   func export(_ s: Session, live: Bool = false) {
@@ -88,8 +137,10 @@ final class Studio: ObservableObject {
     panel.allowedContentTypes = [.commaSeparatedText]
     panel.nameFieldStringValue = live ? "Cuktech-Power.csv" : "Cuktech-Demo.csv"
     if panel.runModal() == .OK, let url = panel.url {
-      do { try s.exportCSV(live: live).write(to: url, atomically: true, encoding: .utf8) } catch {
-        issue = error.localizedDescription
+      io.async {
+        do { try s.exportCSV(live: live).write(to: url, atomically: true, encoding: .utf8) } catch {
+        DispatchQueue.main.async { self.issue = error.localizedDescription }
+        }
       }
     }
   }

@@ -125,15 +125,59 @@ struct Sample: Codable, Identifiable {
     return Sample(time: time, one: Port(volts: 20, amps: a), two: Port(volts: 9, amps: b))
   }
 }
+// Chunking keeps snapshots cheap: a shared live window copies one page on update.
+struct SampleBuffer<Element:Codable>: RandomAccessCollection, Encodable {
+  private var pages:[[Element]] = []
+  private var head = 0
+  private let limit:Int?
+  private(set) var count = 0
+  var startIndex:Int { 0 }
+  var endIndex:Int { count }
+  init(limit:Int? = nil) { self.limit = limit }
+
+  subscript(i:Int) -> Element {
+    precondition(indices.contains(i))
+    let slot = (head+i) % (limit ?? Int.max)
+    return pages[slot/64][slot%64]
+  }
+  mutating func append(_ value:Element) {
+    if let limit, count == limit {
+      pages[head/64][head%64] = value
+      head = (head+1)%limit
+    } else {
+      let slot = (head+count) % (limit ?? Int.max)
+      if slot/64 == pages.count { pages.append([]) }
+      if slot%64 < pages[slot/64].count { pages[slot/64][slot%64] = value }
+      else { pages[slot/64].append(value) }
+      count += 1
+    }
+  }
+  mutating func append<S:Sequence>(contentsOf values:S) where S.Element == Element {
+    for value in values { append(value) }
+  }
+  mutating func removeFirst() {
+    precondition(count>0)
+    head = (head+1) % (limit ?? Int.max)
+    count -= 1
+  }
+  func encode(to encoder:Encoder) throws {
+    var list = encoder.unkeyedContainer()
+    for value in self { try list.encode(value) }
+  }
+}
+
 struct Session: Codable, Identifiable {
   var id = UUID()
-  var samples: [Sample] = []
-  var signals:[SignalSample] = []
+  var samples: SampleBuffer<Sample>
+  var signals: SampleBuffer<SignalSample>
   var isLive: Bool?
   var oneWh: Double = 0
   var twoWh: Double = 0
   var wattHours: Double { oneWh + twoWh }
-  init() {}
+  init(window:Bool = false) {
+    samples = SampleBuffer(limit:window ? 3600 : nil)
+    signals = SampleBuffer(limit:window ? 3600 : nil)
+  }
   var sampleCount = 0
   var duration = 0.0, covered = 0.0, paired = 0.0
   var inputWh = 0.0, pairedOutput = 0.0, estimatedWh = 0.0
@@ -154,9 +198,10 @@ struct Session: Codable, Identifiable {
   }
   enum CodingKeys: CodingKey { case samples, id, isLive, signals }
   init(from decoder: Decoder) throws {
+    self.init()
     let c = try decoder.container(keyedBy: CodingKeys.self)
     id = try c.decode(UUID.self, forKey: .id)
-    signals = try c.decodeIfPresent([SignalSample].self,forKey:.signals) ?? []
+    signals.append(contentsOf:try c.decodeIfPresent([SignalSample].self,forKey:.signals) ?? [])
     isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive)
     for sample in try c.decode([Sample].self, forKey: .samples) { add(sample) }
   }
@@ -320,6 +365,7 @@ struct Accessory {
   var name: String {
     switch code {
     case "05AC:7522": return "iPhone Duo"
+    case "05AC:7122": return "iPad Mini A20 Pro"
     case "18D1:4EE1": return "Google Pixel"
     default:
       let brand = raw.split(separator: " ").first.map(String.init) ?? "USB"
@@ -329,13 +375,14 @@ struct Accessory {
   var symbol: String {
     switch code {
     case "05AC:7522": return "iphone"
+    case "05AC:7122": return "ipad"
     case "18D1:4EE1": return "rectangle.portrait"
     default: return "cable.connector"
     }
   }
 }
 
-struct Socket {
+struct Socket:Equatable {
   private(set) var id: String?
   private(set) var level: Int?
   private(set) var attached: Bool?
@@ -414,7 +461,7 @@ enum PlotScale {
     let step:Double = peak < 10 ? 2 : peak < 40 ? 5 : peak < 100 ? 10 : 20
     return max(5,ceil(peak * 1.06 / step) * step)
   }
-  static func nearest(_ values:[Sample], _ time:Date) -> Sample? {
+  static func nearest<C:Collection>(_ values:C, _ time:Date) -> Sample? where C.Element == Sample {
     guard let row = values.min(by:{ abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }),
       abs(row.time.timeIntervalSince(time)) <= 2.5 else { return nil }
     return row
@@ -425,7 +472,7 @@ struct PlotPoint: Identifiable {
   let reading:Sample
   let segment:Int
   var id:Date { reading.time }
-  static func points(_ rows:[Sample]) -> [PlotPoint] {
+  static func points<C:RandomAccessCollection>(_ rows:C) -> [PlotPoint] where C.Element == Sample, C.Index == Int {
     var segment = 0
     return rows.enumerated().map { index,row in
       if index > 0 {
@@ -523,7 +570,7 @@ struct GraphWindow {
 extension Session {
   // Saved segments overlap by one boundary reading. Replay each interval exactly once.
   static func restored(_ parts: [Session]) -> Session? {
-    var result = Session()
+    var result = Session(window:true)
     result.isLive = true
     for part in parts {
       guard part.isLive == true, let first = part.samples.first, first.elapsed != nil else { return nil }
@@ -533,8 +580,7 @@ extension Session {
       let overlap = result.samples.isEmpty ? 0 : 1
       for row in part.samples.dropFirst(overlap) { result.add(row) }
       result.signals.append(contentsOf:part.signals)
-      result.samples = Array(result.samples.suffix(3600))
-      result.signals = Array(result.signals.suffix(3600))
+
     }
     return result.samples.isEmpty ? nil : result
   }
@@ -543,5 +589,62 @@ extension Session {
 enum LiveZoom {
   static func adjust(_ span:Double, steps:Double) -> Double {
     min(3600,max(10,span * pow(1.18,-steps)))
+  }
+}
+
+// Select extrema from both traces and retain gap boundaries. Hover uses the original rows.
+extension GraphWindow {
+  var rendered:[GraphRow] {
+    guard rows.count > 720 else { return rows }
+    var result = [GraphRow]()
+    let stride = (rows.count + 149) / 150
+    var start = 0
+    while start < rows.count {
+      var end = start+1
+      var low = start, high = start, low2 = start, high2 = start
+      while end < min(rows.count,start+stride), rows[end].segment == rows[start].segment {
+        if rows[end].one < rows[low].one { low = end }
+        if rows[end].one > rows[high].one { high = end }
+        if (rows[end].two ?? 0) < (rows[low2].two ?? 0) { low2 = end }
+        if (rows[end].two ?? 0) > (rows[high2].two ?? 0) { high2 = end }
+        end += 1
+      }
+      var keep:Set<Int> = [low,high]
+      if rows[start].two != nil { keep.insert(low2); keep.insert(high2) }
+      if start == 0 || rows[start-1].segment != rows[start].segment { keep.insert(start) }
+      if end == rows.count || rows[end].segment != rows[start].segment { keep.insert(end-1) }
+      for i in keep.sorted() { result.append(rows[i]) }
+      start = end
+    }
+    return result
+  }
+}
+
+struct PlotKey: Equatable {
+  let id:UUID
+  let samples:Int
+  let last:Date?
+  let signal:Date?
+  let kind:GraphKind
+  let seconds:Int
+  init(_ s:Session,_ kind:GraphKind,_ seconds:Int) {
+    id = s.id
+    samples = s.sampleCount
+    last = s.samples.last?.time
+    signal = s.signals.last?.time
+    self.kind = kind
+    self.seconds = seconds
+  }
+}
+
+final class PlotCache {
+  private var cached:(PlotKey,GraphWindow,[GraphRow])?
+  func get(_ session:Session,_ kind:GraphKind,_ seconds:Int) -> (PlotKey,GraphWindow,[GraphRow]) {
+    let key = PlotKey(session,kind,seconds)
+    if let cached, cached.0 == key { return cached }
+    let window = GraphWindow(session,kind,seconds:seconds)
+    let next = (key,window,window.rendered)
+    cached = next
+    return next
   }
 }

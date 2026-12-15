@@ -285,3 +285,48 @@ do {
   precondition(GraphWindow(restored,.energy,seconds:10).rows.last?.one == restored.oneWh)
   print("PASS • two-hour recovery, shared boundaries, excluded reconnects, battery CSV and zoom")
 }
+
+do {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+  defer { try? FileManager.default.removeItem(at:root) }
+  let store = SessionStore(root:root)
+  let legacy = root.appendingPathComponent("Sessions.json")
+  try Data("bad".utf8).write(to:legacy)
+  do { _ = try store.prepare(); preconditionFailure() } catch {}
+  var recording = Session()
+  recording.isLive = true
+  let port = Port(volts:10,amps:1)
+  let device = "Apple 05AC:7122"
+  var ring = SampleBuffer<Int>(limit:65)
+  for i in 0..<1200 {
+    ring.append(i)
+    recording.add(Sample(time:Date(timeIntervalSince1970:Double(i)),one:i == 51 ? Port(volts:20,amps:3) : port,two:port,elapsed:Double(i),device1:device,battery1:18,interrupted:i == 300))
+  }
+  precondition(Array(ring) == Array(1135..<1200))
+  let original = try JSONEncoder().encode([recording])
+  try original.write(to:legacy)
+  let headers = try store.prepare()
+  let backup = try Data(contentsOf:legacy)
+  precondition(backup == original && headers.count == 1 && headers[0].preview.count == 120)
+  precondition(headers[0].title([:]) == "iPad Mini A20 Pro" && headers[0].title(["05AC:7122":"Tablet"]) == "Tablet")
+  let saved = try store.load(recording.id)
+  precondition(saved.exportCSV(live:true) == recording.exportCSV(live:true))
+  let plot = PlotCache().get(saved,.power,3600)
+  precondition(plot.2.count < plot.1.rows.count && plot.2.contains { $0.one == 60 })
+  precondition(plot.2.contains { $0.segment == 1 } && plot.1.nearest(saved.samples[53].time)?.time == saved.samples[53].time)
+  let file = root.appendingPathComponent("Recordings-v1/"+recording.id.uuidString+".ctz")
+  let packed = try Data(contentsOf:file)
+  precondition(packed.count < original.count)
+  _ = try store.save(Session())
+  let unchanged = try Data(contentsOf:file)
+  precondition(unchanged == packed)
+  try packed.dropLast(20).write(to:file)
+  let summaries = try store.prepare()
+  precondition(summaries.count == 2)
+  do { _ = try store.load(recording.id); preconditionFailure() } catch {}
+  try store.delete(recording.id)
+  let remaining = try store.prepare()
+  precondition(remaining.count == 1)
+  print("PASS • migration, recovery protection, preview, compressed CSV parity, aliases, chart and ring •",original.count,packed.count)
+}

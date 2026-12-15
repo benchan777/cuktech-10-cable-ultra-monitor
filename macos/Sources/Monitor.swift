@@ -157,7 +157,7 @@ struct Sparkline:View {
         for (i,s) in samples.enumerated() {
           let watts = first ? s.one.watts : s.two.watts
           let p = CGPoint(x:Double(i)*size.width/Double(samples.count-1),y:(1-watts/peak)*(size.height-2))
-          if i == 0 || s.interval(after:samples[i-1]) > 5 { line.move(to:p) }
+          if i == 0 || s.interrupted == true { line.move(to:p) }
           else { line.addLine(to:p) }
         }
         context.stroke(line,with:.color(first ? aqua : gold),lineWidth:1.5)
@@ -234,6 +234,8 @@ struct Curve:View {
   var export:(()->Void)? = nil
   var reset:(()->Void)? = nil
   @AppStorage("graphKind") private var kind = GraphKind.power
+  @State private var visible = true
+  @State private var cache = PlotCache()
   @State private var span = 60.0
   private var seconds: Int { Int(span.rounded()) }
   private var durationLabel: String {
@@ -276,17 +278,27 @@ struct Curve:View {
         GraphRange(seconds:seconds,duration:durationLabel) { span = Double($0) }
           .equatable()
       }
-      MeasurementPlot(window:GraphWindow(session,kind,seconds:seconds))
+      if visible {
+      let plot = cache.get(session,kind,seconds)
+      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1).equatable()
         .id(kind)
         .background {
           if reset != nil { WheelZoom { steps in span = LiveZoom.adjust(span,steps:steps) } }
         }
         .accessibilityHint(reset == nil ? "" : "Scroll over the plot to zoom. Select a range to reset.")
+      } else { Color.clear.frame(height:190) }
     }.card()
+      .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeOcclusionStateNotification)) { event in
+        guard let window = event.object as? NSWindow, window.title == "Cuktech" else { return }
+        visible = window.occlusionState.contains(.visible)
+      }
   }
 }
 
-struct MeasurementPlot:View {
+struct MeasurementPlot:View,Equatable {
+  let key:PlotKey
+  let rendered:[GraphRow]
+  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key }
   let window:GraphWindow
   @State private var pointer:Date?
   @Environment(\.accessibilityReduceMotion) var reduce
@@ -343,7 +355,7 @@ struct MeasurementPlot:View {
   @ChartContentBuilder private func trace(first:Bool) -> some ChartContent {
     let color = first ? firstColor : gold
     let port = kind == .signal ? "Signal" : first ? "OUT1" : "OUT2"
-    ForEach(window.rows) { row in
+    ForEach(rendered) { row in
       let series = port + String(row.segment)
       let y = first ? row.one : row.two ?? 0
       AreaMark(x:.value("Time",row.time),yStart:.value(kind.unit,window.bounds.lowerBound),yEnd:.value(kind.unit,y),series:.value("Output",series))
@@ -436,7 +448,7 @@ struct DeviceRow: View {
         } label: {
           HStack(spacing: 6) {
             Image(systemName: device.symbol).foregroundStyle(color)
-            Text(radio.names[device.code] ?? device.name).lineLimit(1)
+            Text(radio.names[device.code] ?? device.name).lineLimit(1).minimumScaleFactor(0.8)
             Image(systemName: "pencil").foregroundStyle(TileInk.secondary)
           }
         }.buttonStyle(.plain).help((radio.names[device.code] ?? device.name) + " · Rename device")
