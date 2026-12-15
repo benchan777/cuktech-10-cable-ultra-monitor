@@ -21,7 +21,7 @@ struct CuktechApp: App {
           studio.page = .monitor
         }
         .preferredColorScheme(scheme).tint(aqua)
-    }.defaultSize(width: 1010, height: 820).windowToolbarStyle(.unified(showsTitle:false))
+    }.defaultSize(width: 1010, height: 820).windowToolbarStyle(.unifiedCompact(showsTitle:false))
     MenuBarExtra {
       QuickPanel().environmentObject(radio).environmentObject(studio).preferredColorScheme(scheme)
     } label: {
@@ -76,8 +76,9 @@ struct Dashboard: View {
   @EnvironmentObject var radio: Radio
   @EnvironmentObject var studio: Studio
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorScheme) private var scheme
   private var connection:some View {
-      HStack(spacing:10) {
+      HStack(spacing:7) {
         if studio.demo { Text("Demo").foregroundStyle(gold) }
         else { ConnectionMenu() }
         if !studio.demo {
@@ -90,7 +91,8 @@ struct Dashboard: View {
           }
         }
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
-      }.padding(.horizontal,6).padding(.vertical,3).glassCapsule()
+      }.font(.system(size:12,weight:.medium)).controlSize(.small)
+       .padding(.horizontal,7).frame(minHeight:28).glassCapsule()
   }
   private var navigation:some View {
     HStack(spacing:2) {
@@ -98,21 +100,25 @@ struct Dashboard: View {
         Button {
           withAnimation(reduceMotion ? nil : .easeInOut(duration:0.16)) { studio.page = page }
         } label: {
-          Label(page.rawValue,systemImage:page.symbol).font(.headline)
-            .frame(width:118,height:32).foregroundStyle(studio.page == page ? Color.black : Color.primary)
+          HStack(spacing:5) {
+            Image(systemName:page.symbol).font(.system(size:11,weight:.medium))
+            Text(page.rawValue).font(.system(size:12,weight:.semibold))
+          }
+            .frame(width:96,height:26).foregroundStyle(studio.page == page ? Color.black : (scheme == .dark ? Midnight.label : Color.primary))
             .background(studio.page == page ? Color(red:0.30,green:0.87,blue:0.90) : .clear,in:Capsule())
-            .contentShape(Capsule())
+            .padding(.vertical,2).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(studio.page == page ? .isSelected : [])
       }
-    }.padding(4).glassCapsule().padding(.vertical,6)
+    }.padding(.horizontal,2).glassCapsule().padding(.vertical,4)
   }
   var body: some View {
+    VStack(spacing:0) {
+      navigation.frame(maxWidth:.infinity)
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if radio.scanning {
             if radio.devices.isEmpty {
-              Text("Power the cable and disconnect other Bluetooth clients.").foregroundStyle(
-                .secondary)
+              Text("Power the cable and disconnect other Bluetooth clients.").foregroundStyle(TileInk.secondary)
             }
             ForEach(radio.devices) { device in
               HStack {
@@ -150,7 +156,7 @@ struct Dashboard: View {
               AccessPanel().id(radio.selected?.id)
             } else if !radio.connected {
               Label(radio.status == "Ready to scan" || radio.status == "Disconnected" ? "Choose Scan to find your cable." : radio.status,systemImage:"info.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TileInk.secondary)
             }
           }
           switch studio.page {
@@ -158,22 +164,25 @@ struct Dashboard: View {
           case .history: SessionsPanel().onAppear { radio.checkpoint() }
           case .details: PreferencesPanel()
           }
-        }.padding(.vertical, 20).padding(.horizontal, 1)
+        }.padding(.top,10).padding(.bottom,20).padding(.horizontal,1)
       }.id(studio.page)
       .padding(.horizontal,24)
-      .safeAreaBar(edge:.top) { navigation.frame(maxWidth:.infinity) }
-      .scrollEdgeEffectStyle(.soft,for:.top)
+      .scrollEdgeEffectHidden(true,for:.top)
+    }
+      .foregroundStyle(TileInk.primary)
       .frame(minWidth:860,minHeight:610)
-      .background(Color(nsColor:.windowBackgroundColor).ignoresSafeArea())
+      .background((scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)).ignoresSafeArea())
+      .toolbarBackgroundVisibility(.hidden,for:.windowToolbar)
       .toolbar {
         ToolbarItem(placement:.navigation) {
-          HStack(spacing:8) {
-            Image(systemName:"bolt.fill").foregroundStyle(.black).frame(width:30,height:30)
-              .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:9))
-            Text("Cuktech").font(.title3.bold())
-            Text("C2C615U  ·  v0.11").font(.callout).foregroundStyle(.secondary)
+          HStack(spacing:6) {
+            Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
+              .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
+            Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
+            Text("C2C615U  ·  v0.12").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
+        ToolbarSpacer(.flexible,placement:.primaryAction)
         ToolbarItem(placement:.primaryAction) { connection }.sharedBackgroundVisibility(.hidden)
       }
       .transaction { if reduceMotion { $0.disablesAnimations = true } }
@@ -202,11 +211,11 @@ struct ConnectionMenu: View {
   }
   var body: some View {
     Button { open.toggle() } label: {
-      HStack(spacing:7) {
-        Circle().fill(tint).frame(width:8,height:8)
+      HStack(spacing:5) {
+        Circle().fill(tint).frame(width:7,height:7)
         Text(radio.connection.rawValue)
         Image(systemName:"chevron.down").font(.caption)
-      }.padding(.horizontal,10).padding(.vertical,6)
+      }.padding(.horizontal,4).frame(minHeight:28).contentShape(Rectangle())
         
     }.buttonStyle(.plain).fixedSize()
       .popover(isPresented:$open,arrowEdge:.bottom) {
@@ -238,11 +247,11 @@ struct ConnectionMenu: View {
           ForEach(1...4,id:\.self) { n in
             RoundedRectangle(cornerRadius:1)
               .fill(Color.primary.opacity(n <= radio.signalBars ? 0.75 : 0.16))
-              .frame(width:3,height:CGFloat(3*n+1))
+              .frame(width:3,height:CGFloat(2*n+2))
           }
         }.accessibilityHidden(true)
         Text(radio.signal.map { "\($0) dBm" } ?? "— dBm").monospacedDigit()
-      }.foregroundStyle(.secondary).fixedSize().help("Bluetooth signal strength")
+      }.foregroundStyle(TileInk.secondary).fixedSize().help("Bluetooth signal strength")
     }
   }
 }

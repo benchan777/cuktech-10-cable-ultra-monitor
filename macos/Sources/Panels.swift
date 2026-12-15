@@ -26,7 +26,7 @@ struct ControlsPanel: View {
             Text("OUT1").foregroundStyle(aqua).font(.headline)
             Toggle("Safe charging", isOn: $studio.controls.safe1)
             Toggle("UFCS", isOn: $studio.controls.ufcs1)
-            Text("Data transfer up to 480 Mbps").foregroundStyle(.secondary)
+            Text("Data transfer up to 480 Mbps").foregroundStyle(TileInk.secondary)
           }.card()
           VStack(alignment: .leading, spacing: 16) {
             Text("OUT2").foregroundStyle(gold).font(.headline)
@@ -37,7 +37,7 @@ struct ControlsPanel: View {
         }
         Text(
           "Turning off UFCS may favor faster PPS on compatible phones. Xiaomi also recommends disabling SCP on some Honor phones to prioritize PPS."
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(TileInk.secondary)
         VStack(alignment: .leading, spacing: 16) {
           Toggle("Screen display", isOn: $studio.controls.display).font(.headline)
           Divider()
@@ -71,7 +71,7 @@ struct ControlsPanel: View {
           Button("Reset demo settings", role: .destructive) { reset = true }
         }
         Text("Demo settings are local. The sample power curve follows a fixed pattern.")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(TileInk.secondary)
       }
     }.toggleStyle(.switch)
       .confirmationDialog("Reset simulated controls?", isPresented: $reset) {
@@ -115,7 +115,7 @@ struct SessionsPanel: View {
             Button(role:.destructive) { request(checked) } label: {
               Label("Delete Selected",systemImage:"trash")
             }.disabled(checked.isEmpty)
-          }.padding(12).background(.background,in:RoundedRectangle(cornerRadius:16))
+          }.padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
         }
       }.onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
       .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
@@ -150,7 +150,7 @@ struct HistoryRow: View {
         }
         VStack(alignment:.leading,spacing:4) {
           Text(title).font(.headline).lineLimit(2).help(title)
-          Text(entry.samples.first?.time.formatted() ?? "—").font(.callout).foregroundStyle(.secondary)
+          Text(entry.samples.first?.time.formatted() ?? "—").font(.callout).foregroundStyle(TileInk.secondary)
         }
         Spacer()
         Sparkline(samples:entry.samples).frame(width:120,height:34)
@@ -169,7 +169,7 @@ struct HistoryRow: View {
         HStack(spacing:16) {
           Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua)
           Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold)
-          Text("\(entry.samples.count) samples").foregroundStyle(.secondary)
+          Text("\(entry.samples.count) samples").foregroundStyle(TileInk.secondary)
         }.monospacedDigit()
       }
     }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
@@ -208,7 +208,7 @@ struct PreferencesPanel: View {
             }.buttonStyle(.plain).accessibilityAddTraits(appearance == mode ? .isSelected : [])
           }
         }
-        Text("Follows macOS settings for contrast, transparency and motion.").font(.callout).foregroundStyle(.secondary)
+        Text("Follows macOS settings for contrast, transparency and motion.").font(.callout).foregroundStyle(TileInk.secondary)
       }
       section("Connection","antenna.radiowaves.left.and.right") {
         Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
@@ -243,18 +243,18 @@ struct PreferencesPanel: View {
       if radio.authorized {
       VStack(alignment: .leading, spacing: 10) {
         Text("Setting checks").font(.headline)
-        Text("Manual only means automatic checks are paused after repeated timeouts. Retry probes a single setting without changing it.").foregroundStyle(.secondary)
+        Text("Manual only means automatic checks are paused after repeated timeouts. Retry probes a single setting without changing it.").foregroundStyle(TileInk.secondary)
         ForEach(Property.settings, id: \.self) { key in
           HStack {
             Text(key.title)
-            Text(key.label).font(.caption).foregroundStyle(.secondary)
+            Text(key.label).font(.caption).foregroundStyle(TileInk.secondary)
             Spacer()
             Text(radio.results[key] ?? "Unchecked")
               .foregroundStyle(radio.settings[key] == nil || ["Mismatch","Changed"].contains(radio.results[key] ?? "") ? gold : aqua)
             Button("Retry") { radio.retrySetting(key) }.controlSize(.small).disabled(radio.busy)
           }
         }
-        Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(.secondary)
+        Text("Confirmed means the cable returned your change. Retained means the value matched on the first check after reconnecting.").font(.caption).foregroundStyle(TileInk.secondary)
       }.card()
       }
           if !studio.demo {
@@ -310,7 +310,7 @@ struct PreferencesPanel: View {
             } message: { Text("You’ll need the device token to authenticate again.") }
         }
 
-        else { Text(radio.connected ? "No saved key for this cable." : "Connect a cable to manage its key.").foregroundStyle(.secondary) }
+        else { Text(radio.connected ? "No saved key for this cable." : "Connect a cable to manage its key.").foregroundStyle(TileInk.secondary) }
       } label: {
         LabeledContent("Saved key",value:radio.hasKey ? "In Keychain" : radio.connected ? "Not saved" : "—")
       }
@@ -339,7 +339,7 @@ struct PreferencesPanel: View {
       DisclosureGroup("Unidentified telemetry · local only",isExpanded:$telemetry) {
         VStack(alignment:.leading,spacing:8) {
           Text("Zero-based byte positions that changed during this connection. Known power, battery and USB fields are omitted from decoded packets. No extra reads are sent.")
-            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
           if radio.telemetry.isEmpty { Text("Waiting for telemetry") }
           ForEach(radio.telemetry.keys.sorted(),id: \.self) { key in
             LabeledContent(key,value:radio.telemetry[key] ?? "").monospacedDigit()
@@ -347,8 +347,7 @@ struct PreferencesPanel: View {
         }.padding(.top,8)
       }
           Text("Power fields  ·  local only").font(.headline)
-          Text("Excluded from Copy report. Unknown formats stay unconverted.").foregroundStyle(
-            .secondary)
+          Text("Excluded from Copy report. Unknown formats stay unconverted.").foregroundStyle(TileInk.secondary)
           ForEach([5, 6, 12], id: \.self) { key in
             Text("2." + String(key) + "    " + (radio.readings[key] ?? "Unavailable")).font(
               .body.monospaced()
@@ -401,7 +400,7 @@ struct AccessPanel: View {
       if !radio.busy {
         Text(
           "Use the 12-byte Standard BLE device token for this cable. A Xiaomi account password or a 16-byte beacon key will not work. Keep this private."
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(TileInk.secondary)
         HStack {
           SecureField("24 hexadecimal characters", text: $secret).textFieldStyle(.roundedBorder)
           Button("Open token file…") { importToken() }
@@ -454,13 +453,13 @@ struct PassivePanel: View {
           radio.selected != nil
             ? "Disconnect first, then scan and choose Listen."
             : "Scan and choose Listen beside your cable. Starting a new capture replaces the previous one."
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(TileInk.secondary)
       } else {
         Text(
           radio.connected
             ? "Mark each load again while connected. The cable may be silent until it receives a request."
             : "Keep the cable powered. Mark each load and wait about 15 seconds. Then choose Connect & listen above."
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(TileInk.secondary)
         HStack {
           Text("Mark load").bold()
           ForEach(Capture.loads, id: \.self) { load in
@@ -474,7 +473,7 @@ struct PassivePanel: View {
       HStack(spacing: 24) {
         Label("\(trace.ads) advertisements", systemImage: "antenna.radiowaves.left.and.right")
         Label("\(trace.notifications) notifications", systemImage: "waveform")
-        Text("\(trace.rows.count) rows").foregroundStyle(.secondary)
+        Text("\(trace.rows.count) rows").foregroundStyle(TileInk.secondary)
       }.monospacedDigit()
       if radio.connected && active {
         HStack {
@@ -489,14 +488,14 @@ struct PassivePanel: View {
       }
       Text(
         "No login or charging commands. Connecting enables Bluetooth notifications and reads accessible data. CSV includes device payloads. Review it before sharing."
-      ).font(.callout).foregroundStyle(.secondary)
+      ).font(.callout).foregroundStyle(TileInk.secondary)
     }.card()
     if !trace.latest.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
         Text("Latest payloads").font(.headline)
         Text(
           "Byte positions start at zero. Changes exclude the MiBeacon counter and masked address. A change alone cannot establish wattage."
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(TileInk.secondary)
         ForEach(trace.latest.keys.sorted(), id: \.self) { key in
           if let row = trace.latest[key] {
             Divider()
@@ -508,7 +507,7 @@ struct PassivePanel: View {
               )
             }
             Text(row.hex).font(.body.monospaced()).textSelection(.enabled)
-            Text(row.change).font(.callout).foregroundStyle(.secondary)
+            Text(row.change).font(.callout).foregroundStyle(TileInk.secondary)
           }
         }
       }.card()
@@ -518,7 +517,7 @@ struct PassivePanel: View {
         Text("Recent activity").font(.headline)
         ForEach(Array(trace.rows.suffix(12).reversed())) { row in
           HStack {
-            Text(row.date.formatted(date: .omitted, time: .standard)).foregroundStyle(.secondary)
+            Text(row.date.formatted(date: .omitted, time: .standard)).foregroundStyle(TileInk.secondary)
             Text(row.load).foregroundStyle(gold)
             Text(row.source)
             Text(row.source == "Event" ? row.hex : row.change).lineLimit(1).foregroundStyle(
@@ -537,7 +536,7 @@ struct LiveControls: View {
     if let value = radio.shown(key) {
       Toggle(title + (radio.settings[key] == nil ? " · cached" : ""), isOn: Binding(get: { value == 1 }, set: { radio.apply(key, $0 ? 1 : 0) }))
         .disabled(radio.settings[key] == nil)
-    } else { LabeledContent(title, value: "—").foregroundStyle(.secondary) }
+    } else { LabeledContent(title, value: "—").foregroundStyle(TileInk.secondary) }
   }
   @AppStorage("cableSettingsExpanded") private var expanded = true
   @ViewBuilder private func cell(_ title:String,_ key:Property) -> some View {
@@ -546,23 +545,23 @@ struct LiveControls: View {
         Toggle(title,isOn:Binding(get:{ value == 1 },set:{ radio.apply(key,$0 ? 1 : 0) }))
           .labelsHidden().accessibilityLabel(title).help(title)
           .disabled(radio.settings[key] == nil)
-        if radio.settings[key] == nil { Text("Cached").font(.caption2).foregroundStyle(.secondary) }
+        if radio.settings[key] == nil { Text("Cached").font(.caption2).foregroundStyle(TileInk.secondary) }
       }
-    } else { Text("—").foregroundStyle(.secondary) }
+    } else { Text("—").foregroundStyle(TileInk.secondary) }
   }
   private var charging: some View {
     Grid(horizontalSpacing:16,verticalSpacing:9) {
       GridRow {
         Text("Charging controls").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
         ForEach(["Safe charging","UFCS","SCP"],id:\.self) { label in
-          Text(label).foregroundStyle(.secondary).frame(maxWidth:.infinity)
+          Text(label).foregroundStyle(TileInk.secondary).frame(maxWidth:.infinity)
         }
       }
       GridRow {
         Text("OUT1").bold().foregroundStyle(aqua).gridColumnAlignment(.leading)
         cell("OUT1 safe charging",.safe1)
         cell("OUT1 UFCS",.ufcs1)
-        Text("—").foregroundStyle(.secondary).help("SCP is available on OUT2 only")
+        Text("—").foregroundStyle(TileInk.secondary).help("SCP is available on OUT2 only")
       }
       GridRow {
         Text("OUT2").bold().foregroundStyle(gold)
@@ -600,13 +599,13 @@ struct LiveControls: View {
             ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
           }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1 || radio.settings[.interval] == nil)
         }
-        Text("Changing charging protocols may briefly interrupt power. Unavailable settings show a dash.").font(.callout).foregroundStyle(.secondary)
+        Text("Changing charging protocols may briefly interrupt power. Unavailable settings show a dash.").font(.callout).foregroundStyle(TileInk.secondary)
       }.padding(.top,8).disabled(radio.busy)
     } label: {
       HStack {
         Label("Cable settings",systemImage:"slider.horizontal.3").font(.headline)
         if radio.busy { ProgressView().controlSize(.small) }
-        Text(radio.settingNote).lineLimit(1).foregroundStyle(.secondary)
+        Text(radio.settingNote).lineLimit(1).foregroundStyle(TileInk.secondary)
         Spacer()
         if expanded { Button("Refresh settings") { radio.loadSettings() }.disabled(radio.busy) }
       }
@@ -624,7 +623,7 @@ struct EnergySummary: View {
   }
   private func item(_ label: String, _ value: String, _ ink:Color = .primary) -> some View {
     VStack(alignment:.leading,spacing:5) {
-      Text(label).font(.callout).foregroundStyle(.secondary)
+      Text(label).font(.callout).foregroundStyle(TileInk.secondary)
       Text(value).font(.headline).monospacedDigit().foregroundStyle(ink)
     }.frame(maxWidth:.infinity,alignment:.leading)
   }
@@ -678,7 +677,7 @@ struct SamplingSummary: View {
       Text(coverageLine)
       Text(gapLine)
       Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps are excluded. Input, loss and efficiency use paired readings only.")
-        .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
       if let loss = session.loss, loss < 0 {
         Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
       }
@@ -701,7 +700,7 @@ struct MeasurementTools: View {
       if radio.authorized {
         VStack(alignment:.leading,spacing:10) {
           Text("At a steady load, divide reference watts by uncorrected cable watts. Reset to 1.000 before comparing. Changes affect future power and energy samples for this cable. Voltage and current stay raw.")
-            .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
           ForEach(0..<2,id: \.self) { i in
             HStack {
               Text("OUT" + String(i+1)).foregroundStyle(i == 0 ? aqua : gold)
@@ -717,7 +716,7 @@ struct MeasurementTools: View {
           }
         }.padding(.top,8)
 
-      } else { Text("Connect and authorize your cable to calibrate it.").foregroundStyle(.secondary) }
+      } else { Text("Connect and authorize your cable to calibrate it.").foregroundStyle(TileInk.secondary) }
     }.onAppear { draft = radio.factors }.onChange(of:radio.factors) { _, f in draft = f }
   }
 }

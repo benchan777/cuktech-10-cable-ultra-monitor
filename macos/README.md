@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.11 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.12 supports experimental owner-authorized Standard BLE sessions and separate demo data. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -69,3 +69,7 @@ The Monitor toolbar and range controls use SwiftUI glass. Appearance defaults to
 Sessions shows device names and small power charts. Expand each recording for measured energy, sampling and the full chart. Use the checkboxes or Select All, then Delete Selected. Review the count before confirming. The active recording is locked. Previously saved segments are separate recordings. Identifiers and names represent USB product pairs and may be shared across devices. Older sessions without identifiers show Unidentified device.
 
 Settings replaces Diagnostics. Connection holds connection and notification preferences. Device contains cable information, firmware refresh and Keychain management. Measurements contains sampling statistics and output calibration. Under Advanced, Diagnostics & logs contains the report, packet summary, raw fields and connection log. Troubleshooting tools contains manual checks, capture tools and demo mode. Expanded Settings groups are remembered locally.
+
+## Version 0.12
+
+The compact toolbar retains the cable model and version beside Cuktech. Connection controls sit at the trailing edge. Navigation remains fixed above scrolling content with the top edge effect disabled. The window uses midnight charcoal in dark mode with solid teal and warm graphite output cards, a lighter slate for nested panels and muted blue-gray outlines. Light mode retains its system background and white cards. Measurement colors and chart gradients are unchanged.

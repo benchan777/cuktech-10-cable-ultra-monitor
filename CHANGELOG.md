@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.12
+
+Refine the dark palette and compact the toolbar.
+
+Download **Cuktech-0.12-macOS-arm64.zip** and unzip it to get Cuktech.app. Requires Apple Silicon and macOS 27.2.1 or later. This archived build is not notarized.
+
+SHA-256
+
+`d0687c9cf43f5369fa8e5270d759244d38622fd7935f8a04ef706805d500550c`
+
 ## 0.11
 
 Add Liquid Glass navigation, Settings and session multi-selection.

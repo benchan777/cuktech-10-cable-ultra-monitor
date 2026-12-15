@@ -16,20 +16,66 @@ func adaptive(_ dark:Color, _ red:Double,_ green:Double,_ blue:Double) -> Color 
 }
 let aqua = adaptive(Color(red:0.23,green:0.84,blue:0.87),0,0.41,0.44)
 let gold = adaptive(Color(red:1,green:0.76,blue:0.29),0.53,0.34,0)
+enum Midnight {
+  static func rgb(_ hex:Int) -> Color {
+    Color(.sRGB,red:Double(hex >> 16)/255,green:Double(hex >> 8 & 255)/255,blue:Double(hex & 255)/255)
+  }
+  static let window = rgb(0x0D131A)
+  static let card = rgb(0x171F28)
+  static let raised = rgb(0x1D2732)
+  static let first = rgb(0x12252B)
+  static let second = rgb(0x252321)
+  static let border = rgb(0x2A3541)
+  static let label = rgb(0xE6EBF0)
+  static let detail = rgb(0x98A6B5)
+}
+
+enum TileInk: ShapeStyle {
+  case primary, secondary, raised, header
+  func resolve(in env:EnvironmentValues) -> some ShapeStyle {
+    let dark = env.colorScheme == .dark
+    let standard = dark && env.colorSchemeContrast != .increased
+    switch self {
+    case .primary: return standard ? AnyShapeStyle(Midnight.label) : AnyShapeStyle(Color.primary)
+    case .secondary: return standard ? AnyShapeStyle(Midnight.detail) : AnyShapeStyle(HierarchicalShapeStyle.secondary)
+    case .raised: return AnyShapeStyle(dark ? Midnight.raised : Color(nsColor:.controlBackgroundColor))
+    case .header: return dark ? AnyShapeStyle(Midnight.raised) : AnyShapeStyle(BackgroundStyle())
+    }
+  }
+}
+
+private struct NestedSurface: EnvironmentKey { static let defaultValue = false }
+private extension EnvironmentValues {
+  var nestedSurface:Bool {
+    get { self[NestedSurface.self] }
+    set { self[NestedSurface.self] = newValue }
+  }
+}
+
 struct CardSurface: ViewModifier {
   @Environment(\.colorSchemeContrast) var contrast
   @Environment(\.accessibilityReduceTransparency) var opaque
   @Environment(\.colorScheme) var scheme
+  @Environment(\.nestedSurface) private var nested
   let tint: Color
+  private var fill:Color {
+    if tint == aqua { return Midnight.first }
+    if tint == gold { return Midnight.second }
+    return nested ? Midnight.raised : Midnight.card
+  }
   func body(content:Content) -> some View {
     let shape = RoundedRectangle(cornerRadius:20,style:.continuous)
     let strong = contrast == .increased
-    let base = scheme == .dark ? Color(red:0.105,green:0.122,blue:0.14) : Color.white
-    content.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+    content.environment(\.nestedSurface,true).padding(18).frame(maxWidth:.infinity,alignment:.leading)
       .background {
-        shape.fill(base.opacity(opaque || strong ? 1 : 0.96))
-          .overlay(shape.fill(LinearGradient(colors:[tint.opacity(0.09),.clear],startPoint:.topLeading,endPoint:.bottomTrailing)))
-          .overlay(shape.strokeBorder(Color.primary.opacity(strong ? 0.5 : 0.085),lineWidth:strong ? 1.5 : 1))
+        if scheme == .dark {
+          shape.fill(fill)
+            .overlay(shape.strokeBorder(strong ? Color.white.opacity(0.55) : Midnight.border,lineWidth:strong ? 1.5 : 1))
+        } else {
+          shape.fill(Color.white.opacity(opaque || strong ? 1 : 0.96))
+            .overlay(shape.fill(LinearGradient(colors:[tint.opacity(0.09),.clear],startPoint:.topLeading,endPoint:.bottomTrailing)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(strong ? 0.5 : 0.085),lineWidth:strong ? 1.5 : 1))
+        }
       }
   }
 }
@@ -38,7 +84,7 @@ struct CapsuleSurface: ViewModifier {
   @Environment(\.colorSchemeContrast) var contrast
   func body(content:Content) -> some View {
     if opaque || contrast == .increased {
-      content.background(Color(nsColor:.controlBackgroundColor),in:Capsule())
+      content.background(TileInk.raised,in:Capsule())
         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.55)))
     } else { content.glassEffect(.regular,in:.capsule) }
   }
@@ -67,7 +113,7 @@ struct PortView: View {
           DeviceRow(index:title == "OUT1" ? 0 : 1, color:color, powered:(reading?.volts ?? 0) > 0.5)
         }
         Spacer(minLength: 2)
-        Text("Session").font(.caption).foregroundStyle(.secondary).fixedSize()
+        Text("Session").font(.caption).foregroundStyle(TileInk.secondary).fixedSize()
         Text(number(energy,3) + " Wh").font(.headline).foregroundStyle(color).monospacedDigit().fixedSize()
       }
       HStack(alignment:.firstTextBaseline,spacing:6) {
@@ -76,7 +122,7 @@ struct PortView: View {
         Text("W").font(.title2).foregroundStyle(color)
         Spacer()
         Text(number(reading?.volts) + " V   ·   " + number(reading?.amps,2) + " A")
-          .font(.title3).foregroundStyle(.secondary)
+          .font(.title3).foregroundStyle(TileInk.secondary)
       }.monospacedDigit().lineLimit(1)
     }.padding(.vertical,-4).card(tint:color)
   }
@@ -132,13 +178,13 @@ struct Curve: View {
         trace(points,first:true)
         trace(points,first:false)
         if let focus {
-          RuleMark(x:.value("Time",focus.time)).foregroundStyle(.secondary)
+          RuleMark(x:.value("Time",focus.time)).foregroundStyle(TileInk.secondary)
             .annotation(position:.top,alignment:.center,spacing:3,overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) {
               VStack(alignment:.leading,spacing:3) {
                 Text(focus.time.formatted(date:.omitted,time:.standard))
                 Text("OUT1   " + number(focus.one.watts,2) + " W").foregroundStyle(aqua)
                 Text("OUT2   " + number(focus.two.watts,2) + " W").foregroundStyle(gold)
-              }.monospacedDigit().font(.callout).padding(9).background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:10))
+              }.monospacedDigit().font(.callout).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
             }
           PointMark(x:.value("Time",focus.time),y:.value("Watts",focus.one.watts)).foregroundStyle(aqua)
           PointMark(x:.value("Time",focus.time),y:.value("Watts",focus.two.watts)).foregroundStyle(gold)
@@ -160,7 +206,7 @@ struct Curve: View {
         }
       }.frame(height:190)
         .animation(reduce || pointer != nil ? nil : .easeOut(duration:0.2),value:end)
-        .overlay { if rows.isEmpty { Text("No power samples").foregroundStyle(.secondary) } }
+        .overlay { if rows.isEmpty { Text("No power samples").foregroundStyle(TileInk.secondary) } }
     }.card()
   }
   @ChartContentBuilder func trace(_ rows:[PlotPoint],first:Bool) -> some ChartContent {
@@ -213,9 +259,9 @@ struct Monitor: View {
   }
   func metric(_ label:String,_ value:String,_ detail:String,_ color:Color) -> some View {
     VStack(alignment:.leading,spacing:5) {
-      Text(label).font(.headline).foregroundStyle(.secondary)
+      Text(label).font(.headline).foregroundStyle(TileInk.secondary)
       Text(value).font(.system(size:26,weight:.semibold,design:.rounded)).foregroundStyle(color)
-      Text(detail).font(.callout).foregroundStyle(.secondary)
+      Text(detail).font(.callout).foregroundStyle(TileInk.secondary)
     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
       .frame(minWidth:0,maxWidth:.infinity,alignment:.leading)
   }
@@ -250,12 +296,12 @@ struct DeviceRow: View {
           HStack(spacing: 6) {
             Image(systemName: device.symbol).foregroundStyle(color)
             Text(radio.names[device.code] ?? device.name).lineLimit(1)
-            Image(systemName: "pencil").foregroundStyle(.secondary)
+            Image(systemName: "pencil").foregroundStyle(TileInk.secondary)
           }
         }.buttonStyle(.plain).help((radio.names[device.code] ?? device.name) + " · Rename device")
       } else {
         Text((radio.sockets[index].attached ?? powered) ? "Connected device" : "No device")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(TileInk.secondary)
       }
       if let level = radio.battery[index] {
         HStack(spacing: 6) {
@@ -278,7 +324,7 @@ struct DeviceRow: View {
         Text("Device name").font(.headline)
         TextField(device.name, text: $draft)
         Text("This name applies on both outputs to all devices with the same USB vendor and product IDs.")
-          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          .font(.caption).foregroundStyle(TileInk.secondary).fixedSize(horizontal: false, vertical: true)
         HStack {
           Button("Reset") { radio.rename(device, to: ""); editing = nil }
           Spacer()
