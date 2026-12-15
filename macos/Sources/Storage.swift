@@ -6,6 +6,7 @@ struct SessionHeader: Codable, Identifiable {
   let id: UUID
   let revision: UUID
   let isLive: Bool?
+  let merged: Bool?
   let start: Date?
   let count: Int
   let oneWh, twoWh: Double
@@ -18,16 +19,13 @@ struct SessionHeader: Codable, Identifiable {
     id = session.id
     revision = UUID()
     isLive = session.isLive
+    merged = session.merged
     start = session.samples.first?.time
     count = session.samples.count
     oneWh = session.oneWh
     twoWh = session.twoWh
     self.bytes = bytes
-    var keys = Set(session.byDevice.keys.filter { $0 != "Unknown" })
-    if let last = session.samples.last {
-      for key in [last.device1,last.device2].compactMap({$0}) { keys.insert(key) }
-    }
-    devices = keys.sorted()
+    devices = session.productLabels.sorted()
     let n = min(120,session.samples.count)
     var points = [Sample]()
     var prior = -1
@@ -59,11 +57,11 @@ struct SessionHeader: Codable, Identifiable {
 
 // All operations are serialized by Studio. Each atomic file contains a big-endian
 // header length, binary plist summary, and lossless zlib-compressed session JSON.
-struct SessionStore {
+struct SessionStore: Sendable {
   let root: URL
   private var directory: URL { root.appendingPathComponent("Recordings-v1") }
   private func path(_ id:UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".ctz") }
-  private let fm = FileManager.default
+  private var fm: FileManager { .default }
   enum Failure: Error { case corrupt, compression, unavailable }
 
   func prepare() throws -> [SessionHeader] {
@@ -149,6 +147,60 @@ struct SessionStore {
     guard code == Z_OK, length == item.bytes else { throw Failure.corrupt }
     let result = try JSONDecoder().decode(Session.self,from:raw)
     guard result.id == item.id, result.samples.count == item.count else { throw Failure.corrupt }
+    return result
+  }
+}
+
+enum MergeError: LocalizedError {
+  case incomplete, mixed, overlap, clock, limit
+  var errorDescription:String? {
+    switch self {
+    case .incomplete: return "Choose at least two different recordings with complete power readings."
+    case .mixed: return "Choose either demo or cable recordings."
+    case .overlap: return "These sessions overlap. Choose non-overlapping recordings."
+    case .clock: return "A recording contains a clock change."
+    case .limit: return "Merge fewer sessions. The limit is 100,000 power and signal readings combined."
+    }
+  }
+}
+
+extension Session {
+  static func merge(_ parts:[Session]) throws -> Session {
+    guard parts.count >= 2, Set(parts.map(\.id)).count == parts.count,
+          parts.allSatisfy({ !$0.samples.isEmpty && $0.samples.count == $0.sampleCount })
+    else { throw MergeError.incomplete }
+    var result = Session()
+    result.merged = true
+    result.isLive = parts[0].isLive == true
+    var signals = [SignalSample]()
+    for part in parts.sorted(by:{ $0.samples[0].time < $1.samples[0].time }) {
+      guard (part.isLive == true) == result.isLive else { throw MergeError.mixed }
+      let first = part.samples[0]
+      let prior = result.samples.last
+      let shared = prior?.time == first.time && prior?.one == first.one && prior?.two == first.two &&
+        prior?.input == first.input && prior?.device1 == first.device1 && prior?.device2 == first.device2 &&
+        prior?.battery1 == first.battery1 && prior?.battery2 == first.battery2
+      if let prior, first.time <= prior.time && !(shared && part.samples.count > 1) { throw MergeError.overlap }
+      var elapsed = (prior?.elapsed ?? 0) + (prior.map { first.time.timeIntervalSince($0.time) } ?? 0)
+      for i in part.samples.indices {
+        var sample = part.samples[i]
+        if i == 0 {
+          if shared { continue }
+          sample.interrupted = prior != nil
+        } else {
+          let previous = part.samples[i-1]
+          guard sample.time > previous.time else { throw MergeError.clock }
+          elapsed += sample.interval(after:previous)
+        }
+        sample.elapsed = elapsed
+        result.add(sample)
+      }
+      for (i,var signal) in part.signals.enumerated() {
+        if i == 0 && prior != nil && !shared { signal.interrupted = true }
+        signals.append(signal)
+      }
+    }
+    result.signals.append(contentsOf:signals.sorted { $0.time < $1.time })
     return result
   }
 }

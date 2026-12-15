@@ -95,7 +95,7 @@ struct Controls: Codable, Equatable {
   }
 }
 
-struct Port: Codable {
+struct Port: Codable, Equatable {
   let volts, amps: Double
   var factor: Double? = nil
   var watts: Double { volts * amps * (factor ?? 1) }
@@ -171,6 +171,7 @@ struct Session: Codable, Identifiable {
   var samples: SampleBuffer<Sample>
   var signals: SampleBuffer<SignalSample>
   var isLive: Bool?
+  var merged: Bool?
   var oneWh: Double = 0
   var twoWh: Double = 0
   var wattHours: Double { oneWh + twoWh }
@@ -183,7 +184,8 @@ struct Session: Codable, Identifiable {
   var inputWh = 0.0, pairedOutput = 0.0, estimatedWh = 0.0
   var minInterval = Double.infinity, maxInterval = 0.0
   var gaps = 0, shortGaps = 0, skipped = 0.0
-  var byDevice = [String:Double]()
+  // Product labels are used only for session titles.
+  var productLabels = Set<String>()
   var coverage: Double? { duration > 0 ? 100 * covered / duration : nil }
   var loss: Double? { paired > 0 ? inputWh - pairedOutput : nil }
   var efficiency: Double? { inputWh > 0 ? 100 * pairedOutput / inputWh : nil }
@@ -191,17 +193,13 @@ struct Session: Codable, Identifiable {
     guard sampleCount > 1 else { return "Waiting for two readings" }
     return String(format:"%d samples  ·  Avg %.3f s  ·  Min %.3f s  ·  Max %.3f s",sampleCount,duration/Double(sampleCount-1),minInterval,maxInterval)
   }
-  mutating func credit(_ wh: Double, _ before: String?, _ after: String?) {
-    guard wh > 0 else { return }
-    let key = before == after ? (after ?? "Unknown") : "Unknown"
-    byDevice[key,default:0] += wh
-  }
-  enum CodingKeys: CodingKey { case samples, id, isLive, signals }
+  enum CodingKeys: CodingKey { case samples, id, isLive, signals, merged }
   init(from decoder: Decoder) throws {
     self.init()
     let c = try decoder.container(keyedBy: CodingKeys.self)
     id = try c.decode(UUID.self, forKey: .id)
     signals.append(contentsOf:try c.decodeIfPresent([SignalSample].self,forKey:.signals) ?? [])
+    merged = try c.decodeIfPresent(Bool.self,forKey:.merged)
     isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive)
     for sample in try c.decode([Sample].self, forKey: .samples) { add(sample) }
   }
@@ -219,8 +217,6 @@ struct Session: Codable, Identifiable {
         oneWh += first
         twoWh += second
         if dt > 2 { shortGaps += 1; estimatedWh += first + second }
-        credit(first,last.device1,s.device1)
-        credit(second,last.device2,s.device2)
         if let previous = last.input, let current = s.input {
           paired += dt
           inputWh += (previous.watts + current.watts) * dt / 7200
@@ -228,6 +224,8 @@ struct Session: Codable, Identifiable {
         }
       } else { skipped += dt }
     }
+    if let id = s.device1 { productLabels.insert(id) }
+    if let id = s.device2 { productLabels.insert(id) }
     sampleCount += 1
     var stored = s
     stored.accumulated1 = oneWh
@@ -444,11 +442,7 @@ extension Session {
   }
   func devices(_ aliases:[String:String]) -> [String] {
     if isLive == false { return ["Demo"] }
-    var keys = Set(byDevice.keys.filter { $0 != "Unknown" })
-    if let last = samples.last {
-      for raw in [last.device1,last.device2].compactMap({ $0 }) { keys.insert(raw) }
-    }
-    let labels = keys.sorted().map { raw -> String in
+    let labels = productLabels.sorted().map { raw -> String in
       let device = Accessory(raw:raw)
       return aliases[device.code] ?? device.name
     }
@@ -488,6 +482,7 @@ struct PlotPoint: Identifiable {
 struct SignalSample:Codable {
   let time:Date
   let dbm:Int
+  var interrupted:Bool? = nil
 }
 
 enum GraphKind:String, CaseIterable {
@@ -540,7 +535,7 @@ struct GraphWindow {
       var previous:Date?
       let visible = session.signals.filter { $0.time >= from && $0.time <= finish }
       rows = visible.map { sample in
-        if let t = previous, sample.time.timeIntervalSince(t) > 10 { section += 1 }
+        if let t = previous, sample.interrupted == true || sample.time.timeIntervalSince(t) > 10 { section += 1 }
         previous = sample.time
         return GraphRow(time:sample.time,one:Double(sample.dbm),two:nil,segment:section)
       }

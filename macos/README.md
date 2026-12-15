@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.16 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.17 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -22,15 +22,23 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 4. Unplug and reconnect power to check automatic reconnect. Disconnect stops automatic retries. If permission is denied, enable Cuktech under System Settings → Privacy & Security → Bluetooth.
 5. Open Settings → Diagnostics to copy a report or clear the log. The last 600 events stay in memory. Reports omit the token, Bluetooth service inventory, raw telemetry, packet counters and device aliases. Review before sharing.
 
+## Merge sessions
+
+In **Sessions**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
+
+Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. Time between separate recordings is marked as excluded, even for short gaps. It affects duration and coverage without adding energy. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
+
+Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
+
 ## Version 0.16
 
-Session energy groups live averages, totals for both outputs, device energy and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
+Session energy groups live averages, totals for both outputs, energy by output and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
 
 On first launch, Cuktech migrates Sessions.json into individual compressed recordings in Current/Recordings-v1 under Application Support. The original file stays as a backup, including copies of any earlier sessions later deleted from the new history. History reads previews until you expand or export a recording. Periodic checkpoints and exports run in the background. Reset, rollover and disconnect wait for storage.
 
 ## Version 0.15
 
-- Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Expand **Efficiency, device energy and sampling** in Session energy for five-second efficiency and power loss. The session totals use the full recording.
+- Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Session energy shows five-second efficiency and power loss under Live. The session totals use the full recording.
 - Scroll vertically over the live chart to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover still inspects individual samples.
 - With automatic reconnect enabled, temporary Bluetooth loss preserves totals for the same cable. On relaunch after unexpected termination, authenticate the same cable to resume its latest local checkpoint. Automatic login requires a saved key and Connect on launch. A manual disconnect, a normal quit or a reset ends the recording. Unsaved readings after the last checkpoint can be lost. Reconnection gaps are excluded from energy and marked in the CSV.
 - Session files and CSV exports now include each output’s reported battery percentage. A blank CSV field means the reading was unavailable. Earlier sessions still open. Segments in a continuing recording are protected from deletion until it ends.
@@ -61,7 +69,7 @@ Automatic telemetry drives the monitor. Refresh requests one update of power and
 
 Open Sampling under Session energy in Monitor or Sessions. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
 
-A device total combines both ports for a USB vendor and product pair. Devices sharing those IDs are grouped. Unidentified and changing IDs are pooled separately. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
+Energy stays with the output that delivered it, including when the connected device changes ports. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
 
 Settings → Output calibration holds the per-port multipliers. Each cable starts with a multiplier of 1.000 per output. At a steady reference load, divide independently measured watts by uncorrected cable watts and apply the result to the corresponding port. The allowed range is 0.800 to 1.200. Future output watts and Wh reflect this adjustment. Voltage, current and input remain unadjusted. CSV includes factors, elapsed seconds and interval classifications. No protocol detection is performed.
 

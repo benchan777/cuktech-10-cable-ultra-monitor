@@ -1,5 +1,21 @@
 # macOS release archive
 
+## 0.17
+
+**Energy by output** replaces device-based energy grouping. Energy stays on the output that delivered it when a device changes ports. Combined session energy, product names and battery readings remain available.
+
+In **Sessions**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. You can delete them independently after checking the merged result.
+
+Recordings are ordered by time. A shared reading at an automatic segment boundary counts once. Time between separate recordings is marked as excluded, even for short gaps. It affects duration and coverage without adding energy. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
+
+Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
+
+Requires Apple silicon and macOS 27.2.1 or later. Ad hoc signed and not notarized by Apple. Physical Mac testing is pending.
+
+SHA-256
+
+`b05ec1610d5ba21b67294e96512218124796c25925fea63f22ad760a89da92e9`
+
 ## 0.16
 
 Session energy groups five-second averages, combined session totals, energy per device and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Custom names still take priority.

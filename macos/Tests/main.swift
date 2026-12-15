@@ -188,14 +188,14 @@ do {
   precondition(run.gaps == 2 && run.shortGaps == 1 && run.skipped == 10 && run.coverage == 18.75)
   precondition(run.paired == 5 && abs(run.efficiency! - 74) < 0.0001)
   precondition(abs(run.loss! * 3600 - 130) < 0.0001 && abs(run.inputWh * 3600 - 500) < 0.0001)
-  precondition(abs(run.byDevice[a]! * 3600 - 132) < 0.0001 && abs(run.byDevice[b]! * 3600 - 90) < 0.0001)
-  precondition(abs(run.byDevice["Unknown"]! - run.estimatedWh) < 0.0001)
+  precondition(abs(run.oneWh * 3600 - (44 + 111 + 60)) < 0.0001)
+  precondition(abs(run.twoWh * 3600 - (30 + 111 + 88)) < 0.0001)
   precondition(run.csv.contains("estimated") && run.csv.contains("excluded") && !run.csv.contains("05AC"))
   let replay = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(run))
-  precondition(replay.stats == run.stats && replay.wattHours == run.wattHours && replay.byDevice == run.byDevice)
+  precondition(replay.stats == run.stats && replay.wattHours == run.wattHours && replay.oneWh == run.oneWh && replay.twoWh == run.twoWh)
   run.samples.removeFirst()
   precondition(run.stats == replay.stats)
-  print("PASS • wall-clock reversal, calibrated energy, coverage, paired loss, device swaps, history and rolling window")
+  print("PASS • wall-clock reversal, calibrated energy, coverage, paired loss, independent output totals, history and rolling window")
 }
 
 do {
@@ -329,4 +329,39 @@ do {
   let remaining = try store.prepare()
   precondition(remaining.count == 1)
   print("PASS • migration, recovery protection, preview, compressed CSV parity, aliases, chart and ring •",original.count,packed.count)
+}
+
+do {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at:root) }
+  let store = SessionStore(root:root)
+  _ = try store.prepare()
+  func part(_ start:Int,_ end:Int) -> Session {
+    var rec = Session()
+    rec.isLive = true
+    let port = Port(volts:10,amps:1)
+    for i in start...end {
+      rec.add(Sample(time:Date(timeIntervalSince1970:Double(i)),one:port,two:port,input:port,elapsed:Double(i-start),device1:"Apple 05AC:7122",battery1:18))
+    }
+    rec.signals.append(SignalSample(time:rec.samples[0].time,dbm:-54))
+    return rec
+  }
+  let a = part(0,2200), b = part(2200,3700), c = part(3701,3702)
+  for rec in [a,b,c] { _ = try store.save(rec) }
+  let combined = try Session.merge([c,b,a])
+  precondition(combined.sampleCount == 3703 && combined.paired == 3701 && combined.skipped == 1)
+  precondition(abs(combined.wattHours-a.wattHours-b.wattHours-c.wattHours)<1e-9)
+  precondition(combined.samples[3701].interrupted == true && combined.signals.last?.interrupted == true)
+  precondition(combined.exportCSV(live:true).contains(",excluded,"))
+  precondition((try? Session.merge([a,part(10,20)])) == nil)
+  precondition((try? Session.merge([a,a])) == nil)
+  var demo = c
+  demo.isLive = false
+  precondition((try? Session.merge([a,demo])) == nil)
+  let header = try store.save(combined)
+  let stored = try store.load(header.id)
+  let history = try store.prepare()
+  precondition(header.merged == true && stored.merged == true && history.count == 4)
+  precondition(stored.sampleCount == 3703 && stored.signals.count == 3 && stored.wattHours == combined.wattHours)
+  print("PASS • chronological merge, boundary deduplication, overlap rejection, short gap, CSV and independent storage")
 }

@@ -84,6 +84,8 @@ struct SessionsPanel: View {
   @EnvironmentObject var radio: Radio
   @State private var selected = Set<UUID>()
   @State private var pending = Set<UUID>()
+  @State private var mergeIDs = Set<UUID>()
+  @State private var confirmMerge = false
   @State private var confirming = false
   private var eligible:Set<UUID> { Set(studio.history.map(\.id)).subtracting(radio.segments).filter { $0 != radio.activeArchive } }
   private func request(_ ids:Set<UUID>) {
@@ -112,12 +114,28 @@ struct SessionsPanel: View {
             Spacer()
             Button("Select All") { selected = allowed }.disabled(checked == allowed)
             Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
+            Button {
+              mergeIDs = checked
+              confirmMerge = true
+            } label: {
+              Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
+            }.disabled(checked.count < 2)
+            .confirmationDialog("Merge \(mergeIDs.count) sessions?",isPresented:$confirmMerge,titleVisibility:.visible) {
+              Button("Merge") {
+                let ids = mergeIDs
+                guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
+                studio.merge(ids) { selected.subtract(ids) }
+              }
+              Button("Cancel",role:.cancel) {}
+            } message: {
+              Text("Create a new recording in time order. Originals stay saved. Time between sessions is excluded from energy totals.")
+            }
             Button(role:.destructive) { request(checked) } label: {
               Label("Delete Selected",systemImage:"trash")
             }.disabled(checked.isEmpty)
           }.padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
         }
-      }.onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
+      }.disabled(studio.merging).onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
       .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
         Button("Delete",role:.destructive) {
           let deleting = pending.intersection(eligible)
@@ -142,7 +160,7 @@ struct HistoryRow: View {
   let remove:()->Void
   @State private var expanded = false
   var body: some View {
-    let title = entry.title(radio.names)
+    let title = (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     VStack(alignment:.leading,spacing:12) {
       HStack(spacing:14) {
         if active {
@@ -253,7 +271,7 @@ struct PreferencesPanel: View {
         Label("Diagnostics",systemImage:"stethoscope").font(.title3.bold())
       }.card()
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.16")
+        LabeledContent("Cuktech for macOS",value:"0.17")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -500,11 +518,6 @@ struct EnergySummary: View {
   @EnvironmentObject var radio: Radio
   let session: Session
   var showLive = false
-  private func name(_ raw: String) -> String {
-    if raw == "Unknown" { return "Unidentified or changing device" }
-    let d = Accessory(raw:raw)
-    return radio.names[d.code] ?? d.name
-  }
   private func item(_ label: String, _ value: String, _ ink:Color = .primary) -> some View {
     VStack(alignment:.leading,spacing:5) {
       Text(label).font(.callout).foregroundStyle(TileInk.secondary)
@@ -541,13 +554,11 @@ struct EnergySummary: View {
           Text("Output exceeds measured input. Check calibration and sampling alignment.").foregroundStyle(gold)
         }
       }
-      block("Device energy") {
-        if session.byDevice.isEmpty { Text("No energy attributed yet") }
-        ForEach(session.byDevice.keys.sorted(),id: \.self) { key in
-          LabeledContent(name(key),value:number(session.byDevice[key],3) + " Wh").monospacedDigit()
+      block("Energy by output") {
+        HStack {
+          item("OUT1",number(session.oneWh,3) + " Wh",aqua)
+          item("OUT2",number(session.twoWh,3) + " Wh",gold)
         }
-        Text("Devices with matching USB product IDs share a total across both ports.")
-          .font(.callout).foregroundStyle(TileInk.secondary)
       }
       DisclosureGroup("Sampling") {
         SamplingSummary(session:session).padding(.top,8)

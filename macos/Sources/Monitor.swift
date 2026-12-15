@@ -237,7 +237,13 @@ struct Curve:View {
   @State private var visible = true
   @State private var cache = PlotCache()
   @State private var span = 60.0
-  private var seconds: Int { Int(span.rounded()) }
+  @State private var showAll = true
+  private var seconds: Int {
+    guard session.merged == true, showAll, let start = session.samples.first?.time, let end = session.samples.last?.time else { return Int(span.rounded()) }
+    let first = min(start,session.signals.first?.time ?? start)
+    let last = max(end,session.signals.last?.time ?? end)
+    return max(1,Int(ceil(last.timeIntervalSince(first))))
+  }
   private var durationLabel: String {
     seconds % 60 == 0 ? "\(seconds/60) min" : (seconds < 60 ? "\(seconds) s" : "\(seconds/60)m \(seconds%60)s")
   }
@@ -275,7 +281,8 @@ struct Curve:View {
           Button("Export CSV",action:export).buttonStyle(.glass).disabled(session.samples.isEmpty)
             .help("Export electrical readings and accumulated energy")
         }
-        GraphRange(seconds:seconds,duration:durationLabel) { span = Double($0) }
+        if session.merged == true { Button("All") { showAll = true }.disabled(showAll) }
+        GraphRange(seconds:seconds,duration:showAll && session.merged == true ? "Full" : durationLabel) { showAll = false; span = Double($0) }
           .equatable()
       }
       if visible {

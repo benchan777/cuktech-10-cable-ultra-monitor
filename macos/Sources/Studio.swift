@@ -115,7 +115,29 @@ final class Studio: ObservableObject {
     guard demo, !session.samples.isEmpty else { return }
     if saveLive(session) { session = Session() }
   }
+  @Published private(set) var merging = false
+  func merge(_ ids:Set<UUID>, completion:@escaping ()->Void) {
+    guard !merging,ids.count>=2 else { return }
+    merging = true
+    io.async {
+      let result = Result { () -> SessionHeader in
+        var count = 0
+        let parts = try ids.map { id in
+          let part = try self.store.load(id)
+          count += part.samples.count + part.signals.count
+          guard count <= 100_000 else { throw MergeError.limit }
+          return part
+        }
+        return try self.store.save(Session.merge(parts))
+      }
+      DispatchQueue.main.async {
+        self.merging = false
+        if self.accept(result) { completion() }
+      }
+    }
+  }
   func remove(_ ids:Set<UUID>) {
+    guard !merging else { return }
     io.async {
       for id in ids {
         do {
@@ -129,7 +151,7 @@ final class Studio: ObservableObject {
   }
   func load(_ id:UUID) async throws -> Session {
     try await withCheckedThrowingContinuation { continuation in
-      io.async { continuation.resume(with:Result { try self.store.load(id) }) }
+      io.async { [store] in continuation.resume(with:Result { try store.load(id) }) }
     }
   }
   func export(_ s: Session, live: Bool = false) {
