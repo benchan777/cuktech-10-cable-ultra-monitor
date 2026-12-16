@@ -667,7 +667,7 @@ fun Home() {
                                     TextButton({ r.stop() }) {
                                         Text(if (r.scanning) "Stop" else "Disconnect")
                                     }
-                                else if (pager.currentPage != 0 || m.live.rows.isNotEmpty())
+                                else
                                     FilledTonalButton({
                                         m.monitorRequest++
                                         host.scan()
@@ -751,16 +751,17 @@ fun Connect() {
     val r = m.radio
     val host = LocalHost.current
     if (!r.running) {
-        Panel(MaterialTheme.colorScheme.primaryContainer) {
-            Text(
-                "10 Cable Ultra",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text("C2C615U  ·  2-in-1", style = MaterialTheme.typography.labelLarge)
-            Text("Power the cable and disconnect Xiaomi Home or the Mac app before scanning.")
-            Button(onClick = host::scan, modifier = full) { Text("Scan for cable") }
-            DemoButton(m)
+        Surface(
+            modifier = full,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(full.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("10 Cable Ultra · C2C615U · 2-in-1", style = MaterialTheme.typography.labelLarge)
+                Small("Power the cable and disconnect Xiaomi Home or the Mac app, then tap Scan.")
+                DemoButton(m)
+            }
         }
     } else if (r.scanning)
         Panel {

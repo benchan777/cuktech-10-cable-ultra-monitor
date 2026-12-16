@@ -19,6 +19,31 @@ class UiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun disconnectedMonitorSkipsStandbyAndRetainsRealMeasurements() {
+        val graph = ui.onNodeWithContentDescription("Collapse live graph")
+        ui.onAllNodesWithText("Scan").assertCountEquals(1)
+        ui.onNodeWithText("Scan").assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithText("Scan for cable").assertDoesNotExist()
+        ui.onNodeWithText("Last session").assertDoesNotExist()
+        graph.assertDoesNotExist()
+        fun sample(t: Long, amps: Double) = ui.runOnIdle {
+            val m = ui.activity.m
+            m.live.add(Row(1700000000000L + t, t, Port(5.0, amps), Port(0.0, 0.0), Port(20.0, 0.0)))
+            m.changed()
+        }
+        sample(0, 0.0)
+        sample(1000, 0.0)
+        ui.onNodeWithText("Combined output").assertDoesNotExist()
+        graph.assertDoesNotExist()
+        sample(2000, 0.001)
+        sample(3000, 0.0)
+        ui.onNodeWithText("Last session").assertExists()
+        ui.onNodeWithText("Combined output").assertExists()
+        graph.assertExists()
+        ui.onAllNodesWithText("Scan").assertCountEquals(1)
+    }
+
+    @Test
     fun recordingsManualSync() {
         ui.onNodeWithText("Recordings").performClick()
         ui.onNodeWithContentDescription("Sync now").assertDoesNotExist()

@@ -142,6 +142,9 @@ class Recording(
     var max = 0.0
     var gaps = 0
     var skipped = 0
+    // Keep activity visible even after the powered rows leave the live window.
+    var hasOutput = false
+        private set
     var samples = 0
     var intervals = 0
         private set
@@ -188,6 +191,7 @@ class Recording(
         }
         r.id1?.let(productLabels::add)
         r.id2?.let(productLabels::add)
+        if (r.one.w > 0 || r.two.w > 0) hasOutput = true
         samples++
         rows.add(r.copy(wh1 = wh1, wh2 = wh2))
         if (!merged && rows.size > 3600) earlier.evict(rows.removeFirst(), rows.first())

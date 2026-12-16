@@ -180,13 +180,17 @@ fun Dashboard() {
             "Storage error. Recording retained in memory. Free space and retry.",
             color = MaterialTheme.colorScheme.error,
         )
-    if (!m.demo && !r.active && (r.running || live.rows.isEmpty())) return
+    if (!m.demo && !r.active) {
+        if (r.running || live.rows.isEmpty()) return
+        // Idle detection can leave a standby trace after the last recording closes.
+        if (!live.hasOutput && m.pref("idleEnabled", true) && m.pref("idleDiscard", true)) return
+        Small("Last session")
+    }
     val last = live.rows.lastOrNull()
     val fresh = last?.takeIf { m.demo || r.active && tick() - it.tick < 15000 }
     val ratio = if (fresh == null) null else live.rolling(tick(), if (m.demo) 0 else r.ratioStart)
     val input = fresh?.input
     var reset by remember(live.id) { mutableStateOf(false) }
-    if (!m.demo && !r.active) Small("Last session")
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -252,9 +256,11 @@ fun Dashboard() {
                 repeat(2) { PortCard(it, fresh, full) }
             }
     }
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(full.padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Chart(live, onReset = { reset = true })
+    if (live.rows.isNotEmpty()) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(full.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Chart(live, onReset = { reset = true })
+            }
         }
     }
     if (reset && (m.demo || r.active))
