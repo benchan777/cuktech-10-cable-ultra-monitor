@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.26.11
+
+Saved graphs open directly from decoded measurements (#11). CSV export streams to disk, and Open CSV continues to support external files.
+
+Older recordings reuse regenerated sparkline previews across launches. Use **Settings → Storage → Clear Cache** to remove generated previews. Recordings, names and NAS settings stay intact.
+
+Automatic sync now schedules the next check when due, reducing idle wakeups. The recording format and sync intervals are unchanged.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.10. Apple has not notarized this build.
+
 ## 0.26.10
 
 Recording previews use elapsed time and keep short peaks and dips from both ports. Older previews refresh in memory as cards appear. Unrecognized USB devices show the vendor and product IDs, matching Android. Custom names take precedence.
