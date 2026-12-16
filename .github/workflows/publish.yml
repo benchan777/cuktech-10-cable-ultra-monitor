@@ -1,0 +1,23 @@
+name: Publish Android release
+on:
+  push:
+    branches: [android-333-upload]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check APK and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          sha256sum -c SHA256SUMS
+          gh release create android-v0.33.3 Cuktech-Android-0.33.3.apk --title 'Cuktech for Android 0.33.3' --latest=false --verify-tag --notes-file release.md
+          gh release download android-v0.33.3 -p '*.apk' -D "$RUNNER_TEMP"
+          cmp Cuktech-Android-0.33.3.apk "$RUNNER_TEMP/Cuktech-Android-0.33.3.apk"
