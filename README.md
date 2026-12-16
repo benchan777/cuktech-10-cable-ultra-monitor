@@ -1,218 +1,64 @@
 # CUKTECH 10 Cable Ultra Monitor
 
-**Understand your charging performance. Every watt, every port, every session.**
+Watch both charging ports live, record a full charge automatically and explore the results on your phone or Mac. Cuktech is an independent app for the **CUKTECH 10 Cable Ultra 2-in-1 (C2C615U)**.
 
-Cuktech is an independent monitoring and recording app for the **CUKTECH 10 Cable Ultra 2-in-1 (C2C615U)**, available on macOS and Android.
+**[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest)** · **[Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.3)** · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
 
-Monitor charging in real time, automatically record charging sessions, analyze power delivery and synchronize your recording library across devices.
+## Why use Cuktech alongside Mi Home?
 
-[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest) · [Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.3) · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
+Keep your cable registered in Xiaomi Home (Mi Home). Use Cuktech to see how charging changes over time, compare sessions and keep your own history.
 
-## Why use Cuktech over Mi Home?
+| What you want to know | Where to look |
+| --- | --- |
+| Did plugging in my phone slow down my laptop? | Compare OUT1 and OUT2 power before and after you connected the second device. |
+| How much energy did each device receive? | Check watt-hours for each port and the combined session total. |
+| When did fast charging slow down? | Find peak power in the graph viewer and follow the curve as charging tapers off. |
+| How much energy did the cable lose? | Compare input and output energy, conversion loss and efficiency in the session summary. |
 
-Xiaomi Home (Mi Home) provides a convenient way to manage your cable and check its charging status. Cuktech takes monitoring further with detailed charging analysis, automatic recording, historical graphs and cross-platform access to your data.
+## Recordings
 
-Ever wondered…
+Set a power threshold and an idle timeout. Recording starts when either port becomes active and stops after both go idle. Short pauses stay in the same session. For low-power accessories, you can record continuously.
 
-- How much energy did your phone receive during a full charge?
-- When did your device begin reducing its charging speed?
-- How much power is lost between the cable’s input and outputs?
-- Does connecting a second device affect charging performance?
-- How do two different chargers compare under similar conditions?
-- How much usable energy can your power bank deliver?
+Find a charge by its name or miniature power graph. Rename a session while it runs, merge completed recordings while keeping the originals, or export the readings as CSV.
 
-Cuktech gives you the measurements and tools to answer these questions.
+**macOS and Android** · Select any screenshot to enlarge it.
 
-## Features
+<p align="center">
+  <a href="docs/screenshots/mac-recordings.png"><img src="docs/screenshots/mac-recordings.png" width="57%" alt="macOS Recordings list with power graphs, per-port energy and combined totals"></a>
+  <a href="docs/screenshots/android-recordings.png"><img src="docs/screenshots/android-recordings.png" width="38%" alt="Android Recordings list showing the same sessions and their power graphs"></a>
+</p>
 
-### ⚡ Real-time monitoring
+## Graph viewer
 
-See exactly what is happening across both outputs and the cable’s input.
+Zoom into a few seconds while keeping the full session in view below. Switch between **Both**, **OUT1**, **OUT2** and **Input** without losing your place. Inspect individual readings, isolate a trace or set your own axis limits.
 
-- Individual and combined output power
-- Input power, voltage and current
-- Per-port voltage, current and wattage
-- Accumulated energy in watt-hours
-- Live conversion efficiency and power loss
-- Connected device identification and custom names
-- Battery percentages when supported
-- Bluetooth signal strength
+In this nine-minute charge, the cyan line shows power holding near 21 W while the purple line tracks accumulated energy. Both apps show the same recording.
 
-Follow charging from your Mac’s menu bar or Android’s ongoing notification without keeping the main window open.
+<p align="center">
+  <a href="docs/screenshots/mac-viewer.png"><img src="docs/screenshots/mac-viewer.png" width="70%" alt="macOS graph viewer with a power trace, cumulative energy and a tooltip for the selected sample"></a>
+  <a href="docs/screenshots/android-viewer.png"><img src="docs/screenshots/android-viewer.png" width="24%" alt="Android graph viewer showing the same charge with a sample selected at 5 minutes 35 seconds"></a>
+</p>
 
-### 📈 Interactive live graphs
+[Explore graph controls and supported CSV formats](docs/viewer/README.md)
 
-Visualize charging behavior as it happens.
+## Live monitoring and cable controls
 
-- Power, voltage, current and energy graphs
-- Simultaneous OUT1 and OUT2 monitoring
-- Adjustable time ranges and interactive zoom
-- Individual reading inspection
-- Bluetooth signal history
+- Track voltage, current, power and energy. Check battery levels when reported, and follow charging from the Mac menu bar or Android notification.
+- Review sampling coverage and see how much energy was estimated during brief gaps.
+- Adjust screen brightness, display rotation and supported charging modes. Changing modes can briefly interrupt power.
 
-Quickly identify charging fluctuations, power interruptions and changes in charging speed.
+## Storage and sync
 
-### 🔴 Automatic session recording
+Monitoring and recording work offline over Bluetooth. Recordings stay on your device unless you export them or enable optional two-way sync through Synology File Station.
 
-Cuktech can automatically detect when charging begins and ends.
-
-- Configurable activity thresholds
-- Adjustable start confirmation and idle timeout
-- Capture readings immediately before and after charging activity
-- Automatically discard idle-only recordings
-- Continuous recording mode
-- Background recording on Android
-- Automatic local saving
-- Rename recordings while charging continues
-
-Connect your device, let it charge and review the results when you’re ready.
-
-### 📊 Advanced graph viewer
-
-Explore an entire charging session or zoom into a few seconds of activity.
-
-| View | Measurements |
-|---|---|
-| Both | Individual and combined output power, energy by output and input power |
-| OUT1 | Voltage, current, power, energy, combined output power and supported battery readings |
-| OUT2 | Voltage, current, power, energy, combined output power and supported battery readings |
-| Input | Input voltage, current and power alongside individual and combined output power |
-
-The graph viewer includes the following tools.
-
-- Interactive zooming and panning
-- Adaptive graph scaling
-- A full-session overview navigator
-- Individual measurement toggles
-- Automatic, full-range and custom axis limits
-- Precise sample inspection
-- Peak power identification
-- CSV file support
-
-Adaptive scaling keeps minor electrical fluctuations in perspective while preserving access to the original measurements.
-
-[Explore the graph viewer](docs/viewer/README.md)
-
-### 🔋 Energy and efficiency analysis
-
-Understand how much energy enters the cable and how much reaches your devices.
-
-| Measurement | What it tells you |
-|---|---|
-| Session input | Total energy supplied to the cable |
-| Combined session energy | Total energy delivered across both outputs |
-| Energy by output | Energy delivered through each port |
-| Conversion loss | Difference between measured input and output energy |
-| Session efficiency | Percentage of measured input energy delivered to the outputs |
-| Coverage | How completely the charging session was captured |
-
-Cuktech also identifies estimated energy during short measurement gaps and reports excluded intervals so you can assess the quality of each recording.
-
-### 🗂️ Recording library
-
-Find past charging sessions by their names and miniature power graphs.
-
-- Automatically organized recording history
-- Custom recording names
-- Miniature charging graphs
-- Expandable session statistics
-- Multi-selection and bulk deletion
-- Merge multiple recordings while preserving the originals
-- CSV export for further analysis
-- Open previously exported CSV files
-
-Review a recording even while the current charging session continues.
-
-### ☁️ Cross-device synchronization
-
-Record a charging session on Android and analyze it later on your Mac.
-
-Optional two-way synchronization through **Synology File Station** keeps your recording library consistent across devices.
-
-- Automatic and manual synchronization
-- Synchronization of completed recordings and their names
-- Synchronized deletions
-- Offline operation with automatic catch-up
-- Authentication expiry notifications
-- NAS metadata cleanup
-
-Your recordings remain on your own devices and your own NAS. **Deleting a synced recording also removes it from the NAS and other connected devices on their next sync.**
-
-### 🎛️ Cable settings
-
-Manage supported cable settings directly from the app.
-
-- Safe charging for each output
-- UFCS charging controls
-- SCP charging controls on OUT2
-- Screen display controls
-- Adjustable screen brightness
-- Display rotation interval
-
-Available settings depend on cable firmware. Changing charging modes may briefly interrupt power delivery.
-
-### 🔒 Local-first and private
-
-Cuktech communicates directly with your cable over Bluetooth.
-
-- No Xiaomi account login within Cuktech
-- No additional cloud account required
-- Offline monitoring and recording
-- Local recording storage
-- Secure credential storage
-- Optional synchronization through your own NAS
-- No subscription required
-
-You remain in control of your charging history.
-
-## Designed for macOS and Android
-
-Both apps share the same core monitoring, recording and analysis capabilities while following their respective platform’s design conventions.
-
-| macOS | Android |
-|---|---|
-| Liquid Glass interface | Material You interface |
-| Menu bar monitoring | Ongoing monitoring notification |
-| Mouse and trackpad graph controls | Touch and pinch-to-zoom controls |
-| Keyboard shortcuts | Touch-optimized recording management |
-| Desktop recording analysis | Background mobile recording |
-| System, light and dark themes | Dynamic colors, light and dark themes |
+Record on Android and review completed sessions on your Mac. Names and deletions sync too. **Deleting a synced recording removes it from the NAS and other devices on their next sync.**
 
 ## Getting started
 
-### Requirements
+You’ll need **Android 12 or later** or **an Apple silicon Mac running macOS 27.2.1 or later**. Mac builds are self-signed and have not been notarized by Apple.
 
-| Requirement | Details |
-|---|---|
-| Cable | CUKTECH 10 Cable Ultra 2-in-1 |
-| Model | C2C615U |
-| macOS | Apple silicon, macOS 27.2.1 or later |
-| Android | Android 12 or later |
-| Connection | Bluetooth |
-| Authentication | Existing 24-character cable authentication token |
+1. Power the cable and disconnect Mi Home or any other app using its Bluetooth connection. Leave the cable registered.
+2. Open Cuktech, choose **Scan** and select your cable.
+3. Enter or import your private 24-character cable token. Keep it secret. Cuktech connects directly without your Xiaomi account password.
 
-### Connecting your cable
-
-1. Download and install Cuktech for your device.
-2. Keep your cable registered in Mi Home.
-3. Power the cable and disconnect Mi Home or any other app currently connected to it.
-4. Open Cuktech and select **Scan**.
-5. Select your cable and enter or import its authentication token.
-6. Connect a device and begin monitoring.
-
-Your cable’s authentication token is private. Never share it publicly.
-
-## Downloads
-
-| Platform | Download |
-|---|---|
-| macOS | [Download for Mac](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest) |
-| Android | [Download APK](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.3) |
-
-Mac releases are self-signed and have not been notarized by Apple.
-
-## Disclaimer
-
-Cuktech is an independent project and is not affiliated with, endorsed by or sponsored by CUKTECH or Xiaomi.
-
-Measurements are based on data reported by the cable. Results may vary with firmware, connected devices and measurement availability.
+Cuktech is independent of CUKTECH and Xiaomi. Measurements come from the cable and may vary with firmware and connected devices.
