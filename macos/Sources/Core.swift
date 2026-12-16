@@ -622,6 +622,13 @@ struct GraphRow:Identifiable {
   var id:Date { time }
 }
 struct GraphWindow {
+  // Use exact endpoints so the first and last labels can face into the plot.
+  var timeTicks:[Date] {
+    let duration = end.timeIntervalSince(start)
+    guard duration >= 4 else { return [start,end] }
+    return [start] + (1...3).map { start.addingTimeInterval(duration * Double($0) / 4) } + [end]
+  }
+
   let rows:[GraphRow]
   let bounds:ClosedRange<Double>
   let start:Date

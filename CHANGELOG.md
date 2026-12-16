@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.26.22
+
+- Cable settings now shows a neutral availability count and uses less vertical space. Connection errors and cable confirmations remain visible.
+- Display controls align on the right. The brightness slider has a smooth track and still applies whole percentages.
+- The graph aligns its first and last timestamps inward to keep them readable at the edges.
+- Monitor cards use narrower margins, with the native scrollbar at the window edge.
+
 ## 0.26.21
 
 - OUT1 and OUT2 now show power above energy on the left, with green voltage and amber current aligned on the right.

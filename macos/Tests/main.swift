@@ -248,6 +248,14 @@ do {
   let wh = GraphWindow(restored,.energy,seconds:60)
   let volts = GraphWindow(restored,.voltage,seconds:300)
   let amps = GraphWindow(restored,.current,seconds:900)
+  for plot in [watts,volts,amps,GraphWindow(restored,.power,seconds:10)] {
+    let ticks = plot.timeTicks
+    precondition(ticks.count == 5 && ticks.first == plot.start && ticks.last == plot.end)
+    precondition(ticks[2].timeIntervalSince(plot.start) == plot.end.timeIntervalSince(plot.start) / 2)
+  }
+  let emptyPlot = GraphWindow(Session(window:true),.power,seconds:0)
+  precondition(emptyPlot.timeTicks == [emptyPlot.start,emptyPlot.end])
+  print("PASS • graph axis endpoints, midpoint and short All range")
   let dbm = GraphWindow(restored,.signal,seconds:60)
   precondition(watts.rows.count == 61 && watts.rows.last?.one == 24 && watts.rows.last?.two == 5)
   precondition(abs(wh.rows.first!.one - 0.4) < 1e-10 && wh.rows.last?.two == log.twoWh)

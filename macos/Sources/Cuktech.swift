@@ -210,10 +210,11 @@ struct Dashboard: View {
             VStack(alignment: .leading, spacing: 18) {
               notices
               if studio.page == .monitor { Monitor() } else { PreferencesPanel() }
-            }.padding(.top,10).padding(.bottom,20).padding(.horizontal,1)
+            }.padding(.top,10).padding(.bottom,20)
+              .padding(.horizontal,studio.page == .monitor ? 12 : 1)
           }.id(studio.page)
           .clipped()
-          .padding(.horizontal,24)
+          .padding(.horizontal,studio.page == .monitor ? 0 : 24)
           .scrollEdgeEffectHidden(true,for:.top)
           .onChange(of: studio.revealSync, initial: true) { _, reveal in
             if reveal {
@@ -237,7 +238,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.21").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.22").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

@@ -627,7 +627,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.21")
+        LabeledContent("Cuktech for macOS",value:"0.26.22")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -829,7 +829,7 @@ struct LiveControls: View {
       }.padding(.bottom,7)
   }
   private var charging: some View {
-    Grid(horizontalSpacing:16,verticalSpacing:8) {
+    Grid(horizontalSpacing:16,verticalSpacing:4) {
       GridRow {
         Text("Charging mode").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
           .gridColumnAlignment(.leading)
@@ -857,7 +857,7 @@ struct LiveControls: View {
     }.controlSize(.small)
   }
   private var display:some View {
-    VStack(alignment:.leading,spacing:10) {
+    VStack(alignment:.leading,spacing:7) {
       Label("Display",systemImage:"display").font(.headline)
       toggle("Screen display", .display)
       Group {
@@ -865,7 +865,8 @@ struct LiveControls: View {
           HStack {
             settingLabel("Brightness",.brightness)
             Image(systemName:"sun.min").accessibilityHidden(true)
-            Slider(value:$level,in:10...100,step:1).accessibilityLabel("Brightness")
+            Slider(value:Binding(get:{ level },set:{ level = $0.rounded() }),in:10...100)
+              .accessibilityLabel("Brightness").accessibilityValue("\(Int(level))%")
             Image(systemName:"sun.max").accessibilityHidden(true)
             Text("\(Int(level))%").foregroundStyle(aqua).bold().readingColumn(48)
             Button("Apply") { apply(.brightness,Int(level)) }.disabled(current == Int(level) || !writable(.brightness))
@@ -874,15 +875,23 @@ struct LiveControls: View {
           .frame(height:26)
         } else { LabeledContent("Brightness", value: "—").frame(height:26) }
         if shown(.lock) == 1, let page = shown(.page) {
-          Picker(selection: Binding(get: {page}, set: {apply(.page,$0)})) {
-            Text("Main").tag(0)
-            Text("OUT1 + OUT2").tag(1)
-          } label: { settingLabel("Screen",.page) }.pickerStyle(.segmented).disabled(!writable(.page) || !writable(.lock))
+          HStack {
+            settingLabel("Screen",.page)
+            Spacer()
+            Picker("Screen",selection: Binding(get: {page}, set: {apply(.page,$0)})) {
+              Text("Main").tag(0)
+              Text("OUT1 + OUT2").tag(1)
+            }.labelsHidden().pickerStyle(.segmented).fixedSize().disabled(!writable(.page) || !writable(.lock))
+          }
         } else if let interval = shown(.interval) {
-          Picker(selection: Binding(get: {interval}, set: {apply(.interval,$0)})) {
-            if interval == 0 { Text("Off").tag(0) }
-            ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
-          } label: { settingLabel("Rotation interval",.interval) }.pickerStyle(.segmented).disabled(shown(.lock) == 1 || !writable(.interval))
+          HStack {
+            settingLabel("Rotation interval",.interval)
+            Spacer()
+            Picker("Rotation interval",selection: Binding(get: {interval}, set: {apply(.interval,$0)})) {
+              if interval == 0 { Text("Off").tag(0) }
+              ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
+            }.labelsHidden().pickerStyle(.segmented).fixedSize().disabled(shown(.lock) == 1 || !writable(.interval))
+          }
         }
         if shown(.lock) != nil { toggle("Interface lock", .lock) }
       }.disabled(studio.demo && !studio.controls.display)
@@ -890,18 +899,17 @@ struct LiveControls: View {
   }
   private var status:some View {
     let count = Property.settings.filter { writable($0) }.count
-    let total = Property.settings.count
     return HStack(spacing:6) {
       if busy { ProgressView().controlSize(.small) }
-      else { Circle().fill(count == total ? Color.green : Color.orange).frame(width:7,height:7) }
-      Text(studio.demo ? "Demo" : "\(count) of \(total) available").monospacedDigit()
+      else { Image(systemName:"info.circle").accessibilityHidden(true) }
+      Text(studio.demo ? "Demo" : "\(count) setting\(count == 1 ? "" : "s") available").monospacedDigit()
     }.foregroundStyle(TileInk.secondary).fixedSize()
   }
   var body:some View {
     if !expanded {
       CollapsedMonitorCard(title:"Cable settings",expanded:$expanded) { status }
     } else {
-      VStack(alignment:.leading,spacing:12) {
+      VStack(alignment:.leading,spacing:8) {
         HStack(spacing:9) {
           CollapseMonitorCard(title:"Cable settings",expanded:$expanded)
           Label("Cable settings",systemImage:"slider.horizontal.3").font(.headline)
@@ -919,7 +927,7 @@ struct LiveControls: View {
           .font(.callout).foregroundStyle(TileInk.secondary)
         charging.disabled(busy)
         display.disabled(busy)
-      }.card()
+      }.card(verticalPadding:12)
     }
   }
 }

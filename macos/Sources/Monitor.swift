@@ -419,7 +419,16 @@ struct MeasurementPlot:View,Equatable {
           }
         }
       }
-    }.chartXAxis { AxisMarks(values:.automatic(desiredCount:5)) { AxisValueLabel(format:.dateTime.hour().minute().second()) } }
+    }.chartXAxis {
+      AxisMarks(values:window.timeTicks) { mark in
+        if let tick = mark.as(Date.self) {
+          let anchor:UnitPoint = tick == window.start ? .topLeading : (tick == window.end ? .topTrailing : .top)
+          AxisValueLabel(anchor:anchor) {
+            Text(tick,format:.dateTime.hour().minute().second()).fixedSize()
+          }
+        }
+      }
+    }
     .chartOverlay { proxy in
       GeometryReader { geo in
         Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
