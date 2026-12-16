@@ -219,9 +219,15 @@ class UiTest {
                     unit.color
                 }
         Assert.assertNotEquals(colors[2], colors[3])
+        fun readingBounds(label: String) =
+            ui.onAllNodesWithText(label, useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+        val volts = readingBounds("5.0 V")
+        Assert.assertTrue(readingBounds("5.0 W").right <= volts.left)
+        Assert.assertEquals(volts.right, readingBounds("1.00 A").right, 1f)
+        Assert.assertTrue(volts.bottom <= readingBounds("1.00 A").top)
         for ((voltage, current) in
             listOf("5.0 V" to "1.00 A", "20.0 V" to "5.00 A", "22.00 V" to "5.00 A")) {
-            for ((text, align) in listOf(voltage to TextAlign.Start, current to TextAlign.End)) {
+            for ((text, align) in listOf(voltage to (if (voltage == "22.00 V") TextAlign.Start else TextAlign.End), current to TextAlign.End)) {
                 val layouts = mutableListOf<TextLayoutResult>()
                 ui.onAllNodesWithText(text, useUnmergedTree = true)[0].performSemanticsAction(
                     SemanticsActions.GetTextLayoutResult

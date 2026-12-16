@@ -137,6 +137,36 @@ class RecordingTest {
     }
 
     @Test
+    fun liveNotification() = checkLiveNotification()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun liveNotificationDark() = checkLiveNotification()
+
+    private fun checkLiveNotification() {
+        val app = m
+        val controller = startRecording()
+        val last = app.live.rows.last()
+        app.add(last.copy(time = last.time + 1000, tick = last.tick + 1000))
+        val notice = app.notification()
+        assertEquals("15.0 W combined", notice.extras.getString(android.app.Notification.EXTRA_TITLE))
+        assertEquals("Recording · 1s", notice.extras.getString(android.app.Notification.EXTRA_SUB_TEXT))
+        val expanded = notice.bigContentView.apply(app, android.widget.FrameLayout(app))
+        fun text(id: Int) = expanded.findViewById<android.widget.TextView>(id).text.toString()
+        assertEquals("15.0 W combined", text(R.id.live_power))
+        assertEquals("OUT1 10.0 W", text(R.id.live_one))
+        assertEquals("OUT2 5.0 W", text(R.id.live_two))
+        assertEquals("0.004 Wh", text(R.id.live_energy))
+        assertNull(app.notification(true).bigContentView)
+        app.live.rows.clear()
+        app.live.rows.add(last.copy(tick = tick() - 15001))
+        assertEquals("Waiting for fresh readings", app.notificationText().message)
+        assertNull(app.notification().bigContentView)
+        app.radio.stop()
+        controller.destroy()
+    }
+
+    @Test
     fun notificationOnlyUpdatesForVisibleChanges() {
         val app = m
         val controller = startRecording()

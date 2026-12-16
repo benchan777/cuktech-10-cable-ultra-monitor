@@ -587,23 +587,31 @@ class Monitor : Application() {
         handler.postDelayed(monitorPulse, 1000)
     }
 
-    fun notificationText(loss: Boolean = false): Pair<String, String> {
-        val r = live.rows.lastOrNull()?.takeIf { radio.active && tick() - it.tick < 15000 }
-        val msg =
-            if (loss) "Bluetooth connection lost"
-            else if (r == null && radio.active && live.rows.isNotEmpty())
-                "Waiting for fresh readings"
-            else if (r == null) radio.state
-            else if (!gate.active || gate.remaining != null) activityLabel
-            else "OUT1 ${r.one.w.f()} W   •   OUT2 ${r.two.w.f()} W   •   ${live.total.f(3)} Wh"
-        return (if (r == null || loss) "Cuktech" else "Cuktech · ${r.w.f()} W") to msg
+    data class Notice(val title: String, val message: String, val readings: LiveValues? = null)
+
+    data class LiveValues(val one: String, val two: String, val energy: String, val duration: String)
+
+    fun notificationText(loss: Boolean = false): Notice {
+        if (loss) return Notice("Cuktech", "Bluetooth connection lost")
+        val r = live.rows.lastOrNull()
+        if (!radio.active || r == null) return Notice("Cuktech", radio.state)
+        if (tick() - r.tick >= 15000) return Notice("Cuktech", "Waiting for fresh readings")
+        val title = "${r.w.f()} W combined"
+        if (!gate.active || gate.remaining != null) return Notice(title, activityLabel)
+        val values = LiveValues(
+            "OUT1 ${r.one.w.f()} W",
+            "OUT2 ${r.two.w.f()} W",
+            "${live.total.f(3)} Wh",
+            recordingDuration(live.seconds),
+        )
+        return Notice(title, "${values.one} · ${values.two} · ${values.energy}", values)
     }
 
     fun notification(
         loss: Boolean = false,
-        content: Pair<String, String> = notificationText(loss),
+        content: Notice = notificationText(loss),
     ): Notification {
-        val (title, msg) = content
+        val (title, msg, readings) = content
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val view =
             Intent(this, MainActivity::class.java)
@@ -618,6 +626,19 @@ class Monitor : Application() {
             .setOngoing(!loss)
             .setContentIntent(PendingIntent.getActivity(this, 1, view, flags))
             .apply {
+                if (readings != null) {
+                    setShowWhen(false)
+                    setSubText("Recording · ${readings.duration}")
+                    setStyle(Notification.DecoratedCustomViewStyle())
+                    setCustomBigContentView(
+                        android.widget.RemoteViews(packageName, R.layout.live_recording).apply {
+                            setTextViewText(R.id.live_power, title)
+                            setTextViewText(R.id.live_energy, readings.energy)
+                            setTextViewText(R.id.live_one, readings.one)
+                            setTextViewText(R.id.live_two, readings.two)
+                        }
+                    )
+                }
                 if (!loss)
                     addAction(
                         Notification.Action.Builder(
@@ -647,7 +668,7 @@ class CableService : Service() {
     var recovering by mutableStateOf(false)
         private set
 
-    private var lastNotification: Pair<String, String>? = null
+    private var lastNotification: Monitor.Notice? = null
 
     fun refreshNotification(): Boolean {
         val text = m.notificationText()

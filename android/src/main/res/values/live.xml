@@ -1,0 +1,20 @@
+<resources>
+    <color name="live_one_background">#1A009E98</color>
+    <color name="live_two_background">#1AE99F22</color>
+    <color name="live_one">#006965</color>
+    <color name="live_two">#835000</color>
+    <color name="live_energy">#6735A2</color>
+    <style name="LiveValue">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">16sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+</resources>

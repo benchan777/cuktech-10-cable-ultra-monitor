@@ -69,8 +69,7 @@ fun Reading(
 @Composable fun scaled(n: Int) = with(LocalDensity.current) { n.sp.toDp() }
 
 @Composable
-private fun Electrical(port: Port?, digits: Int, style: TextStyle, input: Boolean = false) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+private fun InputElectrical(port: Port?, style: TextStyle) {
     val numeric =
         style.copy(
             fontWeight = FontWeight.SemiBold,
@@ -82,17 +81,17 @@ private fun Electrical(port: Port?, digits: Int, style: TextStyle, input: Boolea
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        listOf(port?.v?.f(digits) to "V", port?.a?.f(2) to "A").forEachIndexed {
+        listOf(port?.v?.f(2) to "V", port?.a?.f(2) to "A").forEachIndexed {
             index,
             (number, unit) ->
-            val tint = if (!input) numeric.color else if (index == 0) voltageInk() else currentInk()
+            val tint = if (index == 0) voltageInk() else currentInk()
             BasicText(
                 buildAnnotatedString {
                     append(number ?: "—")
                     append(" ")
                     withStyle(
                         SpanStyle(
-                            color = if (input) tint else muted,
+                            color = tint,
                             fontWeight = FontWeight.Medium,
                         )
                     ) {
@@ -124,6 +123,7 @@ private fun Wattage(
     style: TextStyle,
     color: Color = MaterialTheme.colorScheme.onSurface,
     unitColor: Color = color,
+    modifier: Modifier = full,
 ) {
     val label = buildAnnotatedString {
         if (watts == null) append("—")
@@ -135,7 +135,7 @@ private fun Wattage(
     }
     BasicText(
         label,
-        full,
+        modifier,
         style =
             style.copy(
                 color = color,
@@ -218,7 +218,7 @@ fun Dashboard() {
                     "Input",
                     input?.w,
                     "Voltage / Current",
-                    { Electrical(input, 2, MaterialTheme.typography.titleMedium, input = true) },
+                    { InputElectrical(input, MaterialTheme.typography.titleMedium) },
                     inputInk(),
                 )
             }
@@ -345,9 +345,20 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
                         )
                     }
             }
-            Wattage(p?.w, MaterialTheme.typography.headlineSmall, unitColor = c)
-            Electrical(p, 1, MaterialTheme.typography.bodySmall)
-            Reading(wh.f(3) + " Wh", full, MaterialTheme.typography.titleMedium, c, TextAlign.Start)
+            val electrical = MaterialTheme.typography.labelLarge
+            val slot = scaled(49)
+            Row(full, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Wattage(p?.w, MaterialTheme.typography.headlineSmall, unitColor = c,
+                    modifier = Modifier.weight(1f).alignByBaseline())
+                Reading("${p?.v?.f() ?: "—"} V", Modifier.width(slot).alignByBaseline(),
+                    electrical, voltageInk())
+            }
+            Row(full, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Reading(wh.f(3) + " Wh", Modifier.weight(1f).alignByBaseline(),
+                    MaterialTheme.typography.titleMedium, c, TextAlign.Start)
+                Reading("${p?.a?.f(2) ?: "—"} A", Modifier.width(slot).alignByBaseline(),
+                    electrical, currentInk())
+            }
             Row(full.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (id != null)
                     Reading(

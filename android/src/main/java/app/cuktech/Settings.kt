@@ -112,21 +112,59 @@ fun History(scroll: LazyListState) {
     androidx.activity.compose.BackHandler(enabled = selecting) { cancelSelection() }
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         if (!selecting) {
-            Line {
-                Title("Recordings · ${files.size}", Modifier.weight(1f))
-                if (sync.enabled) {
-                    IconButton({
-                        if (sync.trusted) {
-                            requested = true
-                            sync.manual("")
-                        } else prompt = !prompt
-                    }, enabled = available) {
-                        if (sync.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(painterResource(R.drawable.sync_arrows), "Sync now")
+            BoxWithConstraints(full) {
+                val title = "Recordings · ${files.size}"
+                val scheme = MaterialTheme.colorScheme
+                val select = { prompt = false; renameId = null; selecting = true }
+                val canSelect = eligible.isNotEmpty()
+                val titleStyle = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+                val titleWidth = measure.measure(title, titleStyle, softWrap = false).size.width
+                val labels = if (canSelect) listOf("Open CSV", "Select") else listOf("Open CSV")
+                val buttonWidth = labels.sumOf {
+                    measure.measure(it, MaterialTheme.typography.labelLarge, softWrap = false).size.width
+                }
+                val padding = (if (sync.enabled) 48 else 0) + (if (canSelect) 52 else 20)
+                val compact = titleWidth + buttonWidth + with(androidx.compose.ui.platform.LocalDensity.current) {
+                    (padding + 24).dp.roundToPx()
+                } > constraints.maxWidth
+                Row(full.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val iconSpace = 48.dp * ((if (sync.enabled) 1 else 0) + labels.size)
+                    Text(title, Modifier.widthIn(max = (this@BoxWithConstraints.maxWidth - iconSpace).coerceAtLeast(0.dp)), style = titleStyle,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sync.enabled) {
+                        IconButton({
+                            if (sync.trusted) {
+                                requested = true
+                                sync.manual("")
+                            } else prompt = !prompt
+                        }, enabled = available, colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.primary)) {
+                            if (sync.busy) CircularProgressIndicator(
+                                Modifier.size(18.dp).semantics { contentDescription = "Syncing" },
+                                color = scheme.primary, strokeWidth = 2.dp)
+                            else Icon(painterResource(R.drawable.sync_arrows), "Sync now", Modifier.size(18.dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (compact) {
+                        IconButton({ host.openCsv() }) {
+                            Icon(painterResource(R.drawable.open_folder), "Open CSV", Modifier.size(20.dp), scheme.primary)
+                        }
+                        if (canSelect) FilledTonalIconButton(select) {
+                            Icon(painterResource(R.drawable.select_recording), "Select", Modifier.size(20.dp))
+                        }
+                    } else {
+                        TextButton({ host.openCsv() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Icon(painterResource(R.drawable.open_folder), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open CSV", maxLines = 1)
+                        }
+                        if (canSelect) FilledTonalButton(select, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                            Text("Select", maxLines = 1)
+                        }
                     }
                 }
-                TextButton({ host.openCsv() }) { Text("Open CSV") }
-                if (eligible.isNotEmpty()) TextButton({ prompt = false; renameId = null; selecting = true }) { Text("Select") }
             }
         } else {
             val editing = renameId != null && selected.singleOrNull() == renameId
@@ -134,11 +172,14 @@ fun History(scroll: LazyListState) {
             val bulkLabel = if (all) "Deselect all" else "Select all"
             val toggleAll: () -> Unit = { chosen = if (all) emptySet() else eligible }
             BoxWithConstraints(full) {
-                val overflow = maxWidth < 144.dp + scaled(136)
+                val overflow = maxWidth < 144.dp + scaled(154)
                 val count = "${selected.size} of ${files.size} selected"
-                Row(full, verticalAlignment = Alignment.CenterVertically) {
+                Row(full.heightIn(min = 48.dp).background(
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    RoundedCornerShape(16.dp),
+                ), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ cancelSelection() }) {
-                        Icon(Icons.Default.Close, "Exit selection")
+                        Icon(Icons.Default.Close, "Exit selection", Modifier.size(20.dp))
                     }
                     BoxWithConstraints(Modifier.weight(1f)) {
                         val style = MaterialTheme.typography.titleMedium
@@ -190,7 +231,7 @@ fun History(scroll: LazyListState) {
                                 Text(bulkLabel)
                             }
                             if (selected.size >= 2)
-                                TextButton(
+                                FilledTonalButton(
                                     { mergeRequest = selected },
                                     enabled = !m.merging,
                                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -200,7 +241,8 @@ fun History(scroll: LazyListState) {
                         }
                         if (selected.size == 1)
                             IconButton({ renameId = selected.single() }, enabled = !m.merging) {
-                                Icon(Icons.Default.Edit, "Rename")
+                                Icon(painterResource(R.drawable.edit_recording), "Rename", Modifier.size(20.dp),
+                                    if (m.merging) LocalContentColor.current else MaterialTheme.colorScheme.primary)
                             }
                         IconButton(
                             { confirm = true },
@@ -210,7 +252,7 @@ fun History(scroll: LazyListState) {
                                     contentColor = MaterialTheme.colorScheme.error
                                 ),
                         ) {
-                            Icon(Icons.Default.Delete, "Delete")
+                            Icon(painterResource(R.drawable.delete_recording), "Delete", Modifier.size(20.dp))
                         }
                     }
                 }
