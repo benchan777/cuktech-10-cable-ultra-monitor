@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.23
+
+- Monitor, Recordings and Settings share 12-point side margins and 16-point gaps between cards. Native scrollbars sit at the window edge.
+- Settings cards expand to the available width, and switches align along the right edge.
+- Display and Settings switches use the smaller charging control size. Recording selection checkboxes and graph timestamps are unchanged.
+
 ## 0.26.22
 
 - Cable settings now shows a neutral availability count and uses less vertical space. Connection errors and cable confirmations remain visible.

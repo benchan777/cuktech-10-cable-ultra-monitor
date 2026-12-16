@@ -214,7 +214,7 @@ struct SessionsPanel<Notices: View>: View {
           }
         }
     } else {
-      LazyVStack(spacing:8) {
+      LazyVStack(spacing:PageLayout.cardSpacing) {
         let current = radio.activeArchive
         ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
           HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
@@ -254,14 +254,14 @@ struct SessionsPanel<Notices: View>: View {
       if !studio.history.isEmpty {
         actions(allowed:allowed, checked:checked)
           .disabled(locked)
-          .padding(.horizontal,25).padding(.top,10).padding(.bottom,8)
+          .padding(.horizontal,PageLayout.margin).padding(.top,10).padding(.bottom,8)
           .background(surface.ignoresSafeArea(edges:.top))
       }
       ScrollView {
-        VStack(alignment:.leading,spacing:18) {
+        VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
           notices()
           recordings(allowed:allowed, checked:checked)
-        }.padding(.horizontal,25).padding(.top,8).padding(.bottom,20)
+        }.padding(.horizontal,PageLayout.margin).padding(.top,8).padding(.bottom,20)
       }
       .overlayPreferenceValue(RecordingHitRegions.self) { regions in
         if !locked {
@@ -559,6 +559,15 @@ private struct RenamePanel:View {
 }
 
 
+// Keep the native switch and its label together for keyboard and VoiceOver users.
+struct SettingsSwitchStyle: ToggleStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    Toggle(isOn: configuration.$isOn) {
+      configuration.label.font(.body).frame(maxWidth: .infinity, alignment: .leading)
+    }.toggleStyle(.switch).controlSize(.small)
+  }
+}
+
 struct PreferencesPanel: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
@@ -579,7 +588,7 @@ struct PreferencesPanel: View {
     }.card()
   }
   var body: some View {
-    VStack(alignment:.leading,spacing:14) {
+    VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
       section("Recording activity","waveform") { IdleSettings() }
       section("Recording sync","externaldrive.connected.to.line.below") { SyncPanel(model:studio.sync) }.id("nas.settings")
       section("Appearance","display") {
@@ -619,7 +628,7 @@ struct PreferencesPanel: View {
             }
           }
 
-      }.toggleStyle(.switch)
+      }.toggleStyle(SettingsSwitchStyle())
       devicePanel
       section("Diagnostics","wrench.and.screwdriver") {
         DisclosureGroup("Connection log and checks",isExpanded:$logs) {
@@ -627,7 +636,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.22")
+        LabeledContent("Cuktech for macOS",value:"0.26.23")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -637,7 +646,7 @@ struct PreferencesPanel: View {
         }
         #endif
       }
-    }.frame(maxWidth:780).frame(maxWidth:.infinity)
+    }.frame(maxWidth:.infinity)
   }
   private var devicePanel:some View {
     section("Device","cable.connector") {
@@ -766,6 +775,7 @@ struct AccessPanel: View {
         }
         Text("Cuktech works locally. It cannot retrieve a token from your Xiaomi account.").font(.caption)
         Toggle("Save verified key in Keychain and reuse on reconnect", isOn: $remember)
+          .toggleStyle(SettingsSwitchStyle())
       }
     }.card().onDisappear { secret = "" }
   }
@@ -809,7 +819,7 @@ struct LiveControls: View {
       Spacer()
       if let value = shown(key) {
         Toggle(title,isOn:Binding(get:{ value == 1 },set:{ apply(key,$0 ? 1 : 0) }))
-          .labelsHidden().accessibilityLabel(title).disabled(!writable(key))
+          .labelsHidden().controlSize(.small).accessibilityLabel(title).disabled(!writable(key))
       } else { Text("—").foregroundStyle(TileInk.secondary) }
     }.frame(height:24)
   }
@@ -1059,7 +1069,7 @@ private struct IdleSettings: View {
       .font(.callout.weight(.medium)).foregroundStyle(aqua)
     Toggle(isOn:$enabled) {
       SettingTitle("Automatic idle detection",enabled ? "Record charging activity and skip long idle periods." : "Record continuously, including idle periods.")
-    }.toggleStyle(.switch)
+    }.toggleStyle(SettingsSwitchStyle())
     if enabled {
       Divider()
       ActivityMenu(option:.threshold,value:$threshold,detail:"Either output can start a recording.")
@@ -1072,7 +1082,7 @@ private struct IdleSettings: View {
         ? "Live recording stops at the idle timeout."
         : "Keep readings after the last active sample.")
       Divider()
-      Toggle(isOn:$discard) { SettingTitle("Discard idle-only recordings","Skip recordings that never reach confirmed activity.") }.toggleStyle(.switch)
+      Toggle(isOn:$discard) { SettingTitle("Discard idle-only recordings","Skip recordings that never reach confirmed activity.") }.toggleStyle(SettingsSwitchStyle())
     }
   }
 }

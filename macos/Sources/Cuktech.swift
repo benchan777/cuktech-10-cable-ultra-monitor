@@ -1,6 +1,11 @@
 import AppKit
 import UserNotifications
 
+enum PageLayout {
+  static let margin: CGFloat = 12
+  static let cardSpacing: CGFloat = 16
+}
+
 private final class AlertRouter: NSObject, UNUserNotificationCenterDelegate {
   static let shared = AlertRouter()
   @MainActor var openSync: (() -> Void)?
@@ -207,14 +212,13 @@ struct Dashboard: View {
       } else {
         ScrollViewReader { proxy in
           ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: PageLayout.cardSpacing) {
               notices
               if studio.page == .monitor { Monitor() } else { PreferencesPanel() }
             }.padding(.top,10).padding(.bottom,20)
-              .padding(.horizontal,studio.page == .monitor ? 12 : 1)
+              .padding(.horizontal,PageLayout.margin)
           }.id(studio.page)
           .clipped()
-          .padding(.horizontal,studio.page == .monitor ? 0 : 24)
           .scrollEdgeEffectHidden(true,for:.top)
           .onChange(of: studio.revealSync, initial: true) { _, reveal in
             if reveal {
@@ -238,7 +242,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.22").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.23").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

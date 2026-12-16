@@ -473,7 +473,7 @@ struct Monitor: View {
   var body: some View {
     let session = studio.demo ? studio.session : radio.live
     let last = studio.demo ? session.samples.last : radio.output
-    VStack(spacing: 16) {
+    VStack(spacing: PageLayout.cardSpacing) {
       HStack(spacing: 16) {
         metric("Combined output", number(last?.total), Ink.output, watts:true)
         Divider()

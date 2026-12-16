@@ -527,6 +527,7 @@ struct SyncPanel: View {
           controls
         } else {
           Toggle("Remember connection in Keychain", isOn: $remember)
+            .toggleStyle(SettingsSwitchStyle())
           Text(
             "Test creates, verifies and deletes a temporary file. Remember this connection to enable sync."
           ).font(.caption)
@@ -605,7 +606,7 @@ struct SyncPanel: View {
           }
           Spacer()
           Toggle("Automatic sync", isOn: $model.automatic)
-            .labelsHidden().toggleStyle(.switch).disabled(!model.trusted)
+            .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(!model.trusted)
             .onChange(of: model.automatic) { model.restartChecks() }
         }
       } else {
