@@ -633,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.28")
+        LabeledContent("Cuktech for macOS",value:"0.26.29")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -1047,7 +1047,7 @@ private struct IdleSettings: View {
   @AppStorage("idleBefore") private var before = 5.0
   @AppStorage("idleAfter") private var after = 5.0
   var body:some View {
-    Text(enabled ? "\(threshold.formatted(.number.precision(.fractionLength(2...3)))) W threshold · \(recordingTime(timeout)) idle timeout" : "Continuous recording")
+    Text(enabled ? "\(threshold.formatted(.number.precision(.fractionLength(2...3)))) W threshold · \(recordingDuration(timeout)) idle timeout" : "Continuous recording")
       .font(.callout.weight(.medium)).foregroundStyle(aqua)
     Toggle(isOn:$enabled) {
       SettingTitle("Automatic idle detection",enabled ? "Record charging activity and skip long idle periods." : "Record continuously, including idle periods.")
@@ -1097,7 +1097,7 @@ private struct ActivityMenu: View {
 
   private func display(_ v:Double) -> String {
     if option == .threshold { return v.formatted(.number.precision(.fractionLength(2...3))) + " W" }
-    return option == .timeout || v >= 60 ? recordingTime(v) : String(Int(v)) + " s"
+    return recordingDuration(v)
   }
   private func edit() {
     draft = option == .threshold ? String(value) : String(Int(value))

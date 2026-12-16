@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.28 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.29 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -67,6 +67,10 @@ You can now rename a recording while it is in progress. Click the pencil beside 
 Each row shows its duration beside the date. Double-click anywhere on a recording card outside its controls to expand or collapse it. This includes the output readings, sample count, empty space and expanded chart. Checkboxes and action buttons respond independently. The disclosure arrow also works with a single click. Right-click a completed recording or use the checkboxes and press ⌘R to rename one, ⇧⌘M to merge several or ⌘Delete to request deletion.
 
 Choose **Save** to apply your title. Names appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
+
+- **Both** opens single-output sessions with the active port’s power and energy. Dual-output sessions show both power traces and Combined. Idle recordings show an empty state.
+- Each graph group remembers its own trace selection. Both also remembers separate choices for each combination of active ports. The old shared cable selection resets once.
+- Monitor measurement colors and compact activity durations match Android 0.33.0.
 
 In the recording viewer, all visible power traces share one wattage scale. Click the off-scale count to see how many readings fall above or below each measurement’s limits. **Fit all samples** includes those readings for the current time window. Choose **Auto** for focused scaling with a minimum voltage span of 0.5 V, **Fit all** to include outliers, or **Zero-based** to include zero and the full range. Choose **Restore Limits** to resume custom limits after Fit all or Zero-based. Auto clears custom limits for the current group.
 

@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.29
+
+- **Both** opens single-output sessions with the active port’s power and energy. Dual-output sessions show both power traces and Combined. Idle recordings show an empty state.
+- Each graph group remembers its own trace selection. Both also remembers separate choices for each combination of active ports. The old shared cable selection resets once.
+- Monitor measurement colors and compact activity durations match Android 0.33.0.
+
 ## 0.26.28
 
 - The graph viewer draws one line when Combined exactly matches a selected output. Both tiles retain their values. Hover over a selected tile to emphasize its line.

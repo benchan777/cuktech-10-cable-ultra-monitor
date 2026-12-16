@@ -14,8 +14,8 @@ func adaptive(_ dark:Color, _ red:Double,_ green:Double,_ blue:Double) -> Color 
     return color
   })
 }
-let aqua = adaptive(Color(red:0.23,green:0.84,blue:0.87),0,0.41,0.44)
-let gold = adaptive(Color(red:1,green:0.76,blue:0.29),0.53,0.34,0)
+let aqua = adaptive(Midnight.rgb(0x38DCE6),0,0.41,0.44)
+let gold = adaptive(Midnight.rgb(0xFFC043),0.53,0.34,0)
 enum Midnight {
   static func rgb(_ hex:Int) -> Color {
     Color(.sRGB,red:Double(hex >> 16)/255,green:Double(hex >> 8 & 255)/255,blue:Double(hex & 255)/255)
@@ -534,11 +534,11 @@ struct Monitor: View {
 }
 
 enum Ink {
-  static let output = adaptive(Midnight.rgb(0x40D9E0),0.0/255,98.0/255,112.0/255)
-  static let energy = adaptive(Midnight.rgb(0xBE9AFF),103.0/255,53.0/255,162.0/255)
-  static let input = adaptive(Midnight.rgb(0x85B4FF),36.0/255,78.0/255,176.0/255)
-  static let voltage = adaptive(Midnight.rgb(0x52E5AA),0.0/255,101.0/255,59.0/255)
-  static let current = adaptive(Midnight.rgb(0xFFBD59),133.0/255,73.0/255,0.0/255)
+  static let output = adaptive(Midnight.rgb(0x38DCE6),0.0/255,98.0/255,112.0/255)
+  static let energy = adaptive(Midnight.rgb(0xD5B4FF),103.0/255,53.0/255,162.0/255)
+  static let input = adaptive(Midnight.rgb(0x81AFFF),36.0/255,78.0/255,176.0/255)
+  static let voltage = adaptive(Midnight.rgb(0x76ED91),0.0/255,101.0/255,59.0/255)
+  static let current = adaptive(Midnight.rgb(0xFF974A),133.0/255,73.0/255,0.0/255)
   static let efficiency = adaptive(Color(red:0.40, green:0.90, blue:0.68),0.01,0.42,0.26)
   static let loss = adaptive(Color(red:1, green:0.75, blue:0.38),0.62,0.31,0.01)
 }

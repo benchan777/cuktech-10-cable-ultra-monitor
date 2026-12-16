@@ -228,6 +228,20 @@ static KMChart kmAxisLabels(KMChart chart,unsigned watts) {
 
 enum { KMScaleAuto, KMScaleFit, KMScaleZero };
 
+// Both profile. Use the complete session so sequential loads count as dual output.
+static int kmActivePorts(const KMGraph *g){
+    int ports=0;
+    for(int i=0;i<g->count && ports!=3;i++)for(int j=0;j<2;j++){
+        double watts=g->rows[i].value[j],energy=g->rows[i].value[4+j];
+        if((isfinite(watts) && fabs(watts)>=.0005) ||
+           (isfinite(energy) && fabs(energy)>=.0005))ports|=1<<j;
+    }
+    return ports;
+}
+static unsigned kmInitialTraces(int ports){
+    return ports==1?17u:ports==2?34u:7u;
+}
+
 // Only merge traces with matching coverage and values for the entire recording.
 // Keep the original selection so toggling the output restores Combined.
 static int kmDuplicateOutput(const KMGraph *g,int page,unsigned shown) {
@@ -304,7 +318,8 @@ static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int mode,double w,d
 }
 
 static int kmIdleOutput(const KMGraph *g,int page,unsigned shown) {
-    if(page!=2 && page!=3)return 0;
+    if(page!=1 && page!=2 && page!=3)return 0;
+    if(page==1 && kmActivePorts(g))return 0;
     for(int i=0;i<g->count;i++)for(int col=0;col<6;col++){
         if(!(shown&(1u<<col)))continue;
         double v=g->rows[i].value[col];

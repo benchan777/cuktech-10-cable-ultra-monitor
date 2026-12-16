@@ -131,7 +131,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 @interface KMGraphView:NSView<NSTextFieldDelegate> {
     KMGraph _g;
     unsigned _shown,_beforeSolo;
-    int _page;
+    int _page,_ports;
     KMChart _c,_axes,_navigator;
     NSButton *_offScale;
     NSSegmentedControl *_smooth;
@@ -164,8 +164,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if((self=[super initWithFrame:NSMakeRect(0,0,960,660)])){
         _g=graph;
         _page=graph.cable?1:0;
-        _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:@"GraphVisible"]&KM_ALL;
-        if(!_shown)_shown=KM_DEFAULT;
+        if(graph.cable)_ports=kmActivePorts(&_g);
+        [self restoreTraces];
         [self updateSelection];
         self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         place(self,glyph(@"chart.xyaxis.line",16,rgb(0x41dce4)),19,14,20,20);
@@ -257,6 +257,14 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     return self;
 }
+- (NSString *)traceKey {
+    return _page==0?@"GraphVisible":[NSString stringWithFormat:@"CableTraces.%d.%d",_page,_page==1?_ports:0];
+}
+- (void)restoreTraces {
+    _beforeSolo=0;
+    _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:self.traceKey]&KM_ALL;
+    if(!_shown)_shown=_page==1?kmInitialTraces(_ports):_page==4?37:KM_DEFAULT;
+}
 - (void)updateSelection {
     _highlight=-1;
     _duplicate=kmDuplicateOutput(&_g,_page,_shown);
@@ -268,6 +276,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     memcpy(_savedLimits[_page],_limits,sizeof _limits);_savedMode[_page]=_scaleMode;
     _page=1+(int)control.selectedSegment;
     cableProfile(&_g,_page-1);
+    [self restoreTraces];
 
     memcpy(_limits,_savedLimits[_page],sizeof _limits);_scaleMode=_savedMode[_page];
     [self updateSelection];
@@ -472,7 +481,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     for(int i=0;i<6;i++)_overview[i]=nil;
     [self updateSelection];
-    if(!_beforeSolo)[NSUserDefaults.standardUserDefaults setInteger:_shown forKey:@"GraphVisible"];
+    if(!_beforeSolo)[NSUserDefaults.standardUserDefaults setInteger:_shown forKey:self.traceKey];
     [self refresh:YES];[self.window makeFirstResponder:self];
 }
 - (void)zoomIn:(id)sender {kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}

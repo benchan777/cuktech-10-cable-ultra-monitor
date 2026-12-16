@@ -78,7 +78,15 @@ int main(void){
     for(int i=0;i<5;i++){data[i].ms=1000*i;data[i].value[5]=20;data[i].value[3]=NAN;}
     kmReset(&idle);
     assert(kmIdleOutput(&idle,3,KM_DEFAULT) && !kmIdleOutput(&idle,3,KM_ALL));
+    for(int i=0;i<5;i++)data[i].value[5]=0;
+    assert(kmIdleOutput(&idle,1,7));
     data[1].value[1]=.002;
+    assert(kmInitialTraces(kmActivePorts(&idle))==34);
+    data[4].value[0]=2;
+    assert(kmInitialTraces(kmActivePorts(&idle))==7);
+    assert(kmInitialTraces(1)==17);
+    for(int i=0;i<5;i++)data[i].value[5]=20;
+    data[4].value[0]=0;
     assert(kmIdleOutput(&idle,3,1|4|16) && !kmIdleOutput(&idle,3,2));
     data[1].value[1]=0;
     data[1].value[2]=.00001;
