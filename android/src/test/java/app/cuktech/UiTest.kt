@@ -319,7 +319,6 @@ class UiTest {
         ui.onNodeWithText("Save").performClick()
         ui.onNodeWithText("Overnight test").assertExists()
         card.performClick()
-        ui.onNodeWithText("Trim idle time").assertDoesNotExist()
         ui.onNodeWithText("Rename").performScrollTo().performClick()
         editor.performTextReplacement("Discard")
         ui.onNodeWithText("Cancel").performClick()
@@ -351,7 +350,6 @@ class UiTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         ui.onAllNodesWithContentDescription("Expand session")[0].performClick()
-        ui.onNodeWithText("Trim idle time").assertDoesNotExist()
         ui.onNodeWithText("View graph").performScrollTo().performClick()
         ui.waitUntil(10000) {
             ui.onAllNodesWithText("of 2", substring = true).fetchSemanticsNodes().isNotEmpty()

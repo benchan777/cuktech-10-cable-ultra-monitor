@@ -109,25 +109,6 @@ class IdleGate {
     }
 }
 
-fun Recording.trimmed(policy: IdlePolicy): Recording {
-    val start =
-        rows.firstOrNull(policy::powered)?.tick
-            ?: throw IllegalArgumentException(
-                "No output exceeds the activity threshold. Original kept."
-            )
-    val end = rows.last(policy::powered).tick
-    val result = Recording(demo, merged = merged, trimmedCopy = true)
-    for (r in rows) if (start - r.tick <= policy.before && r.tick - end <= policy.after) {
-        result.add(if (result.rows.isEmpty()) r.copy(interrupted = false) else r)
-    }
-    require(result.rows.size < rows.size) {
-        "No idle time to trim with these buffer settings. Original kept."
-    }
-    val window = result.rows.first().time..result.rows.last().time
-    for (s in signals) if (s.time in window) result.signal(s)
-    return result
-}
-
 internal enum class ActivitySetting(
     val label: String,
     val key: String,

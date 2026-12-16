@@ -369,7 +369,6 @@ class RecordingTest {
     fun automaticIdleCycle() {
         val off = Port(0.0, 0.0)
         val app = m
-        val original = Recording()
         for (i in 0..250) {
             val r =
                 row(i)
@@ -378,8 +377,6 @@ class RecordingTest {
                         two = if (i in 50..65 || i in 100..110) Port(10.0, 1.0) else off,
                     )
             val s = Signal(r.time, -50)
-            original.add(r)
-            original.signal(s)
             app.addSignal(s)
             app.add(r)
             if (i == 52) {
@@ -397,12 +394,6 @@ class RecordingTest {
         for (i in 251..254) app.add(row(i))
         assertEquals(2, app.history().size)
         assertEquals(246000L, app.live.rows.first().tick)
-        runBlocking { app.trim(original) }
-        val copy = app.history().map(app::load).single { it.trimmedCopy }
-        assertEquals(71, copy.samples)
-        assertEquals(71, copy.signals.size)
-        assertEquals(rec.total, copy.total, 1e-9)
-        assertEquals(251, original.samples)
     }
 
     @Test

@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
@@ -279,9 +280,14 @@ fun History(scroll: LazyListState) {
                                     .ifBlank { "Unidentified device" }
                         }
                 val name = if (rec == null) automatic else custom.ifBlank { automatic }
+                val expanded = !selecting && open && rec != null
+                val surface = MaterialTheme.colorScheme.surfaceContainer
+                val teal = ink(0)
                 Surface(
+                    modifier = Modifier.padding(bottom = if (expanded) 12.dp else 0.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = if (expanded) teal.copy(alpha = 0.07f).compositeOver(surface) else surface,
+                    border = if (expanded) BorderStroke(1.5.dp, teal.copy(alpha = 0.55f)) else null,
                 ) {
                     Column {
                         Row(full, verticalAlignment = Alignment.CenterVertically) {
@@ -493,7 +499,7 @@ fun History(scroll: LazyListState) {
                                 RenameEditor(id, automatic, { renameId = null }, { renameId = null })
                             }
                         }
-                        if (!selecting && open && rec != null) {
+                        if (expanded) {
                             val detail by produceState<Recording?>(null, id, active) {
                                 if (!active) value = withContext(Dispatchers.IO) {
                                     runCatching { m.load(file) }.getOrNull()
@@ -528,13 +534,6 @@ fun History(scroll: LazyListState) {
                                         },
                                         enabled = recording.rows.isNotEmpty(),
                                     ) { Text("View graph") }
-                                    if (!protected && renameId != id)
-                                        TextButton(
-                                            { scope.launch { m.trim(recording) } },
-                                            enabled = !m.merging,
-                                        ) {
-                                            Text("Trim idle time")
-                                        }
                                     FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }) {
                                         Text("Export CSV")
                                     }
@@ -757,26 +756,24 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                     ) {
                         m.set("idleEnabled", it)
                     }
-                    HorizontalDivider()
-                    IdleOption(ActivitySetting.Threshold)
                     if (enabled) {
+                        HorizontalDivider()
+                        IdleOption(ActivitySetting.Threshold)
                         IdleOption(ActivitySetting.Confirmation)
                         IdleOption(ActivitySetting.Timeout)
-                    }
-                    HorizontalDivider()
-                    Text(
-                        "Recording buffers",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    IdleOption(ActivitySetting.Before)
-                    IdleOption(ActivitySetting.After)
-                    if (enabled && m.policy().after > m.policy().timeout)
-                        Small(
-                            "Live recording ends at the idle timeout. Manual trimming uses the full after-activity buffer."
+                        HorizontalDivider()
+                        Text(
+                            "Recording buffers",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.semantics { heading() },
                         )
-                    if (enabled)
+                        IdleOption(ActivitySetting.Before)
+                        IdleOption(ActivitySetting.After)
+                        if (m.policy().after > m.policy().timeout)
+                            Small(
+                                "Live recording ends at the idle timeout."
+                            )
                         Toggle(
                             "Discard idle-only recordings",
                             m.pref("idleDiscard", true),
@@ -784,9 +781,7 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                         ) {
                             m.set("idleDiscard", it)
                         }
-                    Small(
-                        "Trim idle time uses the same threshold and buffers, even when automatic detection is off."
-                    )
+                    }
                 }
             }
         }

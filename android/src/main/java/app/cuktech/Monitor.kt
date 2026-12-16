@@ -437,24 +437,6 @@ class Monitor : Application() {
             confirmation = setting(ActivitySetting.Confirmation).toLong() * 1000,
         )
 
-    suspend fun trim(rec: Recording) {
-        if (merging || rec.id in parts || rec.id == segment.id) return
-        merging = true
-        try {
-            val options = policy()
-            withContext(Dispatchers.IO) { persist(rec.trimmed(options)) }
-            mergeMessage = "Trimmed copy saved. Original kept."
-        } catch (e: Exception) {
-            mergeMessage =
-                if (e is IllegalArgumentException) e.message
-                else "Unable to trim recording. Original kept."
-        } finally {
-            historyVersion++
-            merging = false
-            sync.changed()
-        }
-    }
-
     fun finishTail(): Boolean {
         if (!gate.active && !policy().discard) storeRows(gate.drain())
         if (!save()) return false

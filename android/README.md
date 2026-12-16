@@ -67,13 +67,12 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 - For a low-power accessory, reduce the threshold to 0.01 W or 0 W. Turn off automatic detection to record continuously.
 - Choose **Custom…** from any recording value menu. Enter whole seconds or minutes and seconds (`95` or `1:35`), then choose **Save**. You can return to any preset. Existing preferences carry over.
 - Start confirmation accepts 0–300 seconds. Zero starts recording on the first qualifying reading. Idle timeout accepts 1–3,600 seconds. The before and after buffers each accept 0–600 seconds. The activity threshold accepts 0–140 W with up to three decimal places.
-- Live recording ends at the timeout even if the requested after-activity buffer is longer. Manual trimming uses the full buffer. Timing depends on when the cable reports a reading.
+- Live recording ends at the timeout even if the requested after-activity buffer is longer. Timing depends on when the cable reports a reading.
 - Idle-only recordings are discarded by default. Turn that option off to save standby periods separately.
-- Expand a completed recording and choose **Trim idle time**. This saves a **Trimmed** copy with the current threshold and buffers. It keeps internal pauses, recalculates statistics and leaves the original untouched. A recording with no qualifying readings or no removable time stays as it is. For a long recording split into segments, merge the parts first to trim only the outer edges.
 
 ## Merge sessions
 
-You can now rename a recording while it is in progress. Long-press a locked card to edit its name directly, or expand it and tap **Rename**. Long-pressing a completed recording still starts selection. Clear the name and save to restore the automatic title. Renaming leaves measurements untouched. The lock still prevents deletion, merging and trimming. With automatic NAS sync enabled, the name syncs once the recording is eligible.
+You can now rename a recording while it is in progress. Long-press a locked card to edit its name directly, or expand it and tap **Rename**. Long-pressing a completed recording still starts selection. Clear the name and save to restore the automatic title. Renaming leaves measurements untouched. The lock still prevents deletion and merging. With automatic NAS sync enabled, the name syncs once the recording is eligible.
 
 In **Recordings**, long-press one completed recording and tap the pencil to rename it. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. The trash icon still opens a delete confirmation. On narrow screens, the overflow menu holds Select all and Merge. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
@@ -83,7 +82,7 @@ Recordings are ordered by time. A shared reading at an automatic segment boundar
 
 CSV keeps the original UTC timestamps. When gaps are removed, the two samples at a join share an elapsed time and the second has an `excluded` interval. The updated viewer separates their plot positions by one millisecond so you can inspect both readings. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
 
-Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked for merging, trimming and deletion. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
+Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked for merging and deletion. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
 ## Monitor
 
@@ -112,7 +111,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -183,4 +182,4 @@ Select **All** in Monitor to follow the full current session on any graph. Selec
 
 With NAS sync enabled, tap the circular arrows beside **Open CSV** in Recordings to run two-way sync, including deletions. The app asks for a fresh verification code when needed.
 
-The icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.
+The icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.
