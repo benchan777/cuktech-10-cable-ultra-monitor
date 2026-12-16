@@ -4,9 +4,12 @@ Watch both charging ports live, record a full charge automatically and explore t
 
 **[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest)** · **[Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.3)** · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
 
-## Why use Cuktech alongside Mi Home?
+## What Cuktech adds beyond Mi Home
 
-Did plugging in your phone slow down your laptop? Compare both ports before and after the second device connected. See when fast charging tapered off, how many watt-hours each port delivered and how much energy was lost between input and output.
+- **Saved recordings** — Automatically save charging sessions to a local library for later review.
+- **Accumulated energy** — Track watt-hours (Wh) throughout each session for OUT1, OUT2 and both ports combined.
+- **Efficiency and loss** — See how much input energy reached your devices and how much was lost during conversion.
+- **Charging history** — Explore past sessions with interactive graphs, export readings to CSV or sync recordings between Android and macOS through a Synology NAS.
 
 ## Recordings
 
