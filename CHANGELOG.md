@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.24.5
+
+- Mac File Station requests now use the same form encoding as Android, preserving field names such as `otp_code` and `_sid`.
+- Sign-in errors distinguish a required second factor (403) from an incorrect verification code (404). Try Test connection with a fresh six-digit code.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Live verification against a Synology NAS remains pending.
+
 ## 0.24.4
 
 - Retrieve certificate now uses the same address and port cleanup as Test connection, including invisible characters at the edges of pasted values.

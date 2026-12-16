@@ -167,7 +167,18 @@ final class MacSync: ObservableObject {
         testFailed = true
         trusted = false
         automatic = false
-        status = "DSM rejected sign-in (\(error.code)). Check credentials and use a fresh code."
+        switch error.code {
+        case 400: status = "DSM rejected the username or password (400)."
+        case 403, 406:
+          status =
+            "DSM still requires two-factor authentication (\(error.code)). Try a fresh six-digit authenticator code."
+        case 404:
+          status =
+            "DSM rejected the verification code (404). Check the authenticator clock and use a new code."
+        case 407:
+          status = "DSM blocked this IP address (407). Check DSM security settings before retrying."
+        default: status = "DSM rejected sign-in (\(error.code)). Check the account in DSM."
+        }
       } catch {
         testFailed = true
         status = status + " — " + error.localizedDescription

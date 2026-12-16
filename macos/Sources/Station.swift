@@ -211,11 +211,7 @@ final class Station: SyncFolder {
       request.setValue(
         "multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
     } else {
-      func escape(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-      }
-      request.httpBody = Data(
-        params.map { escape($0.key) + "=" + escape($0.value) }.joined(separator: "&").utf8)
+      request.httpBody = DSMForm.encode(params)
       request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
     }
     if !dest.pin.isEmpty {
@@ -268,17 +264,8 @@ final class Station: SyncFolder {
       else { throw SyncFailure("Unsupported DSM API " + api) }
       paths[api] = path
     }
-    var login = [
-      "account": dest.user, "passwd": password, "session": "FileStation", "format": "sid",
-      "enable_syno_token": "yes",
-    ]
-    if device.isEmpty {
-      login["otp_code"] = otp
-      if enroll { login["enable_device_token"] = "yes" }
-    } else {
-      login["device_id"] = device
-    }
-    if enroll || !device.isEmpty { login["device_name"] = "Cuktech Mac" }
+    let login = DSMForm.login(
+      user: dest.user, password: password, otp: otp, device: device, enroll: enroll)
     await progress("Signing in to DSM")
     let result = try await call(auth, "login", login)
     guard let sid = result["sid"] as? String, !sid.isEmpty else {

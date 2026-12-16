@@ -362,3 +362,34 @@ enum StationResponse {
     return Data(body)
   }
 }
+
+// Match Android URLEncoder for form values. DSM field names such as otp_code,
+// _sid and folder_path must retain their underscores on the wire.
+enum DSMForm {
+  static func encode(_ values: [String: String]) -> Data {
+    let safe = CharacterSet(
+      charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-*_")
+    func escape(_ text: String) -> String {
+      text.addingPercentEncoding(withAllowedCharacters: safe)!.replacingOccurrences(
+        of: "%20", with: "+")
+    }
+    return Data(values.map { escape($0.key) + "=" + escape($0.value) }.joined(separator: "&").utf8)
+  }
+
+  static func login(user: String, password: String, otp: String, device: String, enroll: Bool)
+    -> [String: String]
+  {
+    var login = [
+      "account": user, "passwd": password, "session": "FileStation", "format": "sid",
+      "enable_syno_token": "yes",
+    ]
+    if device.isEmpty {
+      login["otp_code"] = otp
+      if enroll { login["enable_device_token"] = "yes" }
+    } else {
+      login["device_id"] = device
+    }
+    if enroll || !device.isEmpty { login["device_name"] = "Cuktech Mac" }
+    return login
+  }
+}

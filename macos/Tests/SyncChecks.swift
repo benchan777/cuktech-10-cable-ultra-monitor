@@ -50,6 +50,17 @@ final class FolderMock: SyncFolder {
     }
     print("PASS • NAS response framing, redirects, ambiguous and incomplete downloads")
     // Certificate preview only needs a host and port. No connection is made here.
+    func fields(_ parameters: [String:String]) -> Set<String> {
+      Set(String(decoding:DSMForm.encode(parameters),as:UTF8.self).components(separatedBy:"&"))
+    }
+    let login = DSMForm.login(user:"test_user",password:"a +&%=é",otp:"001234",device:"",enroll:false)
+    precondition(fields(login) == ["account=test_user","passwd=a+%2B%26%25%3D%C3%A9","session=FileStation","format=sid","enable_syno_token=yes","otp_code=001234"])
+    let enrollment = fields(DSMForm.login(user:"a",password:"b",otp:"000123",device:"",enroll:true))
+    precondition(enrollment.isSuperset(of:["enable_device_token=yes","device_name=Cuktech+Mac","otp_code=000123"]))
+    let trusted = DSMForm.login(user:"a",password:"b",otp:"",device:"test+id",enroll:false)
+    precondition(trusted["otp_code"] == nil && fields(trusted).contains("device_id=test%2Bid"))
+    precondition(fields(["_sid":"id","folder_path":"/home/My Files"]) == ["_sid=id","folder_path=%2Fhome%2FMy+Files"])
+    print("PASS • DSM sign-in, leading-zero 2FA, trusted device and File Station form encoding")
     let cleanEndpoint = Destination(ip:"192.0.2.1",port:"5001")
     for edge in [" ", "\r\n", "\t", "\u{200B}", "\u{FEFF}", "\u{00A0}", "\u{200E}"] {
       let pasted = Destination(ip:edge+"192.0.2.1"+edge,port:edge+"5001"+edge)
