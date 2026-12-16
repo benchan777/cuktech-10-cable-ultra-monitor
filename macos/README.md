@@ -1,6 +1,10 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.1 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.2 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+
+## Signed updates
+
+From 0.26.2 onward, published builds use a persistent [release identity](signing/README.md). During the transition, macOS may ask for the login Keychain password again. After verifying the update, choose **Always Allow** to remember this app. Gatekeeper may still ask for approval.
 
 ## Run on your Mac
 

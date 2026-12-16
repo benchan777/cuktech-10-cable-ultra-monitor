@@ -13,3 +13,7 @@ local.properties
 .gradle/
 *.jks
 *.keystore
+*.key
+*.pfx
+*.pem
+mac-release-private/

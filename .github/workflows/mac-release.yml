@@ -1,0 +1,31 @@
+name: Publish signed Mac release
+on:
+  push:
+    branches: ['mac-signed-*-upload']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify the signed app against the tagged source and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=${GITHUB_REF_NAME#mac-signed-}
+          tag=${tag%-upload}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$(git rev-parse HEAD^)"
+          git diff --exit-code HEAD^ HEAD -- macos .github
+          file="Cuktech-${tag#v}-macOS-arm64.zip"
+          sha256sum -c SHA256SUMS
+          python3 macos/signing/verify.py "$file" "${tag#v}"
+          gh release create "$tag" "$file" --title "Cuktech $tag" --latest --verify-tag --notes-file release.md
+          gh release download "$tag" -p '*.zip' -D "$RUNNER_TEMP"
+          cmp "$file" "$RUNNER_TEMP/$file"

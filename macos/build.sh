@@ -13,3 +13,7 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Content
 /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' "$app/Contents/Info.plist"
 codesign --verify --strict "$app"
 echo "Built $app"
+if [[ ${1:-} == --release ]]; then
+    version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+    bash signing/package.sh "$app" "$PWD/build/Cuktech-$version-macOS-arm64.zip"
+fi

@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.2
+
+Mac releases now use a persistent self-signed certificate so macOS can recognize Cuktech across updates. Credentials stay in Keychain. After verifying the update, choose **Always Allow** if macOS asks for access to the existing entry. Keychain behavior has not yet been tested on a physical Mac.
+
+Apple silicon, macOS 27.2.1 or later. Apple has not notarized this build. Gatekeeper can still prompt.
+
+Signing certificate SHA-256 `37e4ece2956f36122f33280cdae864dae33deb24dadb55bd041ca57f0e703103`
+
 ## 0.26.1
 
 When DSM rejects a previously trusted sign-in, Cuktech pauses automatic sync and displays a sign-in action. Allow notifications to receive a system alert as well. Open the alert to go to Recording sync. Enter a fresh authenticator code and choose **Sync now**. If your password changed, turn off sync and set up the saved connection again. Temporary session timeouts do not trigger this alert.
