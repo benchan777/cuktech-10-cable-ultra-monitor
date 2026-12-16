@@ -6,22 +6,13 @@ Watch both charging ports live, record a full charge automatically and explore t
 
 ## Why use Cuktech alongside Mi Home?
 
-Keep your cable registered in Xiaomi Home (Mi Home). Use Cuktech to see how charging changes over time, compare sessions and keep your own history.
-
-| What you want to know | Where to look |
-| --- | --- |
-| Did plugging in my phone slow down my laptop? | Compare OUT1 and OUT2 power before and after you connected the second device. |
-| How much energy did each device receive? | Check watt-hours for each port and the combined session total. |
-| When did fast charging slow down? | Find peak power in the graph viewer and follow the curve as charging tapers off. |
-| How much energy did the cable lose? | Compare input and output energy, conversion loss and efficiency in the session summary. |
+Did plugging in your phone slow down your laptop? Compare both ports before and after the second device connected. See when fast charging tapered off, how many watt-hours each port delivered and how much energy was lost between input and output.
 
 ## Recordings
 
-Set a power threshold and an idle timeout. Recording starts when either port becomes active and stops after both go idle. Short pauses stay in the same session. For low-power accessories, you can record continuously.
+Automatically record when either port starts charging and stop after both go idle. Adjust the threshold and timeout or record continuously. Rename active sessions, merge completed recordings or export CSV files.
 
-Find a charge by its name or miniature power graph. Rename a session while it runs, merge completed recordings while keeping the originals, or export the readings as CSV.
-
-**macOS and Android** · Select any screenshot to enlarge it.
+**macOS on the left, Android on the right.** Select a screenshot to enlarge it.
 
 <p align="center">
   <a href="docs/screenshots/mac-recordings.png"><img src="docs/screenshots/mac-recordings.png" width="57%" alt="macOS Recordings list with power graphs, per-port energy and combined totals"></a>
@@ -30,9 +21,7 @@ Find a charge by its name or miniature power graph. Rename a session while it ru
 
 ## Graph viewer
 
-Zoom into a few seconds while keeping the full session in view below. Switch between **Both**, **OUT1**, **OUT2** and **Input** without losing your place. Inspect individual readings, isolate a trace or set your own axis limits.
-
-In this nine-minute charge, the cyan line shows power holding near 21 W while the purple line tracks accumulated energy. Both apps show the same recording.
+Inspect a single reading or zoom out to the whole session. Switch between **Both**, **OUT1**, **OUT2** and **Input** without losing your place. Here, power stays near 21 W in cyan while energy accumulates in purple.
 
 <p align="center">
   <a href="docs/screenshots/mac-viewer.png"><img src="docs/screenshots/mac-viewer.png" width="70%" alt="macOS graph viewer with a power trace, cumulative energy and a tooltip for the selected sample"></a>
@@ -47,18 +36,28 @@ In this nine-minute charge, the cyan line shows power holding near 21 W while th
 - Review sampling coverage and see how much energy was estimated during brief gaps.
 - Adjust screen brightness, display rotation and supported charging modes. Changing modes can briefly interrupt power.
 
-## Storage and sync
-
-Monitoring and recording work offline over Bluetooth. Recordings stay on your device unless you export them or enable optional two-way sync through Synology File Station.
-
-Record on Android and review completed sessions on your Mac. Names and deletions sync too. **Deleting a synced recording removes it from the NAS and other devices on their next sync.**
-
 ## Getting started
 
-You’ll need **Android 12 or later** or **an Apple silicon Mac running macOS 27.2.1 or later**. Mac builds are self-signed and have not been notarized by Apple.
+Requires **Android 12 or later** or **macOS 27.2.1 or later on Apple silicon**. Mac builds are self-signed and have not been notarized by Apple.
 
-1. Power the cable and disconnect Mi Home or any other app using its Bluetooth connection. Leave the cable registered.
-2. Open Cuktech, choose **Scan** and select your cable.
-3. Enter or import your private 24-character cable token. Keep it secret. Cuktech connects directly without your Xiaomi account password.
+### Get your cable token
 
-Cuktech is independent of CUKTECH and Xiaomi. Measurements come from the cable and may vary with firmware and connected devices.
+1. Register your cable in Xiaomi Home. Cuktech needs its **24-character hexadecimal token** to connect over Bluetooth.
+2. One option is [Xiaomi Cloud Tokens Extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor), a third-party tool that accesses your Xiaomi account. Review it before use. On a trusted computer, sign in with the cable owner’s account and select the same region as Xiaomi Home.
+3. Find your C2C615U and copy its **TOKEN** field. The **BLE KEY** is a separate value. Keep the token and extractor output private.
+4. Leave the cable registered, power it and disconnect Xiaomi Home or any other Bluetooth client. In Cuktech, choose **Scan**, select the cable and enter or import the token.
+
+### Optional Synology NAS sync
+
+**Monitoring and recording work offline without a NAS.** Automatic sync between Mac and Android requires a Synology NAS running File Station. You can also transfer CSV files manually.
+
+1. In DSM, create a dedicated folder and give a non-admin account permission to read, write, create folders and delete files. Enable two-factor authentication.
+2. On Mac, open **Settings → Recording sync → Synology File Station**. On Android, open **☰ → Recording sync**.
+3. On both devices, enter the same NAS IPv4 address, HTTPS port (usually 5001) and File Station path, such as `/home/Cuktech`. If prompted, verify the certificate fingerprint against DSM before accepting it.
+4. Enter the DSM account, password and authenticator code. Select **Remember connection** and **Test connection**. Once the test succeeds, enter a fresh code and choose **Enable two-way sync** on each device.
+
+Completed recordings, names and deletions sync both ways. **Deleting a synced recording also removes it from the NAS and other devices on their next sync.**
+
+[Mac setup details](macos/README.md#synology-file-station-sync) · [Android setup details](android/README.md#synology-file-station-connection-test)
+
+Cuktech is independent of CUKTECH and Xiaomi. Measurements depend on the cable and its firmware.
