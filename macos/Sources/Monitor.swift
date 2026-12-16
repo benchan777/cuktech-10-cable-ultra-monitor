@@ -117,7 +117,7 @@ struct PortView: View {
   let energy: Double
   @EnvironmentObject var radio: Radio
   var body: some View {
-    VStack(spacing: 10) {
+    VStack(spacing: 4) {
       HStack(spacing: 8) {
         Label(title, systemImage:"cable.connector").font(.headline).foregroundStyle(color).fixedSize()
         if !studio.demo && radio.authorized {
@@ -125,32 +125,52 @@ struct PortView: View {
           DeviceRow(index:title == "OUT1" ? 0 : 1, color:color, powered:(reading?.volts ?? 0) > 0.5)
             .frame(minWidth:178,maxWidth:.infinity)
         } else { Spacer() }
-        let total = Text(number(energy,3) + " Wh").font(.headline).foregroundStyle(color)
-          .readingColumn(84).help("Session energy")
-        ViewThatFits(in:.horizontal) {
-          HStack(spacing:4) {
-            Text("Session").font(.caption).foregroundStyle(TileInk.secondary)
-            total
-          }.fixedSize()
-          total
-        }.layoutPriority(1)
       }
-      HStack(alignment:.firstTextBaseline,spacing:6) {
-        HStack(alignment:.firstTextBaseline,spacing:5) {
-          Text(number(reading?.watts)).font(.system(size:36,weight:.semibold,design:.rounded))
-            .contentTransition(.numericText())
-          Text("W").font(.system(size:24,weight:.semibold,design:.rounded)).foregroundStyle(color)
-        }.readingColumn(144,alignment:.leading)
+      HStack(alignment:.firstTextBaseline,spacing:5) {
+        Text(number(reading?.watts)).font(.system(size:32,weight:.semibold,design:.rounded))
+          .contentTransition(.numericText())
+        Text("W").font(.system(size:21,weight:.semibold,design:.rounded)).foregroundStyle(color)
         Spacer()
-        HStack(spacing:8) {
-          Text(number(reading?.volts) + " V").readingColumn(58)
-          Text("·")
-          Text(number(reading?.amps,2) + " A").readingColumn(58)
-        }.font(.title3).foregroundStyle(TileInk.secondary)
-      }.monospacedDigit().lineLimit(1)
-    }.padding(.vertical,-4).card(tint:color)
+        Text(number(reading?.volts) + " V").foregroundStyle(Ink.voltage).readingColumn(88)
+      }
+      HStack(alignment:.firstTextBaseline) {
+        Text(number(energy,3) + " Wh").foregroundStyle(color)
+          .readingColumn(150,alignment:.leading).help("Session energy")
+        Spacer()
+        Text(number(reading?.amps,2) + " A").foregroundStyle(Ink.current).readingColumn(88)
+      }
+    }.font(.title3.weight(.medium)).monospacedDigit().lineLimit(1)
+      .card(tint:color,verticalPadding:12)
   }
 }
+
+// Only the collapsed state makes the full card a button.
+struct CollapsedMonitorCard<Summary:View>: View {
+  let title:String
+  @Binding var expanded:Bool
+  @ViewBuilder var summary: () -> Summary
+  var body: some View {
+    Button { expanded = true } label: {
+      HStack(spacing:9) {
+        Image(systemName:"chevron.right").frame(width:20,height:24)
+        Text(title).font(.headline)
+        Spacer()
+        summary()
+      }.card().contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel("Expand " + title.lowercased())
+  }
+}
+
+struct CollapseMonitorCard: View {
+  let title:String
+  @Binding var expanded:Bool
+  var body: some View {
+    Button { expanded = false } label: {
+      Image(systemName:"chevron.down").frame(width:20,height:24).contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel("Collapse " + title.lowercased())
+  }
+}
+
 struct Sparkline:View {
   let samples:[Sample]
   var body: some View {
@@ -184,8 +204,12 @@ private struct WheelZoom: NSViewRepresentable {
       monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
         guard let self, let window = self.window, event.window === window,
               !self.isHiddenOrHasHiddenAncestor, window.attachedSheet == nil,
-              self.visibleRect.contains(self.convert(event.locationInWindow,from:nil)),
-              abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
+              let content = window.contentView else { return event }
+        let card = self.convert(self.bounds.intersection(self.visibleRect), to:nil)
+        let viewport = content.convert(content.visibleRect, to:nil).intersection(window.contentLayoutRect)
+        guard LiveZoom.accepts(pointer: window.mouseLocationOutsideOfEventStream,
+                               location: event.locationInWindow, card: card, viewport: viewport,
+                               dx: event.scrollingDeltaX, dy: event.scrollingDeltaY) else { return event }
         if event.momentumPhase.isEmpty {
           let delta = Double(event.scrollingDeltaY) / (event.hasPreciseScrollingDeltas ? 32 : 1)
           self.adjust?(max(-4,min(4,delta)))
@@ -254,14 +278,6 @@ struct Curve:View {
       if studio.demo || radio.recordingActive { Text(recordingDuration(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary) }
     }.font(.caption.weight(.medium)).fixedSize()
   }
-  private var disclosure:some View {
-    Button { expanded.toggle() } label: {
-      HStack {
-        Image(systemName: expanded ? "chevron.up" : "chevron.down").frame(width:20,height:24)
-        if !expanded { Text("Live graph").font(.headline) }
-      }.contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityLabel(expanded ? "Collapse live graph" : "Expand live graph")
-  }
   @State private var pinned:(PlotKey,GraphWindow,[GraphRow],Date)?
   @State private var cache = PlotCache()
   @State private var span = 60.0
@@ -282,12 +298,25 @@ struct Curve:View {
   @State private var confirming = false
   private var empty:Bool { session.samples.isEmpty && session.signals.isEmpty }
   var body:some View {
-    VStack(spacing:12) {
+    Group {
       if !history && !expanded {
-        HStack { disclosure; Spacer(); recordingBadge }
+        CollapsedMonitorCard(title:"Live graph",expanded:$expanded) { recordingBadge }
       } else {
+        graphCard
+      }
+    }
+      .onChange(of:kind) { pinned = nil }
+      .onChange(of:session.id) { pinned = nil }
+      .onChange(of:expanded) { pinned = nil }
+      .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeOcclusionStateNotification)) { event in
+        guard let window = event.object as? NSWindow, window.title == "Cuktech" else { return }
+        visible = window.occlusionState.contains(.visible)
+      }
+  }
+  private var graphCard:some View {
+    VStack(spacing:12) {
       HStack(spacing:9) {
-        if !history { disclosure }
+        if !history { CollapseMonitorCard(title:"Live graph",expanded:$expanded) }
         Menu {
           Picker("Measurement",selection:$kind) {
             ForEach(GraphKind.allCases,id:\.self) { option in
@@ -329,19 +358,19 @@ struct Curve:View {
         pinned = (plot.0,plot.1,plot.2,time)
       }.equatable()
         .id(kind)
-        .background {
-          if reset != nil { WheelZoom { steps in pinned = nil; span = LiveZoom.adjust(liveAll ? fullSpan : span,steps:steps); liveAll = false } }
-        }
-        .accessibilityHint(reset == nil ? "" : "Scroll over the plot to zoom. Select a range to reset.")
+        .accessibilityHint(history ? "" : "Scroll over the graph card to zoom. Select a range to reset.")
       } else { Color.clear.frame(height:history ? 190 : 148) }
-      }
     }.card()
-      .onChange(of:kind) { pinned = nil }
-      .onChange(of:session.id) { pinned = nil }
-      .onChange(of:expanded) { pinned = nil }
-      .onReceive(NotificationCenter.default.publisher(for:NSWindow.didChangeOcclusionStateNotification)) { event in
-        guard let window = event.object as? NSWindow, window.title == "Cuktech" else { return }
-        visible = window.occlusionState.contains(.visible)
+      .background {
+        if visible && !history && expanded {
+          GeometryReader { geometry in
+            WheelZoom { steps in
+              pinned = nil
+              span = LiveZoom.adjust(liveAll ? fullSpan : span,steps:steps)
+              liveAll = false
+            }.frame(width:geometry.size.width,height:geometry.size.height)
+          }
+        }
       }
   }
 }

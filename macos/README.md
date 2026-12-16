@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.20 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.21 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -93,7 +93,8 @@ Cuktech stores each recording under Current/Recordings-v1 in Application Support
 ## Version 0.15
 
 - Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Combined session energy shows five-second efficiency and power loss under Live. The session totals use the full recording.
-- Scroll vertically over the live chart to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover to inspect a sample. Click to hold the graph and its readout while recording continues. Select **Latest** or change the range to resume following.
+- Click anywhere on a collapsed Live graph or Cable settings card to expand it. Click the downward arrow on the left to collapse it.
+- Scroll vertically over the expanded live graph card to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover to inspect a sample. Click to hold the graph and its readout while recording continues. Select **Latest** or change the range to resume following.
 - With automatic reconnect enabled, temporary Bluetooth loss preserves totals for the same cable. On relaunch after unexpected termination, authenticate the same cable to resume its latest local checkpoint. Automatic login requires a saved key and Connect on launch. A manual disconnect, a normal quit or a reset ends the recording. Unsaved readings after the last checkpoint can be lost. Reconnection gaps are excluded from energy and marked in the CSV.
 - Session files and CSV exports now include each output’s reported battery percentage. A blank CSV field means the reading was unavailable. Earlier sessions still open. Segments in a continuing recording are protected from deletion until it ends.
 

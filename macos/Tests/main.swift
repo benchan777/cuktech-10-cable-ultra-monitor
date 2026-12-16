@@ -289,6 +289,15 @@ do {
   let csv = restored.exportCSV(live:true)
   precondition(csv.contains("out1_battery_pct,out2_battery_pct") && csv.contains(",65,0\n"))
   precondition(csv.hasSuffix(",100,\n") && csv.contains(",excluded,"))
+  let inside = CGPoint(x:50,y:80), outside = CGPoint(x:50,y:140)
+  func zooms(_ pointer:CGPoint,_ event:CGPoint,_ dx:CGFloat = 0) -> Bool {
+    LiveZoom.accepts(pointer:pointer,location:event,card:CGRect(x:10,y:20,width:90,height:90),
+                     viewport:CGRect(x:0,y:50,width:200,height:200),dx:dx,dy:-2)
+  }
+  precondition(zooms(inside,inside))
+  precondition(!zooms(outside,inside) && !zooms(inside,outside))
+  let clipped = CGPoint(x:50,y:30)
+  precondition(!zooms(clipped,clipped) && !zooms(inside,inside,3))
   precondition(LiveZoom.adjust(60,steps:100) == 10 && LiveZoom.adjust(60,steps:-100) == 3600)
   precondition(GraphWindow(restored,.energy,seconds:10).rows.last?.one == restored.oneWh)
   print("PASS • two-hour recovery, shared boundaries, excluded reconnects, battery CSV and zoom")

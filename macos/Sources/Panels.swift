@@ -21,48 +21,9 @@ struct ControlsPanel: View {
           "OUT1 & OUT2  •  Safe charging, UFCS\nOUT2  •  SCP\nDisplay  •  Brightness, screen lock, page and rotation interval"
         ).lineSpacing(9).card()
       } else {
-        HStack(spacing: 16) {
-          VStack(alignment: .leading, spacing: 16) {
-            Text("OUT1").foregroundStyle(aqua).font(.headline)
-            Toggle("Safe charging", isOn: $studio.controls.safe1)
-            Toggle("UFCS", isOn: $studio.controls.ufcs1)
-            Text("Data transfer up to 480 Mbps").foregroundStyle(TileInk.secondary)
-          }.card()
-          VStack(alignment: .leading, spacing: 16) {
-            Text("OUT2").foregroundStyle(gold).font(.headline)
-            Toggle("Safe charging", isOn: $studio.controls.safe2)
-            Toggle("UFCS", isOn: $studio.controls.ufcs2)
-            Toggle("SCP", isOn: $studio.controls.scp2)
-          }.card()
-        }
-        Text(
-          "Turning off UFCS may favor faster PPS on compatible phones. Xiaomi also recommends disabling SCP on some Honor phones to prioritize PPS."
-        ).foregroundStyle(TileInk.secondary)
-        VStack(alignment: .leading, spacing: 16) {
-          Toggle("Screen display", isOn: $studio.controls.display).font(.headline)
-          Divider()
-          Group {
-            HStack {
-              Text("Brightness")
-              Slider(
-                value: Binding(
-                  get: { Double(studio.controls.brightness) },
-                  set: { studio.controls.brightness = Int($0) }), in: 10...100, step: 1)
-              Text("\(studio.controls.brightness)%").monospacedDigit().frame(width: 50)
-            }
-            Toggle("Lock screen interface", isOn: $studio.controls.lock)
-            if studio.controls.lock {
-              Picker("Screen", selection: $studio.controls.page) {
-                Text("Main").tag(0)
-                Text("OUT1 + OUT2").tag(1)
-              }.pickerStyle(.segmented)
-            } else {
-              Picker("Rotation interval", selection: $studio.controls.interval) {
-                ForEach([2, 5, 8, 10], id: \.self) { Text("\($0)s").tag($0) }
-              }.pickerStyle(.segmented)
-            }
-          }.disabled(!studio.controls.display)
-        }.card()
+        LiveControls()
+        Text("OUT1 supports data transfer up to 480 Mbps. Turning off UFCS may favor faster PPS on compatible phones. Xiaomi also recommends disabling SCP on some Honor phones to prioritize PPS.")
+          .foregroundStyle(TileInk.secondary)
         HStack {
           Button(studio.profile == nil ? "Save preset" : "Update preset") { studio.saveProfile() }
           Button("Apply preset") { if let p = studio.profile { studio.controls = p } }.disabled(
@@ -666,7 +627,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.20")
+        LabeledContent("Cuktech for macOS",value:"0.26.21")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -812,102 +773,154 @@ struct AccessPanel: View {
 
 struct LiveControls: View {
   @EnvironmentObject var radio: Radio
+  @EnvironmentObject var studio: Studio
+  private var busy:Bool { !studio.demo && radio.busy }
+  private func shown(_ key:Property) -> Int? {
+    studio.demo ? studio.controls.properties[key] : radio.shown(key)
+  }
+  private func writable(_ key:Property) -> Bool { studio.demo || radio.settings[key] != nil }
+  private func apply(_ key:Property,_ value:Int) {
+    guard studio.demo else { radio.apply(key,value); return }
+    switch key {
+    case .safe1: studio.controls.safe1 = value == 1
+    case .safe2: studio.controls.safe2 = value == 1
+    case .ufcs1: studio.controls.ufcs1 = value == 1
+    case .ufcs2: studio.controls.ufcs2 = value == 1
+    case .scp2: studio.controls.scp2 = value == 1
+    case .display: studio.controls.display = value == 1
+    case .brightness: studio.controls.brightness = value
+    case .lock: studio.controls.lock = value == 1
+    case .interval: studio.controls.interval = value
+    case .page: studio.controls.page = value
+    default: break
+    }
+  }
   @State private var level = 50.0
   private func settingLabel(_ title:String,_ key:Property) -> some View {
     HStack(spacing:5) {
       Text(title)
       Text("Cached").font(.caption2).foregroundStyle(TileInk.secondary)
-        .opacity(radio.settings[key] == nil && radio.shown(key) != nil ? 1 : 0)
+        .opacity(!writable(key) && shown(key) != nil ? 1 : 0)
     }.fixedSize()
   }
   private func toggle(_ title:String,_ key:Property) -> some View {
     HStack {
       settingLabel(title,key)
-      if let value = radio.shown(key) {
-        Toggle(title,isOn:Binding(get:{ value == 1 },set:{ radio.apply(key,$0 ? 1 : 0) }))
-          .labelsHidden().accessibilityLabel(title).disabled(radio.settings[key] == nil)
+      Spacer()
+      if let value = shown(key) {
+        Toggle(title,isOn:Binding(get:{ value == 1 },set:{ apply(key,$0 ? 1 : 0) }))
+          .labelsHidden().accessibilityLabel(title).disabled(!writable(key))
       } else { Text("—").foregroundStyle(TileInk.secondary) }
     }.frame(height:24)
   }
   @AppStorage("cableSettingsExpanded") private var expanded = true
   private func cell(_ title:String,_ key:Property) -> some View {
     VStack(spacing:1) {
-      if let value = radio.shown(key) {
-        Toggle(title,isOn:Binding(get:{ value == 1 },set:{ radio.apply(key,$0 ? 1 : 0) }))
+      if let value = shown(key) {
+        Toggle(title,isOn:Binding(get:{ value == 1 },set:{ apply(key,$0 ? 1 : 0) }))
           .labelsHidden().accessibilityLabel(title).help(title)
-          .disabled(radio.settings[key] == nil)
+          .disabled(!writable(key))
       } else { Text("—").foregroundStyle(TileInk.secondary) }
     }.frame(width:50,height:20)
       .overlay(alignment:.bottom) {
-        if radio.shown(key) != nil && radio.settings[key] == nil {
+        if shown(key) != nil && !writable(key) {
           Text("Cached").font(.caption2).foregroundStyle(TileInk.secondary).offset(y:11)
         }
       }.padding(.bottom,7)
   }
   private var charging: some View {
-    Grid(horizontalSpacing:16,verticalSpacing:9) {
+    Grid(horizontalSpacing:16,verticalSpacing:8) {
       GridRow {
-        Text("Charging controls").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
-        ForEach(["Safe charging","UFCS","SCP"],id:\.self) { label in
-          Text(label).foregroundStyle(TileInk.secondary).frame(maxWidth:.infinity)
-        }
+        Text("Charging mode").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
+          .gridColumnAlignment(.leading)
+        Text("OUT1").bold().foregroundStyle(aqua).frame(maxWidth:.infinity)
+        Text("OUT2").bold().foregroundStyle(gold).frame(maxWidth:.infinity)
       }
+      Divider()
       GridRow {
-        Text("OUT1").bold().foregroundStyle(aqua).gridColumnAlignment(.leading)
+        Text("Safe charging")
         cell("OUT1 safe charging",.safe1)
-        cell("OUT1 UFCS",.ufcs1)
-        Text("—").foregroundStyle(TileInk.secondary).help("SCP is available on OUT2 only")
-      }
-      GridRow {
-        Text("OUT2").bold().foregroundStyle(gold)
         cell("OUT2 safe charging",.safe2)
+      }
+      Divider()
+      GridRow {
+        Text("UFCS")
+        cell("OUT1 UFCS",.ufcs1)
         cell("OUT2 UFCS",.ufcs2)
+      }
+      Divider()
+      GridRow {
+        Text("SCP")
+        Text("—").foregroundStyle(TileInk.secondary).help("SCP is available on OUT2 only")
         cell("OUT2 SCP",.scp2)
       }
     }.controlSize(.small)
   }
-  var body: some View {
-    DisclosureGroup(isExpanded:$expanded) {
-      VStack(alignment:.leading,spacing:14) {
-        Divider()
-        charging
-        Divider()
-        toggle("Screen display", .display)
-        if let current = radio.shown(.brightness) {
+  private var display:some View {
+    VStack(alignment:.leading,spacing:10) {
+      Label("Display",systemImage:"display").font(.headline)
+      toggle("Screen display", .display)
+      Group {
+        if let current = shown(.brightness) {
           HStack {
             settingLabel("Brightness",.brightness)
-            Slider(value: $level, in: 10...100, step: 1)
-            Text("\(Int(level))%").readingColumn(42)
-            Button("Apply") { radio.setBrightness(Int(level)) }.disabled(current == Int(level) || radio.settings[.brightness] == nil)
-          }.disabled(radio.settings[.brightness] == nil).onAppear { level = Double(max(10,current)) }
+            Image(systemName:"sun.min").accessibilityHidden(true)
+            Slider(value:$level,in:10...100,step:1).accessibilityLabel("Brightness")
+            Image(systemName:"sun.max").accessibilityHidden(true)
+            Text("\(Int(level))%").foregroundStyle(aqua).bold().readingColumn(48)
+            Button("Apply") { apply(.brightness,Int(level)) }.disabled(current == Int(level) || !writable(.brightness))
+          }.disabled(!writable(.brightness)).onAppear { level = Double(max(10,current)) }
             .onChange(of: current) { _, n in level = Double(max(10,n)) }
           .frame(height:26)
         } else { LabeledContent("Brightness", value: "—").frame(height:26) }
-        if radio.shown(.lock) != nil { toggle("Lock screen interface", .lock) }
-        if radio.shown(.lock) == 1, let page = radio.shown(.page) {
-          Picker(selection: Binding(get: {page}, set: {radio.apply(.page,$0)})) {
+        if shown(.lock) == 1, let page = shown(.page) {
+          Picker(selection: Binding(get: {page}, set: {apply(.page,$0)})) {
             Text("Main").tag(0)
             Text("OUT1 + OUT2").tag(1)
-          } label: { settingLabel("Screen",.page) }.pickerStyle(.segmented).disabled(radio.settings[.page] == nil || radio.settings[.lock] != 1)
-        } else if let interval = radio.shown(.interval) {
-          Picker(selection: Binding(get: {interval}, set: {radio.apply(.interval,$0)})) {
+          } label: { settingLabel("Screen",.page) }.pickerStyle(.segmented).disabled(!writable(.page) || !writable(.lock))
+        } else if let interval = shown(.interval) {
+          Picker(selection: Binding(get: {interval}, set: {apply(.interval,$0)})) {
             if interval == 0 { Text("Off").tag(0) }
             ForEach([2,5,8,10], id: \.self) { Text("\($0)s").tag($0) }
-          } label: { settingLabel("Rotation",.interval) }.pickerStyle(.segmented).disabled(radio.settings[.lock] == 1 || radio.settings[.interval] == nil)
+          } label: { settingLabel("Rotation interval",.interval) }.pickerStyle(.segmented).disabled(shown(.lock) == 1 || !writable(.interval))
         }
-        Text("Changing charging protocols may briefly interrupt power. Unavailable settings show a dash.").font(.callout).foregroundStyle(TileInk.secondary)
-      }.padding(.top,8).disabled(radio.busy)
-    } label: {
-      HStack {
-        Label("Cable settings",systemImage:"slider.horizontal.3").font(.headline)
-        Color.clear.frame(width:16,height:16).overlay {
-          if radio.busy { ProgressView().controlSize(.small) }
+        if shown(.lock) != nil { toggle("Interface lock", .lock) }
+      }.disabled(studio.demo && !studio.controls.display)
+    }.padding(12).background(TileInk.raised,in:RoundedRectangle(cornerRadius:14))
+  }
+  private var status:some View {
+    let count = Property.settings.filter { writable($0) }.count
+    let total = Property.settings.count
+    return HStack(spacing:6) {
+      if busy { ProgressView().controlSize(.small) }
+      else { Circle().fill(count == total ? Color.green : Color.orange).frame(width:7,height:7) }
+      Text(studio.demo ? "Demo" : "\(count) of \(total) available").monospacedDigit()
+    }.foregroundStyle(TileInk.secondary).fixedSize()
+  }
+  var body:some View {
+    if !expanded {
+      CollapsedMonitorCard(title:"Cable settings",expanded:$expanded) { status }
+    } else {
+      VStack(alignment:.leading,spacing:12) {
+        HStack(spacing:9) {
+          CollapseMonitorCard(title:"Cable settings",expanded:$expanded)
+          Label("Cable settings",systemImage:"slider.horizontal.3").font(.headline)
+          Spacer()
+          status
+          if !studio.demo {
+            Button { radio.loadSettings() } label: { Image(systemName:"arrow.clockwise") }
+              .accessibilityLabel("Refresh settings").help("Refresh settings").disabled(busy)
+          }
         }
-        Text(radio.settingNote).lineLimit(1).foregroundStyle(TileInk.secondary)
-        Spacer()
-        if expanded { Button("Refresh settings") { radio.loadSettings() }.disabled(radio.busy) }
-      }
-    }.card()
+        if !studio.demo && !radio.settingNote.isEmpty && !radio.settingNote.hasPrefix("Available settings") && !radio.settingNote.hasPrefix("Received ") {
+          Text(radio.settingNote).font(.callout)
+        }
+        Text("Changing charging modes may briefly interrupt power. Unavailable settings show a dash.")
+          .font(.callout).foregroundStyle(TileInk.secondary)
+        charging.disabled(busy)
+        display.disabled(busy)
+      }.card()
+    }
   }
 }
 

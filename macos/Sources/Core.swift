@@ -690,6 +690,12 @@ extension Session {
 }
 
 enum LiveZoom {
+  static func accepts(pointer:CGPoint, location:CGPoint, card:CGRect, viewport:CGRect,
+                      dx:CGFloat, dy:CGFloat) -> Bool {
+    let visible = card.intersection(viewport)
+    return abs(dy) > abs(dx) && visible.contains(pointer) && visible.contains(location)
+  }
+
   static func adjust(_ span:Double, steps:Double) -> Double {
     min(3600,max(10,span * pow(1.18,-steps)))
   }
