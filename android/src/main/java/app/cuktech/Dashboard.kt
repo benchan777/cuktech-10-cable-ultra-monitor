@@ -582,6 +582,14 @@ private data class Point(
     val interrupted: Boolean = false,
 )
 
+private class ChartFrame(
+    val rows: List<Point>,
+    val beginning: Long,
+    val start: Long,
+    val last: Long?,
+    val prefix: Int,
+)
+
 internal fun historyRanges(durationMs: Long) =
     listOf(1, 5, 15).filter { it * 60000L < durationMs } + 0
 
@@ -660,47 +668,64 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     val scale =
         if (all) "All" else if (seconds % 60 == 0) "${seconds/60} min"
         else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
-    val (powerRows, signalRows) =
-        remember(rec, history, all, rec.samples, rec.signals.lastOrNull()) {
-            if (history) rec.historySeries() else if (all) rec.allRows() to rec.allSignals() else rec.rows to rec.signals
-        }
-    val beginning =
-        listOfNotNull(powerRows.firstOrNull()?.time, signalRows.firstOrNull()?.time).minOrNull()
-            ?: 0L
-    val last =
-        if (history || all)
-            listOfNotNull(powerRows.lastOrNull()?.time, signalRows.lastOrNull()?.time).maxOrNull()
-        else if (kind == 4) signalRows.lastOrNull()?.time else powerRows.lastOrNull()?.time
-    val options = if (history) historyRanges((last ?: beginning) - beginning) else listOf(1, 5, 15, 0)
-    val start = if (all) beginning else (last ?: 0L) - seconds * 1000L
-    // Cursor motion and unrelated UI updates can reuse the same time window.
-    val prefix = if (!history && all) (if (kind == 4) signalRows.size - rec.signals.size else powerRows.size - rec.rows.size) else 0
-    val zoomBase by rememberUpdatedState(maxOf(10.0, ((last ?: beginning)-beginning)/1000.0))
-    val rows =
-        remember(rec, kind, start, last, rec.samples, signalRows.size, all) {
-            if (kind == 4)
-                signalRows
-                    .asSequence()
-                    .filter { it.time >= start }
-                    .map { Point(it.time, it.dbm.toDouble(), null, it.interrupted) }
-                    .toList()
-            else
-                powerRows
-                    .asSequence()
-                    .filter { it.time >= start }
-                    .map {
-                        when (kind) {
-                            1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
-                            2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
-                            3 -> Point(it.time, it.one.a, it.two.a, it.interrupted)
-                            else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
+    // Only retain the plotted window. Incoming samples still update the recorder and dashboard.
+    var held by remember(rec.id, kind, range, history) { mutableStateOf<ChartFrame?>(null) }
+    val frame = held ?: run {
+        val (powerRows, signalRows) =
+            remember(rec, history, all, rec.samples, rec.signals.lastOrNull()) {
+                if (history) rec.historySeries() else if (all) rec.allRows() to rec.allSignals() else rec.rows to rec.signals
+            }
+        val beginning =
+            listOfNotNull(powerRows.firstOrNull()?.time, signalRows.firstOrNull()?.time).minOrNull()
+                ?: 0L
+        val last =
+            if (history || all)
+                listOfNotNull(powerRows.lastOrNull()?.time, signalRows.lastOrNull()?.time).maxOrNull()
+            else if (kind == 4) signalRows.lastOrNull()?.time else powerRows.lastOrNull()?.time
+        val start = if (all) beginning else (last ?: 0L) - seconds * 1000L
+        // Cursor motion and unrelated UI updates can reuse the same time window.
+        val prefix = if (!history && all) (if (kind == 4) signalRows.size - rec.signals.size else powerRows.size - rec.rows.size) else 0
+        val rows =
+            remember(rec, kind, start, last, rec.samples, signalRows.size, all) {
+                if (kind == 4)
+                    signalRows
+                        .asSequence()
+                        .filter { it.time >= start }
+                        .map { Point(it.time, it.dbm.toDouble(), null, it.interrupted) }
+                        .toList()
+                else
+                    powerRows
+                        .asSequence()
+                        .filter { it.time >= start }
+                        .map {
+                            when (kind) {
+                                1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
+                                2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
+                                3 -> Point(it.time, it.one.a, it.two.a, it.interrupted)
+                                else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
+                            }
                         }
-                    }
-                    .toList()
-        }
+                        .toList()
+            }
+        ChartFrame(rows, beginning, start, last, prefix)
+    }
+    val rows = frame.rows
+    val beginning = frame.beginning
+    val start = frame.start
+    val last = frame.last
+    val prefix = frame.prefix
+    val options = if (history) historyRanges((last ?: beginning) - beginning) else listOf(1, 5, 15, 0)
+    val zoomBase by rememberUpdatedState(maxOf(10.0, ((last ?: beginning)-beginning)/1000.0))
     val a = ink(0)
     val b = ink(1)
-    var cursor by remember(rec.id, kind, range) { mutableStateOf<Float?>(null) }
+    var cursor by remember(rec.id, kind, range, history) { mutableStateOf<Float?>(null) }
+    // Gesture handlers outlive individual frames. Capture the latest display on first inspection.
+    val display by rememberUpdatedState(frame)
+    fun inspectAt(position: Float?) {
+        if (position == null) held = null
+        else if (!history && held == null) held = display
+        cursor = position?.coerceIn(0f, 1f)
+    }
     val first = if (last != null) start else 0L
     val duration = ((last ?: first) - first).coerceAtLeast(1L)
     val selected =
@@ -756,7 +781,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                                 )
                                 .clickable {
                                     span = minutes * 60.0
-                                    cursor = null
+                                    inspectAt(null)
                                     if (history) historyMinutes = minutes
                                     else m.set("window", minutes.toString())
                                 }
@@ -880,7 +905,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
         "${plots[kind]} · ${selected.a.f(places)} $unit" +
             (selected.b?.let { " · ${it.f(places)} $unit" } ?: "")
     val inspect =
-        Modifier.pointerInput(rec.id, history, range) {
+        Modifier.pointerInput(rec.id, history, range, kind) {
                 if (!history)
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -889,7 +914,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.changes.count { it.pressed } >= 2) {
                                 pinching = true
-                                cursor = null
+                                inspectAt(null)
                                 val zoom = event.calculateZoom()
                                 if (zoom.isFinite() && zoom > 0)
                                     span = ((if (span == 0.0) zoomBase else span) / zoom).coerceIn(10.0, 3600.0)
@@ -898,15 +923,15 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                         } while (event.changes.any { it.pressed })
                     }
             }
-            .pointerInput(Unit) {
+            .pointerInput(rec.id, history, range, kind) {
                 detectTapGestures(
-                    onTap = { cursor = it.x / size.width },
-                    onDoubleTap = { cursor = null },
+                    onTap = { inspectAt(it.x / size.width) },
+                    onDoubleTap = { inspectAt(null) },
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(rec.id, history, range, kind) {
                 detectHorizontalDragGestures { change, _ ->
-                    cursor = (change.position.x / size.width).coerceIn(0f, 1f)
+                    inspectAt(change.position.x / size.width)
                 }
             }
     Row(full, verticalAlignment = Alignment.CenterVertically) {
@@ -1026,7 +1051,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
         ) {
             if (cursor != null) {
                 Small(date(selected.time, "HH:mm:ss"))
-                TextButton({ cursor = null }) { Text("Latest") }
+                TextButton({ inspectAt(null) }) { Text("Latest") }
             } else {
                 Small(date(first, "HH:mm:ss"))
                 if (!history) Small(scale)

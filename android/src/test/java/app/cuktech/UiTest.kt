@@ -268,6 +268,60 @@ class UiTest {
     }
 
     @Test
+    fun inspectLiveChartWhileRecording() {
+        ui.onNodeWithText("Explore demo").performClick()
+        ui.runOnIdle { ui.activity.m.foreground = false }
+        val graph = ui.onNode(hasContentDescription("Power ·", substring = true))
+        graph.performTouchInput { swipeLeft() }
+        ui.onNodeWithText("Latest").assertExists()
+        fun reading() = graph.fetchSemanticsNode().config[
+            androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first()
+        val held = reading()
+        ui.runOnIdle {
+            val m = ui.activity.m
+            val last = m.live.rows.last()
+            m.live.add(last.copy(time = last.time + 120000, tick = last.tick + 120000,
+                one = Port(20.0, 4.0), two = Port(5.0, 2.0)))
+            m.changed()
+        }
+        Assert.assertEquals(held, reading())
+        ui.onNodeWithText("Latest").performClick()
+        Assert.assertNotEquals(held, reading())
+    }
+
+    @Test
+    fun activeGraphSnapshot() {
+        val m = ui.activity.m
+        val port = Port(10.0, 1.0)
+        fun append(t: Long) {
+            m.segment.add(Row(1700000000000L + t, t, port, port, null))
+            Assert.assertTrue(m.save())
+        }
+        ui.runOnIdle {
+            m.radio.running = true
+            append(0)
+            append(1000)
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onAllNodesWithContentDescription("Expand session")[0].performClick()
+        ui.onNodeWithText("Trim idle time").assertDoesNotExist()
+        ui.onNodeWithText("View graph").performScrollTo().performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("of 2", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.runOnIdle {
+            append(2000)
+            val file = m.orderedHistory(m.segment.id).first { it.nameWithoutExtension == m.segment.id }
+            Assert.assertEquals(3, m.load(file).rows.size)
+        }
+        ui.onNodeWithText("of 2", substring = true).assertExists()
+    }
+
+    @Test
     fun pinchLiveChart() {
         ui.onNodeWithText("Explore demo").performClick()
         val graph = ui.onNode(hasContentDescription("Power ·", substring = true))

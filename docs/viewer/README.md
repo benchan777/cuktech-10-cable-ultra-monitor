@@ -1,6 +1,6 @@
 # Recording viewer
 
-Open **Recordings**. On Android, expand a completed session and tap **View graph**. On Mac, click the chart icon beside a recording. **Open CSV** works even with an empty session list. On Mac you can also press Command-O.
+Open **Recordings**. On Android, expand a recording and tap **View graph**. For an active recording, this opens a snapshot of the current segment while recording continues. Reopen it to see new readings. On Mac, click the chart icon beside a recording. **Open CSV** works even with an empty session list. On Mac you can also press Command-O.
 
 ![Mac mockup and simulated Android viewer at the five-minute mark](comparison.png)
 

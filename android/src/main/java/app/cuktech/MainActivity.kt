@@ -115,9 +115,13 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-    fun viewSession(file: java.io.File, title: String) {
+    fun viewSession(file: java.io.File, title: String, active: Recording? = null) {
+        // Row values are immutable. Capture the segment on the UI thread before dispatching IO.
+        val snapshot = active?.let { source ->
+            Recording(demo = source.demo, id = source.id).apply { rows.addAll(source.rows) }
+        }
         graphs.open {
-            val data = m.load(file).csv()
+            val data = (snapshot ?: m.load(file)).csv()
             GraphModel.Snapshot(openRecording(data.reader(), title), data)
         }
     }

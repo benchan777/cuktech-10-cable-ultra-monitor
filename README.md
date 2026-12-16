@@ -10,7 +10,7 @@ In Recordings, open a saved recording or choose Open CSV. [See the viewer, contr
 
 ## Android
 
-See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android beta](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta2) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.
+See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android beta](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta3) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.
 
 ## macOS
 

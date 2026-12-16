@@ -474,10 +474,12 @@ fun History(scroll: LazyListState) {
                                 Chart(rec, history = true)
                                 Stats(rec)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (!active)
-                                        Button({ host.viewSession(file, "$timestamp · $name") }) {
-                                            Text("View graph")
-                                        }
+                                    Button(
+                                        onClick = {
+                                            host.viewSession(file, "$timestamp · $name", if (active) rec else null)
+                                        },
+                                        enabled = rec.rows.isNotEmpty(),
+                                    ) { Text("View graph") }
                                     if (!protected && renameId != id)
                                         TextButton(
                                             { scope.launch { m.trim(rec) } },
