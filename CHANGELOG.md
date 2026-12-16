@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.14
+
+Expanded recordings now have a subtle teal background, a muted outline around the entire card and a 20 pt gap before the next recording. Collapsed cards keep their compact spacing. Selected cards retain their brighter outline.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.13. Apple has not notarized this build.
+
 ## 0.26.13
 
 You can now rename a recording while it is in progress. Click the pencil beside the title or right-click the card and choose **Rename**. Clear the name and save to restore the automatic title.

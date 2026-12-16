@@ -432,7 +432,14 @@ struct HistoryRow: View {
           }
         }.onDisappear { detail = nil }
       }
-    }.card(verticalPadding:10).overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
+    }
+    .padding(.bottom,expanded ? 6 : 0)
+    .card(tint:expanded ? aqua : .clear,verticalPadding:10)
+    .overlay {
+      RoundedRectangle(cornerRadius:20,style:.continuous)
+        .strokeBorder(selected ? aqua : aqua.opacity(expanded ? 0.55 : 0),lineWidth:selected ? 2 : 1.5)
+        .allowsHitTesting(false)
+    }
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
     .task(id:entry.revision) { await studio.refreshPreview(entry) }
     .onTapGesture(count:2) { expanded.toggle() }
@@ -445,6 +452,7 @@ struct HistoryRow: View {
       }
     }
     .sheet(isPresented:$renaming) { RenamePanel(entry:entry,automatic:automatic) }
+    .padding(.bottom,expanded ? 12 : 0) // Add to the list’s 8 pt spacing outside the hit area.
   }
 }
 private struct RenamePanel:View {
@@ -542,7 +550,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.13")
+        LabeledContent("Cuktech for macOS",value:"0.26.14")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
