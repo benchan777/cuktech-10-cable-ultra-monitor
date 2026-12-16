@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.24.6
+
+- Mac now sends the DSM session ID in a request-scoped cookie and includes the security token header when available, matching Android. This addresses error 119 during the first folder check after sign-in.
+- Separate messages explain an invalid session (119), a timeout (106), and an interrupted login (107).
+- Retry Test connection with your DSM password and a fresh authenticator code.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Live verification against a Synology NAS remains pending.
+
 ## 0.24.5
 
 - Mac File Station requests now use the same form encoding as Android, preserving field names such as `otp_code` and `_sid`.

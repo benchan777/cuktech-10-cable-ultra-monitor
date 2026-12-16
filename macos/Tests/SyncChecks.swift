@@ -53,6 +53,29 @@ final class FolderMock: SyncFolder {
     func fields(_ parameters: [String:String]) -> Set<String> {
       Set(String(decoding:DSMForm.encode(parameters),as:UTF8.self).components(separatedBy:"&"))
     }
+    let endpoint = URL(string:"https://example.invalid:5001/webapi/entry.cgi")!
+    let sid = "test+id/._~-=="
+    for method in ["list", "upload", "download", "delete", "logout"] {
+      let req = try DSMForm.request(endpoint, ["method":method,"_sid":sid,"SynoToken":"testToken"],
+                                    method == "upload" ? ("test.bin",Data([0,255])) : nil)
+      precondition(req.value(forHTTPHeaderField:"Cookie") == "id=" + sid)
+      precondition(req.value(forHTTPHeaderField:"X-SYNO-TOKEN") == "testToken")
+      precondition(!req.httpShouldHandleCookies && req.url?.query == nil)
+      let packet = try DSMForm.pinnedMessage(req,host:"example.invalid:5001")
+      let range = packet.range(of:Data("\r\n\r\n".utf8))!
+      let headers = String(decoding:packet[..<range.lowerBound],as:UTF8.self)
+      precondition(headers.contains("\r\nCookie: id=\(sid)\r\n"))
+      precondition(headers.contains("\r\nX-SYNO-TOKEN: testToken\r\n"))
+      let payload = packet[range.upperBound...]
+      precondition(payload == req.httpBody && payload.range(of:Data(sid.utf8)) == nil)
+      precondition(payload.range(of:Data("_sid".utf8)) == nil && payload.range(of:Data("testToken".utf8)) != nil)
+      if method == "upload" { precondition(payload.range(of:Data([0,255])) != nil) }
+    }
+    let fresh = try DSMForm.request(endpoint, ["method":"login"])
+    precondition(fresh.value(forHTTPHeaderField:"Cookie") == nil && fresh.value(forHTTPHeaderField:"X-SYNO-TOKEN") == nil)
+    for bad in [["_sid":"a;b"],["_sid":"a\r\nX: b"],["_sid":"a","SynoToken":"a\nb"]] {
+      precondition((try? DSMForm.request(endpoint,bad)) == nil)
+    }
     let login = DSMForm.login(user:"test_user",password:"a +&%=é",otp:"001234",device:"",enroll:false)
     precondition(fields(login) == ["account=test_user","passwd=a+%2B%26%25%3D%C3%A9","session=FileStation","format=sid","enable_syno_token=yes","otp_code=001234"])
     let enrollment = fields(DSMForm.login(user:"a",password:"b",otp:"000123",device:"",enroll:true))

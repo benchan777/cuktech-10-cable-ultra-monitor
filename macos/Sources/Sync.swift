@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 let metadata = "Cuktech Metadata"
 func helper(_ s: String) -> Bool {
   s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
@@ -366,6 +370,73 @@ enum StationResponse {
 // Match Android URLEncoder for form values. DSM field names such as otp_code,
 // _sid and folder_path must retain their underscores on the wire.
 enum DSMForm {
+  // Match Android. DSM needs the cookie before it parses multipart bodies.
+  static func request(_ url: URL, _ fields: [String: String], _ file: (String, Data)? = nil) throws
+    -> URLRequest
+  {
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.httpShouldHandleCookies = false
+    var params = fields
+    if let sid = params.removeValue(forKey: "_sid") {
+      guard !sid.isEmpty,
+        sid.utf8.allSatisfy({
+          (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)
+            || "._~+/=-".utf8.contains($0)
+        })
+      else {
+        throw SyncFailure("Invalid DSM session ID.")
+      }
+      request.setValue("id=" + sid, forHTTPHeaderField: "Cookie")
+      if let token = params["SynoToken"], !token.isEmpty {
+        guard token.utf8.allSatisfy({ (33...126).contains($0) }) else {
+          throw SyncFailure("Invalid DSM token.")
+        }
+        request.setValue(token, forHTTPHeaderField: "X-SYNO-TOKEN")
+      }
+    }
+    if let (name, data) = file {
+      let boundary = UUID().uuidString
+      var body = Data()
+      func line(_ s: String) { body.append(contentsOf: (s + "\r\n").utf8) }
+      for (key, val) in params {
+        line("--" + boundary)
+        line("Content-Disposition: form-data; name=\"\(key)\"")
+        line("")
+        line(val)
+      }
+      line("--" + boundary)
+      line("Content-Disposition: form-data; name=\"file\"; filename=\"\(name)\"")
+      line("Content-Type: application/octet-stream")
+      line("")
+      body.append(data)
+      line("")
+      line("--" + boundary + "--")
+      request.httpBody = body
+      request.setValue(
+        "multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
+    } else {
+      request.httpBody = DSMForm.encode(params)
+      request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+    }
+    return request
+  }
+
+  static func pinnedMessage(_ request: URLRequest, host: String) throws -> Data {
+    guard let path = request.url?.path, let body = request.httpBody,
+      let type = request.value(forHTTPHeaderField: "Content-Type")
+    else { throw SyncFailure("Invalid NAS request.") }
+    var headers =
+      "POST \(path) HTTP/1.1\r\nHost: \(host)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\n"
+    for key in ["Cookie", "X-SYNO-TOKEN"] {
+      if let value = request.value(forHTTPHeaderField: key) { headers += "\(key): \(value)\r\n" }
+    }
+    headers += "Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
+    var message = Data(headers.utf8)
+    message.append(body)
+    return message
+  }
+
   static func encode(_ values: [String: String]) -> Data {
     let safe = CharacterSet(
       charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-*_")

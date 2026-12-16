@@ -12,14 +12,9 @@ private final class PinnedRequest: @unchecked Sendable {
   private var verified = false
   func send(_ request: URLRequest, to dest: Destination) async throws -> Data {
     guard let port = UInt16(dest.port), let endpoint = NWEndpoint.Port(rawValue: port),
-      let path = request.url?.path, let body = request.httpBody,
-      let type = request.value(forHTTPHeaderField: "Content-Type"), !dest.pin.isEmpty
+      !dest.pin.isEmpty
     else { throw SyncFailure("Invalid NAS request.") }
-    var payload = Data(
-      "POST \(path) HTTP/1.1\r\nHost: \(dest.ip):\(dest.port)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
-        .utf8)
-    payload.append(body)
-    let message = payload
+    let message = try DSMForm.pinnedMessage(request, host: "\(dest.ip):\(dest.port)")
     return try await withCheckedThrowingContinuation { continuation in
       queue.async { [self] in
         reply = continuation
@@ -184,36 +179,11 @@ final class Station: SyncFolder {
     async throws -> Data
   {
     guard let path = paths[api] else { throw SyncFailure("Missing DSM endpoint.") }
-    var request = URLRequest(url: base.appendingPathComponent(path))
-    request.httpMethod = "POST"
     let params = [
       "api": api, "method": method,
       "version": api == auth ? "6" : api == "SYNO.API.Info" ? "1" : "2",
     ].merging(credentials) { a, _ in a }.merging(fields) { a, _ in a }
-    if let (name, data) = file {
-      let boundary = UUID().uuidString
-      var body = Data()
-      func line(_ s: String) { body.append(contentsOf: (s + "\r\n").utf8) }
-      for (key, val) in params {
-        line("--" + boundary)
-        line("Content-Disposition: form-data; name=\"\(key)\"")
-        line("")
-        line(val)
-      }
-      line("--" + boundary)
-      line("Content-Disposition: form-data; name=\"file\"; filename=\"\(name)\"")
-      line("Content-Type: application/octet-stream")
-      line("")
-      body.append(data)
-      line("")
-      line("--" + boundary + "--")
-      request.httpBody = body
-      request.setValue(
-        "multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
-    } else {
-      request.httpBody = DSMForm.encode(params)
-      request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-    }
+    let request = try DSMForm.request(base.appendingPathComponent(path), params, file)
     if !dest.pin.isEmpty {
       let transport = PinnedRequest()
       defer { withExtendedLifetime(transport) {} }
@@ -238,8 +208,17 @@ final class Station: SyncFolder {
     guard result?["success"] as? Bool == true else {
       let code = (result?["error"] as? JSON)?["code"] as? Int ?? -1
       if method == "login" { throw LoginFailure(code: code) }
-      if [106, 107, 119].contains(code) {
-        throw SyncFailure("DSM session expired (\(code)). Retry sync.")
+      switch code {
+      case 106: throw SyncFailure("DSM session timed out (106). Start a new connection.")
+      case 107:
+        throw SyncFailure(
+          "Another login interrupted the DSM session (107). Retry after closing other File Station sessions."
+        )
+      case 119:
+        throw SyncFailure(
+          "DSM did not recognize the session ID (119). Check that the address connects directly to DSM."
+        )
+      default: break
       }
       throw SyncFailure(
         "File Station \(method) failed (\(code)). Check the folder path and permissions.")
