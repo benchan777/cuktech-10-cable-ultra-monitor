@@ -345,7 +345,8 @@ fun Toggle(
 }
 
 @Composable
-fun Group(label: String, initial: Boolean = false, preference: String = label, content: @Composable ColumnScope.() -> Unit) {
+fun Group(label: String, initial: Boolean = false, preference: String = label,
+    headerAction: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val m = model()
     val open = m.pref("group.$preference", initial)
     Surface(
@@ -362,6 +363,7 @@ fun Group(label: String, initial: Boolean = false, preference: String = label, c
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Title(label, Modifier.weight(1f))
+                if (open) headerAction?.invoke()
                 Icon(
                     if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     if (open) "Collapse" else "Expand",

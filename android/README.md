@@ -115,7 +115,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.32.0) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.32.1) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -125,6 +125,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 ## Using the app
 
 - **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. On each output card, read watts and watt-hours on the left, with voltage in green and current in amber on the right. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
+- **Cable settings** compares Safe charging and UFCS across OUT1 and OUT2. SCP is available only on OUT2. Tap the refresh icon to read the cable settings again. Drag between the sun icons to adjust brightness from 10% to 100%, then tap **Apply**. Choose the rotation interval from the dropdown or select a locked page when interface lock is enabled. Changing modes can briefly interrupt power.
 - **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
 - Tap a session row to expand the chart, statistics and CSV export. Tap **Select** to show checkboxes, select all, merge or delete. When space is limited, the folder icon opens a CSV and the checkbox icon enters selection mode. Back exits selection mode. A lock marks protected recordings.
 - **Recordings** records locally, saving the first confirmed batch, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from a saved recording. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.

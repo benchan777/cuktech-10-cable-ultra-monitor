@@ -175,6 +175,30 @@ class UiTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h740dp")
+    fun cableSettingsComparePorts() {
+        ui.onNodeWithText("Explore demo").performClick()
+        ui.onNodeWithText("Cable settings").performScrollTo().performClick()
+        val first = ui.onNodeWithContentDescription("OUT1 safe charging")
+        val second = ui.onNodeWithContentDescription("OUT2 safe charging")
+        first.performScrollTo().assertIsOff().performClick()
+        first.assertIsOn()
+        second.assertIsOff()
+        ui.onNodeWithContentDescription("OUT1 UFCS").assertIsOff()
+        ui.onNodeWithContentDescription("OUT2 UFCS").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("OUT2 UFCS").assertIsOn()
+        ui.onNodeWithContentDescription("OUT1 SCP unavailable").assertHasNoClickAction()
+        ui.onNodeWithContentDescription("OUT2 SCP").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("OUT2 SCP").assertIsOn()
+        ui.onNodeWithText("5 s").performScrollTo().performClick()
+        ui.onNodeWithText("8 s").performClick()
+        ui.runOnIdle { Assert.assertEquals(8, ui.activity.m.radio.values[203]) }
+        ui.onNodeWithText("Interface lock").performScrollTo().performClick()
+        ui.onNodeWithText("Rotation interval").assertDoesNotExist()
+        ui.onNodeWithText("Locked page").assertExists()
+    }
+
+    @Test
     fun dashboardWattsAlignWithLabelsAndUseSmallerUnits() {
         ui.onNodeWithText("Explore demo").performClick()
         ui.runOnIdle {

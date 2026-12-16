@@ -405,25 +405,160 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
 }
 
 @Composable
+private fun ChargingCell(key: Int?, width: Dp) {
+    val radio = model().radio
+    Box(Modifier.width(width).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        if (key == null) {
+            Text("—", Modifier.clearAndSetSemantics { contentDescription = "OUT1 SCP unavailable" })
+            return@Box
+        }
+        val label = settings.getValue(key)
+        val value = radio.values[key]
+        if (value != null) {
+            Switch(
+                checked = value == 1,
+                onCheckedChange = { radio.change(key, if (it) 1 else 0) },
+                enabled = !radio.busy,
+                modifier = Modifier.semantics { contentDescription = label },
+            )
+        } else {
+            // Only a fresh cable reading can enable writes.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                radio.cached(key)?.let { Small("Last · $it") }
+                TextButton(
+                    onClick = { radio.refresh(key) },
+                    enabled = !radio.busy,
+                    modifier = Modifier.semantics { contentDescription = "Read $label" },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) { Text("Read") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChargingModes() {
+    BoxWithConstraints(full) {
+        val cell = (maxWidth * 0.26f).coerceIn(64.dp, 108.dp)
+        Column {
+            Row(full, verticalAlignment = Alignment.CenterVertically) {
+                Text("Charging mode", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                repeat(2) { port ->
+                    Reading("OUT${port + 1}", Modifier.width(cell), MaterialTheme.typography.titleSmall,
+                        ink(port), TextAlign.Center)
+                }
+            }
+            @Composable
+            fun mode(label: String, first: Int?, second: Int) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(full, verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f).padding(vertical = 6.dp))
+                    ChargingCell(first, cell)
+                    ChargingCell(second, cell)
+                }
+            }
+            mode("Safe charging", 306, 406)
+            mode("UFCS", 307, 407)
+            mode("SCP", null, 408)
+        }
+    }
+}
+
+@Composable
+private fun RotationMenu(interval: Int, enabled: Boolean, change: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Line {
+        Text("Rotation interval", Modifier.weight(1f))
+        Box {
+            OutlinedButton({ open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Text(if (interval == 0) "Off" else "$interval s")
+                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
+            }
+            DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
+                for (seconds in listOf(2, 5, 8, 10)) {
+                    DropdownMenuItem(
+                        text = { Text("$seconds s") },
+                        trailingIcon = { if (interval == seconds) Icon(Icons.Default.Check, "Selected") },
+                        onClick = { open = false; change(seconds) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrightnessSlider(value: Float, enabled: Boolean, change: (Float) -> Unit) {
+    val sun = androidx.compose.ui.res.painterResource(R.drawable.brightness_sun)
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    // Keep horizontal drags on the slider from switching Monitor tabs.
+    Row(
+        full.pointerInput(Unit) { detectHorizontalDragGestures { _, _ -> } },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(sun, null, Modifier.size(18.dp), scheme.onSurfaceVariant.copy(alpha = 0.65f))
+        Slider(
+            value = value,
+            onValueChange = change,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
+                contentDescription = "Cable brightness"
+                stateDescription = "${value.roundToInt()}%"
+            },
+            valueRange = 10f..100f,
+            enabled = enabled,
+            interactionSource = interaction,
+            thumb = {
+                SliderDefaults.Thumb(
+                    interactionSource = interaction,
+                    enabled = enabled,
+                    thumbSize = DpSize(5.dp, 24.dp),
+                )
+            },
+            track = {
+                SliderDefaults.Track(
+                    sliderState = it,
+                    modifier = Modifier.height(8.dp),
+                    enabled = enabled,
+                    colors = SliderDefaults.colors(inactiveTrackColor = scheme.outlineVariant),
+                    drawStopIndicator = null,
+                    thumbTrackGapSize = 4.dp,
+                    trackInsideCornerSize = 4.dp,
+                )
+            },
+        )
+        Icon(sun, null, Modifier.size(22.dp), scheme.onSurface)
+    }
+}
+
+@Composable
 fun Controls() {
     val m = model()
     val r = m.radio
-    Group("Cable settings") {
-        Line {
-            Text(
-                if (m.demo) "Simulated controls"
-                else r.note.ifBlank { "${r.values.size} of 10 available" },
-                Modifier.weight(1f),
-                minLines = 2,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!m.demo) TextButton({ r.loadSettings() }, enabled = !r.busy) { Text("Refresh") }
+    Group("Cable settings", headerAction = {
+        if (!m.demo) IconButton({ r.loadSettings() }, enabled = !r.busy) {
+            Icon(Icons.Default.Refresh, "Refresh cable settings", Modifier.size(20.dp),
+                tint = if (r.busy) LocalContentColor.current else MaterialTheme.colorScheme.primary)
         }
-        Small("Changing charging modes can briefly interrupt power.")
-        for (k in listOf(306, 307, 406, 407, 408, 201, 202, 203, 213, 214)) {
+    }) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val ready = !r.busy && r.note in listOf("Available", "Confirmed", "Retained")
+                if (!m.demo) {
+                    Box(Modifier.size(8.dp).background(
+                        if (ready) voltageInk() else MaterialTheme.colorScheme.outline, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Small(if (m.demo) "Simulated controls" else r.note.ifBlank { "${r.values.size} of 10 available" })
+            }
+            Small("Changing charging modes can briefly interrupt power.")
+        }
+        ChargingModes()
+        HorizontalDivider()
+        for (k in listOf(201, 202, 203, 213, 214)) {
             if (k == 214 && r.values[213] != 1 || k == 203 && r.values[213] == 1) continue
-            if (k == 201 || k == 406) HorizontalDivider()
             val v = r.values[k]
             if (k in 213..214 && v == null) continue
             val label = settings.getValue(k)
@@ -435,13 +570,19 @@ fun Controls() {
                         Small(r.cached(k)?.let { "Last · $it" } ?: "—")
                         TextButton({ r.refresh(k) }, enabled = enabled) { Text("Read") }
                     }
-                    // Match the second row of the brightness and rotation controls.
-                    if (k == 202 || k == 203) Spacer(Modifier.height(48.dp))
+                    // Match the second row of the brightness control.
+                    if (k == 202) Spacer(Modifier.height(48.dp))
                 }
                 k == 202 -> {
                     var draft by remember(v) { mutableFloatStateOf(v.toFloat()) }
                     Line {
-                        Text("Brightness · ${draft.roundToInt()}%", Modifier.weight(1f))
+                        Text(buildAnnotatedString {
+                            append("Brightness  ")
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")) {
+                                append("${draft.roundToInt()}%")
+                            }
+                        }, Modifier.weight(1f))
                         TextButton(
                             { r.change(k, draft.roundToInt()) },
                             enabled = enabled && draft.roundToInt() != v,
@@ -449,24 +590,15 @@ fun Controls() {
                             Text("Apply")
                         }
                     }
-                    // Include the slider's extended thumb hit area in the gesture boundary.
-                    Box(
-                        full
-                            .pointerInput(Unit) { detectHorizontalDragGestures { _, _ -> } }
-                            .padding(horizontal = 12.dp)
-                    ) {
-                        Slider(draft, { draft = it }, valueRange = 10f..100f, enabled = enabled)
-                    }
+                    BrightnessSlider(draft, enabled) { draft = it }
                 }
-                k == 203 -> {
-                    Box(full.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(label + if (v == 0) " · Off" else "")
-                    }
-                    val list = listOf(2, 5, 8, 10)
-                    Choose(list.map { "$it s" }, list.indexOf(v)) {
-                        if (enabled) r.change(k, list[it])
-                    }
+                k == 201 -> Row(full, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.cable_screen), null,
+                        tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Toggle(label, v == 1, enabled) { r.change(k, if (it) 1 else 0) }
                 }
+                k == 203 -> RotationMenu(v, enabled) { r.change(k, it) }
                 k == 214 -> {
                     Text(label)
                     Choose(listOf("Main", "OUT1 + OUT2"), v) { if (enabled) r.change(k, it) }

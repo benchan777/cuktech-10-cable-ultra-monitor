@@ -12,7 +12,7 @@ Both clients open saved measurements directly and stream CSV files on export. An
 
 ## Android
 
-See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.32.0) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.
+See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.32.1) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.
 
 ## macOS
 
