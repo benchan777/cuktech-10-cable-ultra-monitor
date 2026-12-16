@@ -12,6 +12,23 @@ int main(void){
         ROW "7,excluded,1,1,0.000300,0.005,,\n";
     assert(readRecording(&g,csv,strlen(csv),&line));
     assert(g.count==3 && g.selected==1 && g.rows[2].gap && kmNearest(&g,4000)==1);
+    KMGraph native={0};
+    native.rows=calloc(3,sizeof(KMRow));
+    native.cable=calloc(3,sizeof(CableRow));
+    for(int i=0;i<3;i++){
+        memcpy(native.cable[i].value,g.cable[i].value,sizeof(native.cable[i].value));
+        native.cable[i].value[13]=g.rows[i].gap;
+        assert(cableNativeRow(&native,i));
+        assert(native.rows[i].ms==g.rows[i].ms && native.rows[i].gap==g.rows[i].gap);
+    }
+    assert(native.minSpan==g.minSpan && native.selected==g.selected);
+    for(int page=0;page<4;page++){
+        cableProfile(&native,page);
+        cableProfile(&g,page);
+        for(int i=0;i<3;i++)assert(!memcmp(native.rows[i].value,g.rows[i].value,sizeof(g.rows[i].value)));
+    }
+    cableProfile(&g,0);
+    kmFree(&native);
     kmZoom(&g,2,.25);
     assert(g.start==875 && g.span==3500);
     cableProfile(&g,1);

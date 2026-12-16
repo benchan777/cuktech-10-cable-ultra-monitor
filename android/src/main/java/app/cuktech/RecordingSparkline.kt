@@ -8,8 +8,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import java.io.*
 
 internal data class PreviewPoint(val x: Float, val one: Float, val two: Float, val gap: Boolean)
 
@@ -54,24 +53,93 @@ internal fun powerPreview(rows: List<Row>): List<PreviewPoint> {
     return points
 }
 
-internal class PreviewCache {
-    // Saved recordings are immutable. Edits to their samples create a new ID.
-    private val cache = android.util.LruCache<String, List<PreviewPoint>>(64)
-    suspend fun load(recording: Recording): List<PreviewPoint> =
-        cache.get(recording.id) ?: withContext(Dispatchers.Default) {
-            powerPreview(recording.rows).also { cache.put(recording.id, it) }
+internal class CardSummary(
+    val time: Long?, val samples: Int, val demo: Boolean, val merged: Boolean,
+    val trimmedCopy: Boolean, val wh1: Double, val wh2: Double, val seconds: Double,
+    val productLabels: List<String>, val points: List<PreviewPoint>
+) {
+    val total get() = wh1 + wh2
+    constructor(r: Recording) : this(r.rows.firstOrNull()?.time, r.rows.size, r.demo,
+        r.merged, r.trimmedCopy, r.wh1, r.wh2, r.seconds, r.productLabels.toList(), powerPreview(r.rows))
+}
+
+// All disk access runs on IO. A cache miss never changes the source recording.
+internal class PreviewCache(root: File) {
+    private val directory = File(root, "recording-previews-v1")
+    private val recent = object : LinkedHashMap<String, CardSummary>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CardSummary>) = size > 64
+    }
+    private var generation = 0L
+
+    // Prune on the first history read, off the UI thread, once per process.
+    private var pruned = false
+    @Synchronized fun pruneOnce(files: List<File>) {
+        if (pruned) return
+        pruned = true
+        val cached = directory.listFiles() ?: return
+        val names = files.mapTo(hashSetOf()) { it.name }
+        cached.filter { it.name.substringBefore(".bin-") + ".bin" !in names }.forEach { it.delete() }
+    }
+
+    @Synchronized fun clear(): Boolean {
+        generation++
+        recent.clear()
+        return directory.deleteRecursively()
+    }
+
+    fun load(file: File, decode: (File) -> Recording): CardSummary {
+        val key = "${file.name}-${file.length()}-${file.lastModified()}"
+        val target = File(directory, key)
+        val epoch = synchronized(this) { recent[key]?.let { return it }; generation }
+        val disk = runCatching {
+            DataInputStream(target.inputStream().buffered()).use {
+                with(it) {
+                    val time = readLong().takeUnless { it == Long.MIN_VALUE }
+                    val result = CardSummary(time, readInt(), readBoolean(), readBoolean(), readBoolean(),
+                        readDouble(), readDouble(), readDouble(),
+                        List(readInt().also { require(it in 0..2048) }) { readUTF() },
+                        List(readInt().also { require(it in 0..582) }) {
+                            PreviewPoint(readFloat(), readFloat(), readFloat(), readBoolean())
+                        })
+                    require(read() == -1 && result.points.all { p ->
+                        p.x in 0f..1f && p.one.isFinite() && p.two.isFinite()
+                    })
+                    result
+                }
+            }
+        }.getOrNull()
+        val summary = disk ?: CardSummary(decode(file))
+        synchronized(this) {
+            if (generation != epoch) return summary
+            recent[key] = summary
+            if (disk == null) runCatching {
+                directory.mkdirs()
+                DataOutputStream(target.outputStream().buffered()).use {
+                    with(it) {
+                        writeLong(summary.time ?: Long.MIN_VALUE)
+                        writeInt(summary.samples)
+                        writeBoolean(summary.demo)
+                        writeBoolean(summary.merged)
+                        writeBoolean(summary.trimmedCopy)
+                        writeDouble(summary.wh1)
+                        writeDouble(summary.wh2)
+                        writeDouble(summary.seconds)
+                        writeInt(summary.productLabels.size)
+                        summary.productLabels.forEach(::writeUTF)
+                        writeInt(summary.points.size)
+                        summary.points.forEach { p ->
+                            writeFloat(p.x); writeFloat(p.one); writeFloat(p.two); writeBoolean(p.gap)
+                        }
+                    }
+                }
+            }
         }
+        return summary
+    }
 }
 
 @Composable
-internal fun RecordingSparkline(rec: Recording, liveSamples: Int?, cache: PreviewCache, modifier: Modifier) {
-    val points = if (liveSamples != null) {
-        // Active segments have at most 3,600 readings. Never share mutable rows with a worker.
-        remember(rec, liveSamples) { powerPreview(rec.rows) }
-    } else {
-        val preview by produceState(emptyList<PreviewPoint>(), rec) { value = cache.load(rec) }
-        preview
-    }
+internal fun RecordingSparkline(points: List<PreviewPoint>, modifier: Modifier) {
     if (points.size < 2) return
     val cyan = ink(0)
     val amber = ink(1)

@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.Reader
+import app.cuktech.Recording
 import java.time.Instant
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -65,6 +66,40 @@ private fun metrics(map: IntArray) =
             slot.column,
         )
     }
+
+// Keep the same slots and compressed-join coordinates as CSV import.
+fun openRecording(recording: Recording, name: String): List<GraphData> {
+    val source = recording.rows
+    require(source.isNotEmpty()) { "No power readings in this recording." }
+    val rows = columns.map { ArrayList<Reading>(source.size) }
+    val v = DoubleArray(20)
+    var plotted = -1L
+    source.forEachIndexed { index, r ->
+        val gap = index > 0 && (r.interrupted || r.tick - source[index - 1].tick > 5000)
+        plotted = maxOf(r.tick - source.first().tick, plotted + 1)
+        v[2] = r.one.v
+        v[3] = r.one.a
+        v[4] = r.one.w
+        v[5] = r.two.v
+        v[6] = r.two.a
+        v[7] = r.two.w
+        v[8] = r.w
+        v[9] = r.input?.v ?: Double.NaN
+        v[10] = r.input?.a ?: Double.NaN
+        v[11] = r.input?.w ?: Double.NaN
+        v[16] = r.wh1
+        v[17] = r.wh2
+        v[18] = r.battery1?.toDouble() ?: Double.NaN
+        v[19] = r.battery2?.toDouble() ?: Double.NaN
+        columns.forEachIndexed { j, map ->
+            // Text is only used by imported files. Inspection uses numeric values.
+            rows[j].add(Reading(plotted, emptyList(), DoubleArray(6) { v[map[it]] }, gap))
+        }
+    }
+    return columns.mapIndexed { i, map ->
+        GraphData(name, rows[i], metrics(map)).also { it.allBands }
+    }
+}
 
 fun openRecording(input: Reader, name: String): List<GraphData> {
     val reader = input.buffered()
@@ -167,7 +202,7 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
 }
 
 class GraphModel : ViewModel() {
-    data class Snapshot(val views: List<GraphData>, val csv: String?)
+    data class Snapshot(val views: List<GraphData>, val recording: Recording?)
 
     var graph by mutableStateOf<Snapshot?>(null)
         private set
@@ -176,7 +211,7 @@ class GraphModel : ViewModel() {
         private set
 
     var error by mutableStateOf<String?>(null)
-    var pendingExport: String? = null
+    var pendingExport: Recording? = null
     private var job: Job? = null
 
     fun close() {

@@ -8,6 +8,8 @@ This independent project targets the C2C615U. The native Android client is in be
 
 In Recordings, open a saved recording or choose Open CSV. [See the viewer, controls and supported formats](docs/viewer/README.md).
 
+Both clients open saved measurements directly and stream CSV files on export. Android caches card summaries and sparklines. macOS caches regenerated previews for older recordings. Under **Settings → Storage**, choose **Clear Cache** to remove these generated files. The apps rebuild previews as needed. Recordings, names, NAS credentials and sync state are preserved.
+
 ## Android
 
 See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android beta](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta7) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.

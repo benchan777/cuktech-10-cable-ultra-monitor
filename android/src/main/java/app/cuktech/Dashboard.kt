@@ -576,12 +576,69 @@ private fun StatLine(label: String, value: String) {
     }
 }
 
-private data class Point(
+internal data class Point(
     val time: Long,
     val a: Double,
     val b: Double?,
     val interrupted: Boolean = false,
 )
+
+internal fun List<Point>.closest(target: Double): Point? {
+    if (isEmpty()) return null
+    var low = 0
+    var high = size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (this[mid].time < target) low = mid + 1 else high = mid
+    }
+    if (low == 0) return first()
+    if (low == size || target - this[low - 1].time <= this[low].time - target) return this[low - 1]
+    return this[low]
+}
+
+// Keep first, last and both traces' extrema within each pixel and each continuous run.
+// Mark breaks before thinning so sparse retained points never create artificial gaps.
+internal fun plotPoints(rows: List<Point>, start: Long, duration: Long, width: Int,
+                        prefix: Int, maxInterval: Long): List<Point> {
+    val output = ArrayList<Point>()
+    val indices = IntArray(6)
+    fun breaks(i: Int) = rows[i].interrupted ||
+        (i > prefix && rows[i].time - rows[i-1].time > maxInterval)
+    fun pixel(i: Int) = ((rows[i].time-start).toDouble() * width / duration).toInt()
+    var i = 0
+    while (i < rows.size) {
+        val bin = pixel(i)
+        indices.fill(i)
+        var end = i + 1
+        while (end < rows.size && pixel(end) == bin && !breaks(end)) {
+            val p = rows[end]
+            if (p.a < rows[indices[1]].a) indices[1] = end
+            if (p.a > rows[indices[2]].a) indices[2] = end
+            if (p.b != null) {
+                if (p.b < rows[indices[3]].b!!) indices[3] = end
+                if (p.b > rows[indices[4]].b!!) indices[4] = end
+            }
+            end++
+        }
+        indices[5] = end - 1
+        indices.sort()
+        var previous = -1
+        for (j in indices) {
+            if (previous == j) continue
+            previous = j
+            val row = rows[j]
+            output.add(if (j == i && breaks(i)) row.copy(interrupted = true) else row)
+        }
+        i = end
+    }
+    return output
+}
+
+private class TracePaths {
+    val path = Path()
+    val area = Path()
+    val dots = mutableListOf<Offset>()
+}
 
 private class ChartFrame(
     val rows: List<Point>,
@@ -752,8 +809,13 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     }
     val first = if (last != null) start else 0L
     val duration = ((last ?: first) - first).coerceAtLeast(1L)
+    // Wall-clock corrections can reverse live timestamps. Keep exact inspection there too.
+    val ordered = remember(rows) { (1 until rows.size).all { rows[it - 1].time <= rows[it].time } }
     val selected =
-        cursor?.let { x -> rows.minByOrNull { abs(it.time - first - duration * x.toDouble()) } }
+        cursor?.let { x ->
+            val target = first + duration * x.toDouble()
+            if (ordered) rows.closest(target) else rows.minByOrNull { abs(it.time - target) }
+        }
             ?: rows.lastOrNull()
     val grid = MaterialTheme.colorScheme.outlineVariant
     run {
@@ -914,7 +976,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     }
     val max = remember(rows) { rows.maxOf { maxOf(it.a, it.b ?: it.a) } }
     val hi = if (kind == 4) ceil(max / 5) * 5 else maxOf(if (kind == 1) 0.001 else 1.0, max * 1.12)
-    val lo = if (kind == 4) floor(rows.minOf { it.a } / 5) * 5 - 5 else 0.0
+    val lo = if (kind == 4) floor(remember(rows) { rows.minOf { it.a } } / 5) * 5 - 5 else 0.0
     val description =
         "${plots[kind]} · ${selected.a.f(places)} $unit" +
             (selected.b?.let { " · ${it.f(places)} $unit" } ?: "")
@@ -962,6 +1024,10 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Rebuild geometry only for a different viewport, scale, sample set or canvas size.
+        val geometry = remember(rows, first, duration, prefix, kind, hi, lo) {
+            mutableMapOf<androidx.compose.ui.geometry.Size, List<TracePaths>>()
+        }
         Box(Modifier.weight(1f).height(height).then(inspect)) {
             Canvas(
                 Modifier.fillMaxSize().semantics {
@@ -982,35 +1048,37 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 10f)),
                     )
                 }
-                for (i in 0..if (kind == 4) 0 else 1) {
-                    val color = if (i == 0) a else b
-                    fun value(p: Point) = if (i == 0) p.a else p.b!!
-                    val path = Path()
-                    val area = Path()
-                    var left = 0f
-                    rows.forEachIndexed { idx, p ->
-                        val gap =
-                            idx == 0 ||
-                                p.interrupted ||
-                                idx > prefix && p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
-                        if (gap) {
-                            left = x(p)
-                            path.moveTo(left, y(value(p)))
-                            area.moveTo(left, size.height)
-                        } else path.lineTo(x(p), y(value(p)))
-                        area.lineTo(x(p), y(value(p)))
-                        if (
-                            idx == rows.lastIndex ||
-                                rows[idx + 1].interrupted ||
-                                idx + 1 > prefix && rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
-                        ) {
-                            area.lineTo(x(p), size.height)
-                            area.close()
-                            if (x(p) == left)
-                                drawCircle(color, 2.dp.toPx(), Offset(x(p), y(value(p))))
+                val traces = geometry.getOrPut(size) {
+                    geometry.clear()
+                    val points = plotPoints(rows, first, duration, size.width.toInt(), prefix,
+                        if (kind == 4) 12000L else 5000L)
+                    List(if (kind == 4) 1 else 2) { port ->
+                        TracePaths().apply {
+                            var left = 0f
+                            points.forEachIndexed { idx, p ->
+                                val px = x(p)
+                                val py = y(if (port == 0) p.a else p.b!!)
+                                if (idx == 0 || p.interrupted) {
+                                    left = px
+                                    path.moveTo(px, py)
+                                    area.moveTo(px, size.height)
+                                } else path.lineTo(px, py)
+                                area.lineTo(px, py)
+                                if (idx == points.lastIndex || points[idx + 1].interrupted) {
+                                    area.lineTo(px, size.height)
+                                    area.close()
+                                    if (px == left) dots.add(Offset(px, py))
+                                }
+                            }
                         }
                     }
-
+                }
+                for ((i, trace) in traces.withIndex()) {
+                    val color = if (i == 0) a else b
+                    fun value(p: Point) = if (i == 0) p.a else p.b!!
+                    val area = trace.area
+                    val path = trace.path
+                    trace.dots.forEach { drawCircle(color, 2.dp.toPx(), it) }
                     drawPath(
                         area,
                         Brush.verticalGradient(

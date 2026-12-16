@@ -60,7 +60,7 @@ static void fill(NSRect r,CGFloat radius,NSColor *c) {
 
 // A single reusable native window keeps the recording list and BLE monitor alive.
 @interface CTViewer:NSWindowController<NSWindowDelegate,NSToolbarDelegate>
-@property(nonatomic,strong) NSData *snapshot;
+@property(nonatomic,copy) CTExport snapshot;
 @property(nonatomic) NSUInteger generation;
 @end
 static CTViewer *viewer;
@@ -89,20 +89,18 @@ static CTViewer *viewer;
     self.generation++;self.snapshot=nil;self.window.contentView=nil;
 }
 - (void)saveCSV:(id)sender {
-    NSData *data=self.snapshot;if(!data)return;
+    CTExport data=self.snapshot;if(!data)return;
     NSSavePanel *panel=NSSavePanel.savePanel;
     panel.allowedContentTypes=@[UTTypeCommaSeparatedText];panel.nameFieldStringValue=@"Cuktech-Power.csv";
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         if(response!=NSModalResponseOK)return;
         NSURL *url=panel.URL;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-            NSError *error=nil;
-            if(![data writeToURL:url options:NSDataWritingAtomic error:&error])
-                dispatch_async(dispatch_get_main_queue(),^{[NSApp presentError:error];});
+            data(url);
         });
     }];
 }
-- (void)showGraph:(KMGraph)graph title:(NSString *)name snapshot:(NSData *)data {
+- (void)showGraph:(KMGraph)graph title:(NSString *)name snapshot:(CTExport)data {
     if(!self.window){
         NSWindow *w=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1000,680)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
@@ -124,20 +122,20 @@ static CTViewer *viewer;
 }
 @end
 
-static void loadRecording(NSString *name,NSData *snapshot,NSURL *url){
+static void loadRecording(NSString *name,NSURL *url){
     if(!viewer)viewer=[[CTViewer alloc] initWithWindow:nil];
     NSUInteger generation=++viewer.generation;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
             BOOL scoped=[url startAccessingSecurityScopedResource];
             NSNumber *size=nil;[url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-            NSData *data=snapshot ?: (size.unsignedLongLongValue<=64*1024*1024?[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil]:nil);
+            NSData *data=(size.unsignedLongLongValue<=64*1024*1024?[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil]:nil);
             __block KMGraph graph={0};int line=0;
             BOOL ok=data && readRecording(&graph,data.bytes,data.length,&line);
             if(scoped)[url stopAccessingSecurityScopedResource];
             dispatch_async(dispatch_get_main_queue(),^{
                 if(generation!=viewer.generation){kmFree(&graph);return;}
-                if(ok){[viewer showGraph:graph title:name snapshot:snapshot];return;}
+                if(ok){[viewer showGraph:graph title:name snapshot:nil];return;}
                 NSAlert *alert=[NSAlert new];alert.messageText=@"Couldn’t open graph";
                 alert.informativeText=line?[NSString stringWithFormat:@"Invalid CSV on line %d. Check the header, readings and increasing timestamps.",line]:@"Choose a valid Cuktech or KM003C CSV within the size limit.";
                 [alert runModal];
@@ -146,9 +144,39 @@ static void loadRecording(NSString *name,NSData *snapshot,NSURL *url){
     });
 }
 NSUInteger CTBeginGraph(void){if(!viewer)viewer=[[CTViewer alloc] initWithWindow:nil];return ++viewer.generation;}
-void CTShowGraph(NSUInteger ticket,NSString *name,NSData *data){if(ticket==viewer.generation)loadRecording(name,data,nil);}
+void CTShowGraph(NSUInteger ticket,NSString *name,NSInteger count,CTReadSample readSample,CTExport save){
+    if(ticket!=viewer.generation)return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        __block KMGraph graph={0};
+        if(count>0 && count<=100000){
+            graph.rows=calloc(count,sizeof(KMRow));
+            graph.cable=calloc(count,sizeof(CableRow));
+            if(graph.rows && graph.cable){
+                for(int i=0;i<count;i++){
+                    readSample(i,graph.cable[i].value);
+                    if(!cableNativeRow(&graph,i))break;
+                }
+            }
+        }
+        BOOL ok=count>0 && graph.count==count;
+        if(ok){
+            if(count==1)graph.minSpan=1;
+            cableProfile(&graph,0);
+            kmReset(&graph);
+        }
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(ticket!=viewer.generation){kmFree(&graph);return;}
+            if(ok){[viewer showGraph:graph title:name snapshot:save];return;}
+            kmFree(&graph);
+            NSAlert *alert=[NSAlert new];
+            alert.messageText=@"Couldn’t open recording";
+            alert.informativeText=@"Check the sample count and timestamps.";
+            [alert runModal];
+        });
+    });
+}
 void CTOpenGraph(void){
     NSOpenPanel *panel=NSOpenPanel.openPanel;
     panel.allowedContentTypes=@[UTTypeCommaSeparatedText,UTTypePlainText];
-    if([panel runModal]==NSModalResponseOK)loadRecording(panel.URL.lastPathComponent,nil,panel.URL);
+    if([panel runModal]==NSModalResponseOK)loadRecording(panel.URL.lastPathComponent,panel.URL);
 }

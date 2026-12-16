@@ -55,6 +55,7 @@ final class Studio: ObservableObject {
     io.async {
       do {
         let headers = try self.store.prepare()
+        self.previews.prune(keeping:headers)
         DispatchQueue.main.async {
           self.history = headers
           self.ready = true
@@ -184,14 +185,26 @@ final class Studio: ObservableObject {
       DispatchQueue.main.async { self.merging=false; self.sync.changed() }
     }
   }
+  private let previews = PreviewCache(directory:URL.cachesDirectory.appending(path:"Cuktech/RecordingPreviews"))
+  @Published var cacheStatus = ""
+  func clearPreviews() {
+    cacheStatus = "Clearing…"
+    io.async { [previews] in
+      let result = Result { try previews.clear() }
+      DispatchQueue.main.async {
+        do {
+          try result.get()
+          self.cacheStatus = "Cache cleared"
+        } catch { self.cacheStatus = "Couldn’t clear cache" }
+      }
+    }
+  }
+
   @MainActor func refreshPreview(_ entry: SessionHeader) async {
     guard entry.previewVersion == nil, !Task.isCancelled else { return }
     let updated: SessionHeader? = await withCheckedContinuation { continuation in
-      io.async { [store] in
-        guard let session = try? store.load(entry.id) else { return continuation.resume(returning:nil) }
-        var header = entry
-        header.refreshPreview(from:session)
-        continuation.resume(returning:header)
+      io.async { [store, previews] in
+        continuation.resume(returning:try? previews.refreshed(entry) { try store.load(entry.id) })
       }
     }
     guard let updated, updated.previewVersion != nil,
@@ -210,8 +223,14 @@ final class Studio: ObservableObject {
     io.async { [store] in
       do {
         let recording = try store.load(id)
-        let csv = Data(recording.exportCSV(live:recording.isLive == true).utf8)
-        DispatchQueue.main.async { CTShowGraph(ticket,title,csv) }
+        DispatchQueue.main.async {
+          CTShowGraph(ticket, title, recording.samples.count, { index, values in
+            recording.graphRow(index, values)
+          }, { url in
+            do { try recording.writeCSV(to: url, live: recording.isLive == true) }
+            catch { DispatchQueue.main.async { self.issue = error.localizedDescription } }
+          })
+        }
       } catch {
         DispatchQueue.main.async { self.issue = error.localizedDescription }
       }
@@ -222,8 +241,8 @@ final class Studio: ObservableObject {
     panel.allowedContentTypes = [.commaSeparatedText]
     panel.nameFieldStringValue = live ? "Cuktech-Power.csv" : "Cuktech-Demo.csv"
     if panel.runModal() == .OK, let url = panel.url {
-      io.async {
-        do { try s.exportCSV(live: live).write(to: url, atomically: true, encoding: .utf8) } catch {
+      DispatchQueue.global(qos:.userInitiated).async {
+        do { try s.writeCSV(to: url, live: live) } catch {
         DispatchQueue.main.async { self.issue = error.localizedDescription }
         }
       }

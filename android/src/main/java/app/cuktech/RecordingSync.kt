@@ -479,7 +479,18 @@ internal class SyncController(private val app: Monitor) {
         if (client != null) scope.launch(Dispatchers.IO) { runCatching { client.close() } }
     }
 
+    private val due = Runnable { pulse() }
+
+    fun schedule() {
+        app.handler.removeCallbacks(due)
+        if (!watching) { pause(); return }
+        if (busy || checking) return // completion schedules the next check
+        val deadline = maxOf(retryAt, if (localDue != 0L) localDue else next)
+        app.handler.postDelayed(due, (deadline - tick()).coerceAtLeast(if (app.merging) 1000L else 1L))
+    }
+
     private fun pause() {
+        app.handler.removeCallbacks(due)
         if (listening) {
             listening = false
             runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
@@ -493,7 +504,7 @@ internal class SyncController(private val app: Monitor) {
     fun page(visible: Boolean) {
         if (recordings == visible) return
         recordings = visible
-        if (visible) wake() else next = tick() + interval
+        if (visible) wake() else { next = tick() + interval; schedule() }
     }
 
     fun wake() {
@@ -508,8 +519,12 @@ internal class SyncController(private val app: Monitor) {
         backoff = minOf(300_000L, backoff * 2)
     }
 
-    // Called by the existing monitor pulse. No job or wake lock is started for sync.
+    // One deadline while eligible. No job or wake lock is started for sync.
     fun pulse() {
+        try { checkDue() } finally { schedule() }
+    }
+
+    private fun checkDue() {
         if (!watching) { pause(); return }
         if (!listening) listening = runCatching {
             app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
@@ -531,6 +546,7 @@ internal class SyncController(private val app: Monitor) {
         scope.launch {
             val result = runCatching { withContext(Dispatchers.IO) { client.needsSync() } }
             checking = false
+            schedule()
             if (!watching || generation != epoch || busy) {
                 release(client)
                 return@launch
@@ -539,6 +555,7 @@ internal class SyncController(private val app: Monitor) {
                 report("Could not check the NAS for updates. Sync will retry automatically.")
                 release(client)
                 failedCheck()
+                schedule()
                 return@launch
             }
             cached = client
@@ -558,6 +575,7 @@ internal class SyncController(private val app: Monitor) {
         if (busy) queued = true
         pending = library?.pending() ?: 0
         if (pending > 0) localDue = tick() + 3000
+        schedule()
     }
 
     fun automatic(value: Boolean) {
@@ -676,6 +694,7 @@ internal class SyncController(private val app: Monitor) {
             } else failedCheck()
             if (success && watching) cached = connection else release(connection)
             if (queued && pending > 0) localDue = tick() + 3000
+            schedule()
         }
     }
 }

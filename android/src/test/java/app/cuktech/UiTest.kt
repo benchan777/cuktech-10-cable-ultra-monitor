@@ -125,6 +125,8 @@ class UiTest {
         val collapsed = expand.fetchSemanticsNode().boundsInRoot.height
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         expand.performClick()
+        // Opening a cached summary now loads the full recording asynchronously.
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Export CSV").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Export CSV").assertExists()
         ui.onNodeWithText("Rename").performScrollTo().performClick()
         ui.onNode(hasSetTextAction() and hasText("Recording name"))

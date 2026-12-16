@@ -339,6 +339,27 @@ do {
   precondition(cached.previewVersion == nil)
   cached.refreshPreview(from:Session())
   precondition(cached.previewVersion == nil)
+  let previews = PreviewCache(directory:root.appendingPathComponent("preview-cache"))
+  _ = try previews.refreshed(cached) { recording }
+  let hit = try previews.refreshed(cached) { fatalError("unexpected decode on cache hit") }
+  precondition(hit.preview.contains { $0.one.watts == 60 })
+  previews.prune(keeping:[cached])
+  _ = try previews.refreshed(cached) { fatalError("pruned current preview") }
+  previews.prune(keeping:[])
+  precondition((try? FileManager.default.contentsOfDirectory(atPath:previews.directory.path)) == [])
+  _ = try previews.refreshed(cached) { recording }
+  try previews.clear()
+  precondition(!FileManager.default.fileExists(atPath:previews.directory.path))
+  let export = root.appendingPathComponent("power.csv")
+  try Data("old".utf8).write(to:export)
+  try recording.writeCSV(to:export,live:true)
+  let streamed = try Data(contentsOf:export)
+  precondition(streamed == Data(recording.exportCSV(live:true).utf8))
+  var values = [Double](repeating:0,count:20)
+  recording.graphRow(51,&values)
+  precondition(values[4] == 60 && values[8] == 70 && values[9].isNaN && values[18] == 18)
+  recording.graphRow(300,&values)
+  precondition(values[12] == 300 && values[13] == 1 && values[19].isNaN)
   cached.refreshPreview(from:recording)
   precondition(cached.previewVersion == 2 && cached.revision == headers[0].revision)
   precondition(cached.preview.contains { $0.one.watts == 60 })

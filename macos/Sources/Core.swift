@@ -277,11 +277,67 @@ struct Session: Codable, Identifiable {
   }
   var csv: String { exportCSV(live: false) }
   func exportCSV(live: Bool) -> String {
+    var text = ""
+    csvRows(live: live) { text += $0 }
+    return text
+  }
+
+  func writeCSV(to url: URL, live: Bool) throws {
+    let fm = FileManager.default
+    let directory = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                               appropriateFor: url, create: true)
+    defer { try? fm.removeItem(at: directory) }
+    let temp = directory.appendingPathComponent("recording.csv")
+    try Data().write(to: temp)
+    let file = try FileHandle(forWritingTo: temp)
+    var chunk = Data()
+    do {
+      try csvRows(live: live) { row in
+        chunk.append(contentsOf: row.utf8)
+        if chunk.count >= 65536 {
+          try file.write(contentsOf: chunk)
+          chunk.removeAll(keepingCapacity: true)
+        }
+      }
+      try file.write(contentsOf: chunk)
+      try file.close()
+    } catch {
+      try? file.close()
+      throw error
+    }
+    guard rename(temp.path, url.path) == 0 else {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+    }
+  }
+
+  func graphRow(_ index: Int, _ values: UnsafeMutablePointer<Double>) {
+    let sample = samples[index]
+    let first = samples[0]
+    let seconds = sample.elapsed.map { $0 - (first.elapsed ?? 0) } ?? sample.time.timeIntervalSince(first.time)
+    values[2] = sample.one.volts
+    values[3] = sample.one.amps
+    values[4] = sample.one.watts
+    values[5] = sample.two.volts
+    values[6] = sample.two.amps
+    values[7] = sample.two.watts
+    values[8] = sample.total
+    values[9] = sample.input?.volts ?? .nan
+    values[10] = sample.input?.amps ?? .nan
+    values[11] = sample.input?.watts ?? .nan
+    values[12] = seconds
+    values[13] = index > 0 && (sample.interrupted == true || sample.interval(after:samples[index-1]) > 5) ? 1 : 0
+    values[16] = sample.accumulated1 ?? 0
+    values[17] = sample.accumulated2 ?? 0
+    values[18] = sample.battery1.map(Double.init) ?? .nan
+    values[19] = sample.battery2.map(Double.init) ?? .nan
+  }
+
+  private func csvRows(live: Bool, emit: (String) throws -> Void) rethrows {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let baseline = samples.first?.elapsed ?? 0.0
-    return "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct\n"
-      + samples.enumerated().map { index, s in
+    try emit("source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct\n")
+    for (index, s) in samples.enumerated() {
         let delta = index == 0 ? 0 : s.interval(after:samples[index-1])
         let status = index == 0 ? "start" : (s.interrupted == true || delta > 5) ? "excluded" : delta > 2 ? "estimated" : "regular"
         let numbers = [
@@ -292,8 +348,8 @@ struct Session: Codable, Identifiable {
         let extra: [String] = [relative, status, String(s.one.factor ?? 1), String(s.two.factor ?? 1), String(s.accumulated1 ?? 0), String(s.accumulated2 ?? 0)]
         let levels = [s.battery1, s.battery2].map { $0.map(String.init) ?? "" }
         let row = [live ? "cable" : "demo", fmt.string(from: s.time)] + numbers.map { String($0) } + input + extra
-        return (row + levels).joined(separator: ",") + "\n"
-      }.joined()
+        try emit((row + levels).joined(separator: ",") + "\n")
+    }
   }
 }
 

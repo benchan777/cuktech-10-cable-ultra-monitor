@@ -14,6 +14,60 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class RecordingTest {
     @Test
+    fun previewCacheCanRebuildWithoutTouchingRecordings() {
+        val rec = Recording().apply { add(row(0)); add(row(1)) }
+        val original = File(m.files, rec.id + ".bin")
+        DataOutputStream(original.outputStream()).use { rec.write(it) }
+        val bytes = original.readBytes()
+        val cache = PreviewCache(m.cacheDir)
+        val first = cache.load(original, m::load)
+        assertEquals(rec.total, first.total, 0.0)
+        val disk = PreviewCache(m.cacheDir)
+        assertEquals(first.points, disk.load(original) { error("cache miss") }.points)
+        val sentinel = File(m.cacheDir, "other-data").apply { writeText("keep") }
+        assertTrue(disk.clear())
+        assertEquals("keep", sentinel.readText())
+        assertArrayEquals(bytes, original.readBytes())
+        var reads = 0
+        disk.load(original) { reads++; m.load(it) }
+        assertEquals(1, reads)
+        rec.add(row(2))
+        DataOutputStream(original.outputStream()).use { rec.write(it) }
+        assertEquals(3, disk.load(original, m::load).samples)
+    }
+
+    @Test
+    fun periodicSaveCannotOverwriteNewerFinalSave() {
+        val app = m
+        val controller = startRecording()
+        val active = app.segment
+        val base = active.rows.first().tick
+        app.lastSave = tick() - 31000
+        app.add(row(1).copy(tick = base + 1000))
+        app.add(row(2).copy(tick = base + 2000))
+        assertEquals(3, active.rows.size)
+        assertTrue(app.save())
+        val restored = app.load(File(app.files, active.id + ".bin"))
+        assertEquals(active.rows.toList(), restored.rows.toList())
+        app.radio.stop()
+        controller.destroy()
+    }
+
+    @Test
+    fun chartPreservesPeaksBreaksAndExactInspection() {
+        val rows = List(10000) { i ->
+            Point(i.toLong(), if (i == 40) 50.0 else 1.0, if (i == 80) 0.0 else 2.0, i == 57)
+        }
+        val points = plotPoints(rows, 0, 10000, 50, 0, 5000)
+        assertTrue(points.size < 320)
+        assertTrue(points.containsAll(listOf(rows.first(), rows[40], rows[57], rows[80], rows.last())))
+        assertEquals(rows[90], rows.closest(90.4))
+        assertEquals(rows[91], rows.closest(90.6))
+        val gap = listOf(rows[0], rows[9000], rows[9001])
+        assertTrue(plotPoints(gap, 0, 10000, 1, 0, 5000)[1].interrupted)
+    }
+
+    @Test
     fun recordingNamesAndTime() {
         m.segment =
             Recording().apply {

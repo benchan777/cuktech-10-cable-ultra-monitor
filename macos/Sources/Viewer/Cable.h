@@ -32,6 +32,28 @@ static int cableUTC(const char *s,int64_t *ms){
     *ms=sec*1000LL+fraction;
     return !strcmp(p,"Z");
 }
+static void cablePosition(KMGraph *g, int i){
+    KMRow *r=g->rows+i;
+    if(i){
+        // Give both sides of a compressed join distinct plot coordinates.
+        if(r->ms<=g->rows[i-1].ms)r->ms=g->rows[i-1].ms+1;
+        int64_t gap=r->ms-g->rows[i-1].ms;
+        if(i==1||gap<g->minSpan)g->minSpan=gap;
+        if(g->cable[i].value[8]>g->cable[g->selected].value[8])g->selected=i;
+    }
+}
+
+static int cableNativeRow(KMGraph *g,int i) {
+    double *values=g->cable[i].value;
+    double ms=values[12]*1000;
+    if(!isfinite(ms)||ms<0||ms>9007199254740991.)return 0;
+    g->rows[i].ms=llround(ms);
+    g->rows[i].gap=values[13]!=0;
+    cablePosition(g,i);
+    g->count++;
+    return 1;
+}
+
 static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNumber) {
     const char *names[]={"source","utc","out1_V","out1_A","out1_W","out2_V","out2_A","out2_W","total_W","input_V","input_A","input_W","elapsed_s","interval_status","out1_factor","out2_factor","out1_Wh","out2_Wh","out1_battery_pct","out2_battery_pct"};
     *lineNumber=0;
@@ -87,13 +109,7 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
         r->gap=!strcmp(v[13],"excluded");r->ms=llround(ms);
         if(r->ms<previous || (r->ms==previous && !r->gap))goto bad;
         previous=r->ms;
-        if(i){
-            // Give both sides of a compressed join distinct plot coordinates.
-            if(r->ms<=g->rows[i-1].ms)r->ms=g->rows[i-1].ms+1;
-            int64_t gap=r->ms-g->rows[i-1].ms;
-            if(i==1||gap<g->minSpan)g->minSpan=gap;
-            if(data->value[8]>g->cable[g->selected].value[8])g->selected=i;
-        }
+        cablePosition(g,i);
         g->count++;
     }
     if(!g->count)goto bad;

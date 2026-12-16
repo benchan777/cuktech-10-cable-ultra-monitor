@@ -116,7 +116,13 @@ struct SessionHeader: Codable, Identifiable {
     previewVersion = 2
   }
 
-  // Legacy headers are refreshed only in memory. Preserve the revision used by NAS sync.
+  // Preserve the revision used by NAS sync. The derived preview lives outside the library.
+  mutating func restorePreview(_ points: [Sample]) {
+    guard previewVersion == nil, points.count <= 582 else { return }
+    preview = points
+    previewVersion = 2
+  }
+
   mutating func refreshPreview(from session: Session) {
     guard previewVersion == nil, session.id == id, session.samples.count == count else { return }
     preview = session.powerPreview()
@@ -129,6 +135,46 @@ struct SessionHeader: Codable, Identifiable {
       let device = Accessory(raw:$0)
       return names[device.code] ?? device.name
     }.joined(separator:" + ")
+  }
+}
+
+struct PreviewCache {
+  let directory: URL
+
+  private func key(_ header: SessionHeader) -> String {
+    "\(header.id)-\(header.revision)-v2.json"
+  }
+
+  func prune(keeping headers: [SessionHeader]) {
+    let fm = FileManager.default
+    guard let names = try? fm.contentsOfDirectory(atPath:directory.path) else { return }
+    let current = Set(headers.filter { $0.previewVersion == nil }.map(key))
+    for name in names where !current.contains(name) && name.hasSuffix("-v2.json") {
+      try? fm.removeItem(at:directory.appendingPathComponent(name))
+    }
+  }
+
+  func refreshed(_ header: SessionHeader, load: () throws -> Session) throws -> SessionHeader {
+    var result = header
+    guard header.previewVersion == nil else { return result }
+    let file = directory.appendingPathComponent(key(header))
+    if let data = try? Data(contentsOf:file),
+       let points = try? JSONDecoder().decode([Sample].self, from:data), points.count <= 582 {
+      result.restorePreview(points)
+      return result
+    }
+    result.refreshPreview(from:try load())
+    if result.previewVersion != nil {
+      try? FileManager.default.createDirectory(at:directory, withIntermediateDirectories:true)
+      try? JSONEncoder().encode(result.preview).write(to:file, options:.atomic)
+    }
+    return result
+  }
+
+  func clear() throws {
+    if FileManager.default.fileExists(atPath:directory.path) {
+      try FileManager.default.removeItem(at:directory)
+    }
   }
 }
 

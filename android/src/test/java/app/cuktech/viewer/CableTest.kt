@@ -23,12 +23,25 @@ class CableTest {
         val csv = rec.csv()
         val pages = openRecording(csv.reader(), "test")
         assertEquals(4, pages.size)
+        val copy = rec.snapshot()
+        rec.rows.clear()
+        val direct = openRecording(copy, "test")
+        assertEquals(csv, buildString { copy.writeCsv(this) })
+        pages.forEachIndexed { index, page ->
+            assertEquals(page.metrics, direct[index].metrics)
+            page.rows.forEachIndexed { i, row ->
+                val native = direct[index].rows[i]
+                assertEquals(row.gap, native.gap)
+                assertEquals(row.ms, native.ms)
+                assertArrayEquals(row.values, native.values, 0.0)
+            }
+        }
         assertEquals("52", pages[1].rows[0].raw[3])
         assertTrue(pages[2].rows[0].values[3].isNaN())
         assertTrue(pages[3].rows[1].values[0].isNaN())
         assertEquals(1, pages[0].nearest(3500.0))
         assertTrue(pages[0].rows.last().gap)
-        assertEquals(rec.wh1, pages[1].rows.last().values[4], 0.0)
+        assertEquals(copy.rows.last().wh1, pages[1].rows.last().values[4], 0.0)
         assertThrows(IllegalArgumentException::class.java) {
             openRecording((csv + csv.lines()[1]).reader(), "bad")
         }

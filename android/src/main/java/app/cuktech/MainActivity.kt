@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 
     val graphs by viewModels<GraphModel>()
-    private var csv: String?
+    private var csv: Recording?
         get() = graphs.pendingExport
         set(value) {
             graphs.pendingExport = value
@@ -117,12 +117,10 @@ class MainActivity : ComponentActivity() {
 
     fun viewSession(file: java.io.File, title: String, active: Recording? = null) {
         // Row values are immutable. Capture the segment on the UI thread before dispatching IO.
-        val snapshot = active?.let { source ->
-            Recording(demo = source.demo, id = source.id).apply { rows.addAll(source.rows) }
-        }
+        val snapshot = if (active === m.segment) active.snapshot() else active
         graphs.open {
-            val data = (snapshot ?: m.load(file)).csv()
-            GraphModel.Snapshot(openRecording(data.reader(), title), data)
+            val data = snapshot ?: m.load(file)
+            GraphModel.Snapshot(openRecording(data, title), data)
         }
     }
 
@@ -137,7 +135,7 @@ class MainActivity : ComponentActivity() {
                             runCatching {
                                     requireNotNull(contentResolver.openOutputStream(uri))
                                         .bufferedWriter()
-                                        .use { it.write(data) }
+                                        .use { data.writeCsv(it) }
                                 }
                                 .isSuccess
                         }
@@ -146,7 +144,7 @@ class MainActivity : ComponentActivity() {
             else if (uri != null) toast("Please export again")
         }
 
-    fun export(data: String, label: String = "Power") {
+    fun export(data: Recording, label: String = "Power") {
         csv = data
         create.launch("Cuktech-$label-${date(now(),"yyyyMMdd-HHmmss")}.csv")
     }
@@ -202,7 +200,7 @@ class MainActivity : ComponentActivity() {
                                     initial = graph.views.first(),
                                     views = graph.views,
                                     openCsv = ::openCsv,
-                                    save = graph.csv?.let { data -> { export(data) } },
+                                    save = graph.recording?.let { data -> { export(data) } },
                                     close = graphs::close,
                                 )
                             }

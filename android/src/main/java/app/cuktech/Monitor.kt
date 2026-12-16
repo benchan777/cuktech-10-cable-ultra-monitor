@@ -77,6 +77,7 @@ class Vault(private val prefs: SharedPreferences) {
 
 class Monitor : Application() {
     val prefs by lazy { getSharedPreferences("local", MODE_PRIVATE) }
+    internal val previews by lazy { PreviewCache(cacheDir) }
     internal val sync by lazy { SyncController(this) }
 
     fun historyChanged() {
@@ -104,6 +105,7 @@ class Monitor : Application() {
         set(value) {
             field = value
             service?.syncPower()
+            if (demo && value) startPulse()
         }
 
     var resumeAddress: String? = null
@@ -195,7 +197,7 @@ class Monitor : Application() {
 
     fun leaveScreen(changingConfiguration: Boolean) {
         if (changingConfiguration) return
-        if (!backgroundEnabled && canStop) radio.stop() else if (radio.active) save()
+        if (!backgroundEnabled && canStop) radio.stop() else if (radio.active) saveAsync()
         foreground = false
         sync.pulse()
     }
@@ -261,6 +263,7 @@ class Monitor : Application() {
     private val ordering = mutableMapOf<String, RecordingOrder>()
     fun orderedHistory(active: String?): List<File> {
         val files = history()
+        previews.pruneOnce(files)
         val keys = synchronized(ordering) {
             ordering.keys.retainAll(files.map { it.nameWithoutExtension }.toSet())
             files.associateWith { file ->
@@ -368,14 +371,44 @@ class Monitor : Application() {
         }
     }
 
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var saveSequence = 0L
+
+    // Periodic saves never wait on disk. A transition that discards the current
+    // segment must confirm durability before replacing it or advancing recovery.
+    private fun saveAsync() {
+        if (segment.rows.isEmpty() && segment.signals.isEmpty()) return
+        val copy = segment.snapshot()
+        val sequence = ++saveSequence
+        lastSave = tick()
+        writer.execute {
+            val result = runCatching { persist(copy) }
+            handler.post {
+                if (sequence == saveSequence && segment.id == copy.id) {
+                    if (result.isSuccess) saved()
+                    else {
+                        saveError = true
+                        record("Save failed · recording retained")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun saved() {
+        if (segment.id !in parts || saveError) historyVersion++
+        if (radio.active || resumeAddress != null) checkpoint(resumeAddress ?: radio.address)
+        saveError = false
+    }
+
     fun save(): Boolean {
         if (segment.rows.isEmpty() && segment.signals.isEmpty()) return true
         lastSave = tick()
         return try {
-            persist(segment)
-            historyVersion++
-            if (radio.active || resumeAddress != null) checkpoint(resumeAddress ?: radio.address)
-            saveError = false
+            saveSequence++
+            val copy = segment.snapshot()
+            writer.submit { persist(copy) }.get()
+            saved()
             true
         } catch (e: Exception) {
             saveError = true
@@ -508,13 +541,11 @@ class Monitor : Application() {
                 sync.changed()
             }
         }
-        if (
-            !demo &&
-                (rows.last().interrupted ||
-                    first ||
-                    tick() - lastSave >= (if (foreground) 30000 else 15000))
-        )
-            save()
+        if (!demo) {
+            // Recovery and history readers must see the new segment or reconnect boundary immediately.
+            if (first || rows.last().interrupted) save()
+            else if (tick() - lastSave >= (if (foreground) 30000 else 15000)) saveAsync()
+        }
     }
 
     fun simulate(t: Long, wall: Long) {
@@ -528,6 +559,7 @@ class Monitor : Application() {
         if (!BuildConfig.DEBUG || radio.running || demo == enable) return
         if (!demo && !save()) return
         demo = enable
+        if (enable) startPulse()
         live = Recording(demo)
         segment = Recording(demo)
         radio.values.clear()
@@ -552,22 +584,25 @@ class Monitor : Application() {
         notices.createNotificationChannel(
             NotificationChannel("loss", "Connection loss", NotificationManager.IMPORTANCE_DEFAULT)
         )
-        handler.post(
-            object : Runnable {
-                override fun run() {
-                    if (demo && foreground && tick() - (live.rows.lastOrNull()?.tick ?: 0L) >= 900)
-                        simulate(tick(), now())
-                    if (radio.running) {
-                        radio.pulse()
-                        service?.syncPower()
-                        service?.refreshNotification()
-                        changed()
-                    }
-                    sync.pulse()
-                    handler.postDelayed(this, 1000)
-                }
+    }
+
+    private val monitorPulse = object : Runnable {
+        override fun run() {
+            if (demo && foreground && tick() - (live.rows.lastOrNull()?.tick ?: 0L) >= 900)
+                simulate(tick(), now())
+            if (radio.running) {
+                radio.pulse()
+                service?.syncPower()
+                service?.refreshNotification()
+                changed()
             }
-        )
+            if (radio.running || demo && foreground) handler.postDelayed(this, 1000)
+        }
+    }
+
+    internal fun startPulse() {
+        handler.removeCallbacks(monitorPulse)
+        handler.postDelayed(monitorPulse, 1000)
     }
 
     fun notificationText(loss: Boolean = false): Pair<String, String> {
@@ -679,6 +714,7 @@ class CableService : Service() {
             return START_NOT_STICKY
         }
         m.service = this
+        m.sync.schedule()
         if (resume != null) {
             recovering = true
             scope.launch {
@@ -704,6 +740,7 @@ class CableService : Service() {
         if (cpu.isHeld) cpu.release()
         if (m.radio.active) m.save()
         m.service = null
+        m.sync.schedule()
         super.onDestroy()
     }
 }

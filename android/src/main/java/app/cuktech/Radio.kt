@@ -187,6 +187,7 @@ class Radio(val m: Monitor) {
         if (running || m.demo) return
         wanted = auto
         running = true
+        m.startPulse()
         nearby.clear()
         if (!startScan() || m.service != null) return
         runCatching { m.startForegroundService(Intent(m, CableService::class.java)) }
@@ -319,6 +320,7 @@ class Radio(val m: Monitor) {
         if (!m.demo && m.finishTail()) m.segment = Recording()
         m.endRecovery()
         running = false
+        m.sync.schedule()
         wanted = null
         nearby.clear()
         m.stopService(Intent(m, CableService::class.java))

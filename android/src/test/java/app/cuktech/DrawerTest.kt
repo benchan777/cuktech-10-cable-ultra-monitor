@@ -14,6 +14,20 @@ import org.robolectric.annotation.*
 class DrawerTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test
+    fun clearRecordingPreviews() {
+        val app = ui.activity.m
+        val target = File(app.cacheDir, "recording-previews-v1").apply { mkdirs() }
+        val preview = File(target, "sample").apply { writeText("preview") }
+        val unrelated = File(app.cacheDir, "other").apply { writeText("preserve") }
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Storage").performScrollTo().performClick()
+        ui.onNodeWithText("Clear cache").performScrollTo().performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Cache cleared").fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertFalse(preview.exists())
+        Assert.assertEquals("preserve", unrelated.readText())
+    }
+
     private fun save(tag: String) {
         ui.waitForIdle()
         val bitmap =

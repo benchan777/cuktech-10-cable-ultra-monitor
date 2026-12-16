@@ -493,6 +493,14 @@ struct PreferencesPanel: View {
           }.pickerStyle(.segmented).labelsHidden().frame(width:250)
         }
       }
+      section("Storage","internaldrive") {
+        HStack {
+          SettingTitle("Recording previews", "Clears generated previews. Recordings and sync settings are kept.")
+          Spacer()
+          Text(studio.cacheStatus).font(.caption).foregroundStyle(.secondary)
+          Button("Clear Cache") { studio.clearPreviews() }.disabled(studio.cacheStatus == "Clearing…")
+        }
+      }
       section("Connection","antenna.radiowaves.left.and.right") {
         Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
         Divider()

@@ -153,7 +153,20 @@ final class MacSync: ObservableObject {
     backoff = min(300,backoff * 2)
   }
 
+  @MainActor private func scheduleCheck() {
+    timer?.cancel()
+    timer = nil
+    guard watching, !checking, !busy, studio != nil else { return }
+    let delay = max(1, max(nextCheck,retryAt).timeIntervalSinceNow)
+    timer = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+      self?.timer = nil
+      self?.poll()
+    }
+  }
+
   @MainActor private func poll() {
+    defer { scheduleCheck() }
     guard watching else {
       if cached != nil { retire() }
       return
@@ -169,6 +182,7 @@ final class MacSync: ObservableObject {
     Task { @MainActor in
       let changed = try? await pair.1.needsSync()
       checking = false
+      defer { scheduleCheck() }
       guard epoch == generation, watching, !busy else { await pair.0.close(); return }
       guard let changed else {
         testFailed = true
@@ -203,15 +217,7 @@ final class MacSync: ObservableObject {
       if path.status == .satisfied { Task { @MainActor in self?.restartChecks() } }
     }
     pathMonitor.start(queue: .main)
-    timer?.cancel()
-    timer = Task { @MainActor [weak self] in
-      while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(1)) } catch { return }
-        guard let self else { return }
-        self.poll()
-      }
-    }
-    autoRun()
+    restartChecks()
     changed()
   }
   @MainActor func autoRun() {
@@ -263,6 +269,7 @@ final class MacSync: ObservableObject {
         if testFailed { failed = transferring }
         transferring = nil
         busy = false
+        scheduleCheck()
         studio?.objectWillChange.send()
         refresh()
         if queued && pending > 0 { changed() }
@@ -416,6 +423,8 @@ final class MacSync: ObservableObject {
       automatic = false
       signInNeeded(false)
       enabled = false
+      timer?.cancel()
+      timer = nil
       retire()
       pending = 0
       failed = nil
@@ -586,7 +595,7 @@ struct SyncPanel: View {
           Spacer()
           Toggle("Automatic sync", isOn: $model.automatic)
             .labelsHidden().toggleStyle(.switch).disabled(!model.trusted)
-            .onChange(of: model.automatic) { if model.automatic { model.autoRun() } }
+            .onChange(of: model.automatic) { model.restartChecks() }
         }
       } else {
         Text(

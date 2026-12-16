@@ -73,7 +73,6 @@ private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: ()
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun History(scroll: LazyListState) {
-    val previews = remember { PreviewCache() }
     val measure = androidx.compose.ui.text.rememberTextMeasurer()
     val m = model()
     val host = LocalHost.current
@@ -252,20 +251,19 @@ fun History(scroll: LazyListState) {
                 val active = id == locked
                 var open by remember { mutableStateOf(false) }
                 var failed by remember { mutableStateOf(false) }
-                val stored by
-                    produceState<Recording?>(null, id, active) {
-                        if (!active) {
-                            value =
-                                withContext(Dispatchers.IO) {
-                                    runCatching { m.load(file) }.getOrNull()
-                                }
-                            failed = value == null
+                val live = if (active) model().segment else null
+                val summary by produceState<CardSummary?>(null, id, active, m.historyVersion) {
+                    if (!active) {
+                        value = withContext(Dispatchers.IO) {
+                            runCatching { m.previews.load(file, m::load) }.getOrNull()
                         }
+                        failed = value == null
                     }
-                val rec = if (active) model().segment else stored
+                }
+                val rec = if (live != null) remember(live, live.samples) { CardSummary(live) } else summary
                 val protected = active || id in m.parts
                 val fallback = remember(file) { file.lastModified() }
-                val time = rec?.rows?.firstOrNull()?.time ?: fallback
+                val time = rec?.time ?: fallback
                 val timestamp = remember(time) { recordingTimeLabel(time) }
                 val custom = model().recordingName(id)
                 val automatic =
@@ -346,7 +344,6 @@ fun History(scroll: LazyListState) {
                                     Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    val liveSamples = if (active) rec?.samples else null
                                     val total = rec?.let { it.total.f(3) + " Wh" } ?: "—"
                                     val duration =
                                         rec?.let { recordingDuration(it.seconds) } ?: "—"
@@ -403,7 +400,7 @@ fun History(scroll: LazyListState) {
                                             }
                                             // Keep the original two-column layout when the name or total needs more space.
                                             val available = this@BoxWithConstraints.maxWidth
-                                            val showPreview = !selecting && !stackedTime && rec != null && rec.rows.size > 1 &&
+                                            val showPreview = !selecting && !stackedTime && rec != null && rec.samples > 1 &&
                                                 with(androidx.compose.ui.platform.LocalDensity.current) {
                                                     val nameWidth = measure.measure(name, title, maxLines = 1).size.width.toDp()
                                                     val icons = 22.dp + (if (protected) 22.dp else 0.dp) +
@@ -432,7 +429,7 @@ fun History(scroll: LazyListState) {
                                                         // Only the text determines the height of this row.
                                                         Box(Modifier.matchParentSize().padding(start = scaled(120), end = scaled(84)),
                                                             contentAlignment = Alignment.Center) {
-                                                            RecordingSparkline(rec, liveSamples, previews,
+                                                            RecordingSparkline(rec.points,
                                                                 Modifier.widthIn(max = 100.dp).fillMaxWidth().heightIn(max = 14.dp).fillMaxHeight())
                                                         }
                                                     }
@@ -488,8 +485,17 @@ fun History(scroll: LazyListState) {
                                 }
                             }
                         }
-                        if (!selecting && open && rec != null)
-                            Column(
+                        if (!selecting && open && rec != null) {
+                            val detail by produceState<Recording?>(null, id, active) {
+                                if (!active) value = withContext(Dispatchers.IO) {
+                                    runCatching { m.load(file) }.getOrNull()
+                                }
+                                if (!active && value == null) failed = true
+                            }
+                            val recording = live ?: detail
+                            if (recording == null) {
+                                Small(if (failed) "Unable to read recording" else "Loading recording…")
+                            } else Column(
                                 full.padding(horizontal = 16.dp).padding(bottom = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -512,27 +518,28 @@ fun History(scroll: LazyListState) {
                                         { renameId = null },
                                         { renameId = null },
                                     )
-                                Chart(rec, history = true)
-                                Stats(rec)
+                                Chart(recording, history = true)
+                                Stats(recording)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = {
-                                            host.viewSession(file, "$timestamp · $name", if (active) rec else null)
+                                            host.viewSession(file, "$timestamp · $name", recording)
                                         },
-                                        enabled = rec.rows.isNotEmpty(),
+                                        enabled = recording.rows.isNotEmpty(),
                                     ) { Text("View graph") }
                                     if (!protected && renameId != id)
                                         TextButton(
-                                            { scope.launch { m.trim(rec) } },
+                                            { scope.launch { m.trim(recording) } },
                                             enabled = !m.merging,
                                         ) {
                                             Text("Trim idle time")
                                         }
-                                    FilledTonalButton({ host.export(rec.csv()) }) {
+                                    FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }) {
                                         Text("Export CSV")
                                     }
                                 }
                             }
+                        }
                     }
                 }
             }
@@ -881,6 +888,22 @@ fun Preferences(navigate: (SettingsPage) -> Unit) {
         ) {
             r.forget()
         }
+    PreferenceGroup("Storage", R.drawable.settings_report, "Recording previews") {
+        val cacheScope = rememberCoroutineScope()
+        var clearing by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf("") }
+        Small("Clears generated previews and summaries. Recordings and sync settings are kept.")
+        TextButton({
+            clearing = true
+            result = ""
+            cacheScope.launch {
+                val cleared = withContext(Dispatchers.IO) { m.previews.clear() }
+                result = if (cleared) "Cache cleared" else "Could not clear all previews"
+                clearing = false
+            }
+        }, enabled = !clearing) { Text(if (clearing) "Clearing…" else "Clear cache") }
+        if (result.isNotEmpty()) Small(result)
+    }
     SettingsHeading("Help")
     PreferenceGroup("Diagnostics", R.drawable.settings_report, "Connection log and reports") {
         Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
