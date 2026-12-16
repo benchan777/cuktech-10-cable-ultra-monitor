@@ -23,6 +23,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,26 +134,27 @@ fun History(scroll: LazyListState) {
             val bulkLabel = if (all) "Deselect all" else "Select all"
             val toggleAll: () -> Unit = { chosen = if (all) emptySet() else eligible }
             BoxWithConstraints(full) {
-                val compact = maxWidth < 144.dp + scaled(204)
                 val overflow = maxWidth < 144.dp + scaled(136)
-                val count = "${selected.size} selected"
+                val count = "${selected.size} of ${files.size} selected"
                 Row(full, verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ cancelSelection() }) {
                         Icon(Icons.Default.Close, "Exit selection")
                     }
-                    Text(
-                        if (compact) selected.size.toString() else count,
-                        modifier =
-                            Modifier.weight(1f)
-                                .then(
-                                    if (compact)
-                                        Modifier.clearAndSetSemantics { contentDescription = count }
-                                    else Modifier
-                                ),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val style = MaterialTheme.typography.titleMedium
+                        val measurer = rememberTextMeasurer()
+                        val label = listOf(count, "${selected.size} selected").firstOrNull {
+                            measurer.measure(it, style, softWrap = false).size.width <= constraints.maxWidth
+                        } ?: selected.size.toString()
+                        Text(
+                            label,
+                            modifier = if (label == count) Modifier else
+                                Modifier.clearAndSetSemantics { contentDescription = count },
+                            style = style,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (!editing) {
                         if (overflow) {
                             var menu by remember { mutableStateOf(false) }

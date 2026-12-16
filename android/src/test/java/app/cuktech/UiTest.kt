@@ -527,7 +527,7 @@ class UiTest {
                 .size == 2
         }
         ui.onAllNodesWithContentDescription("Expand session")[0].performTouchInput { longClick() }
-        ui.onNodeWithText("1 selected").assertExists()
+        ui.onNodeWithText("1 of 2 selected").assertExists()
         ui.onNodeWithText("Merge").assertDoesNotExist()
         ui.onNodeWithContentDescription("Delete").assertIsEnabled()
         val actions =
@@ -544,7 +544,7 @@ class UiTest {
         Assert.assertTrue(actions.zipWithNext().all { (a, b) -> a.right <= b.left })
         ui.onNodeWithContentDescription("Rename").performClick()
         ui.onNodeWithText("Cancel").performClick()
-        ui.onNodeWithText("1 selected").assertExists()
+        ui.onNodeWithText("1 of 2 selected").assertExists()
         ui.onNodeWithContentDescription("Rename").performClick()
         ui.onNode(hasSetTextAction() and hasText("Recording name"))
             .performTextReplacement("Morning")
@@ -553,6 +553,7 @@ class UiTest {
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         ui.onNodeWithText("Select").performClick()
         ui.onNodeWithText("Select all").performClick()
+        ui.onNodeWithText("Deselect all").assertExists()
         ui.onNodeWithContentDescription("Rename").assertDoesNotExist()
         ui.onNodeWithText("Merge").performClick()
         ui.onNodeWithText("Merge 2 sessions?").assertExists()
