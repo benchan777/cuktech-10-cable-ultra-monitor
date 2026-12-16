@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.24.7
+
+- Mac uploads now send API, version and method first, matching the Android File Station request format. Error 101 identifies missing API fields more clearly.
+- Pasting into NAS address, port, folder, certificate fingerprint, username and code fields strips stray edge line breaks and invisible formatting. Spaces in folder names and leading zeros in verification codes are preserved. Passwords remain unchanged.
+- Retry Test connection with a fresh authenticator code.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Live verification against a Synology NAS and macOS clipboard testing remain pending.
+
 ## 0.24.6
 
 - Mac now sends the DSM session ID in a request-scoped cookie and includes the security token header when available, matching Android. This addresses error 119 during the first folder check after sign-in.

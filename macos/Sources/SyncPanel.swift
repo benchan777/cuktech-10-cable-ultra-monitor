@@ -302,6 +302,19 @@ final class MacSync: ObservableObject {
   }
 }
 
+// Normalize pasted text before SwiftUI can show an empty trailing line.
+extension Binding where Value == String {
+  fileprivate var nasLine: Binding<String> {
+    Binding(
+      get: { wrappedValue },
+      set: { value in
+        let line = Destination.singleLine(value)
+        if line.isEmpty && !value.isEmpty { return }
+        wrappedValue = line
+      })
+  }
+}
+
 struct SyncPanel: View {
   @ObservedObject var model: MacSync
   @State private var password = ""
@@ -321,7 +334,7 @@ struct SyncPanel: View {
           setup
         }
         if !model.trusted {
-          SecureField("Six-digit authenticator code", text: $code).frame(maxWidth: 300)
+          SecureField("Six-digit authenticator code", text: $code.nasLine).frame(maxWidth: 300)
           Text("Use a fresh code for each sign-in. Codes are never saved.").font(.caption)
         }
         if model.saved {
@@ -364,18 +377,18 @@ struct SyncPanel: View {
   private var setup: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        TextField("NAS IPv4 address", text: $model.dest.ip)
-        TextField("HTTPS port", text: $model.dest.port).frame(width: 96)
+        TextField("NAS IPv4 address", text: $model.dest.ip.nasLine)
+        TextField("HTTPS port", text: $model.dest.port.nasLine).frame(width: 96)
       }
       .onChange(of: model.dest.cleanedEndpoint().ip + ":" + model.dest.cleanedEndpoint().port) {
-        model.dest.pin = ""
-        model.preview = ""
+        if !model.dest.pin.isEmpty { model.dest.pin = "" }
+        if !model.preview.isEmpty { model.preview = "" }
       }
       TextField(
         "File Station folder, e.g. /home/Custom App Storage/Cuktech 10 Ultra Cable",
-        text: $model.dest.folder)
+        text: $model.dest.folder.nasLine)
       HStack {
-        TextField("Certificate SHA-256 (optional)", text: $model.dest.pin)
+        TextField("Certificate SHA-256 (optional)", text: $model.dest.pin.nasLine)
         Button("Retrieve certificate") { model.retrieve() }
       }
       Text(
@@ -389,7 +402,7 @@ struct SyncPanel: View {
           model.status = ""
         }
       }
-      TextField("DSM username", text: $model.dest.user)
+      TextField("DSM username", text: $model.dest.user.nasLine)
       SecureField("DSM password", text: $password)
     }
   }

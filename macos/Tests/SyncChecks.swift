@@ -71,6 +71,29 @@ final class FolderMock: SyncFolder {
       precondition(payload.range(of:Data("_sid".utf8)) == nil && payload.range(of:Data("testToken".utf8)) != nil)
       if method == "upload" { precondition(payload.range(of:Data([0,255])) != nil) }
     }
+    // Compare the complete body to Android's multipart writer, including binary file bytes.
+    for helperFile in [true, false] {
+      let ordered = [("api","SYNO.FileStation.Upload"), ("version","2"), ("method","upload")]
+        + (helperFile ? [] : [("SynoToken","testToken")])
+        + [("path",helperFile ? "/home/My Files/Cuktech Metadata" : "/home/My Files"),
+           ("create_parents", helperFile ? "true" : "false")]
+      var params = Dictionary(uniqueKeysWithValues: ordered.reversed())
+      params["_sid"] = sid
+      let fileBytes = Data([0,13,10,255])
+      let req = try DSMForm.request(endpoint,params,("test.bin",fileBytes))
+      let boundary = req.value(forHTTPHeaderField:"Content-Type")!.components(separatedBy:"boundary=")[1]
+      var expected = Data()
+      for (key,value) in ordered {
+        expected.append(contentsOf:"--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n".utf8)
+      }
+      expected.append(contentsOf:"--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8)
+      expected.append(fileBytes)
+      expected.append(contentsOf:"\r\n--\(boundary)--\r\n".utf8)
+      precondition(req.httpBody == expected)
+      let wire = try DSMForm.pinnedMessage(req,host:"example.invalid:5001")
+      precondition(wire.suffix(expected.count) == expected)
+    }
+    print("PASS • File Station multipart order, optional token, metadata and binary payload")
     let fresh = try DSMForm.request(endpoint, ["method":"login"])
     precondition(fresh.value(forHTTPHeaderField:"Cookie") == nil && fresh.value(forHTTPHeaderField:"X-SYNO-TOKEN") == nil)
     for bad in [["_sid":"a;b"],["_sid":"a\r\nX: b"],["_sid":"a","SynoToken":"a\nb"]] {
@@ -85,6 +108,12 @@ final class FolderMock: SyncFolder {
     precondition(fields(["_sid":"id","folder_path":"/home/My Files"]) == ["_sid=id","folder_path=%2Fhome%2FMy+Files"])
     print("PASS • DSM sign-in, leading-zero 2FA, trusted device and File Station form encoding")
     let cleanEndpoint = Destination(ip:"192.0.2.1",port:"5001")
+    for value in ["192.0.2.1","5001","/home/My Files","demo","001234","ab:cd:ef","folder "] {
+      precondition(Destination.singleLine("\u{FEFF}\n"+value+"\r\n\u{200B}") == value)
+    }
+    precondition(Destination(ip:"192.0.2.1\\\r\n").cleanedEndpoint() == cleanEndpoint)
+    precondition(Destination.singleLine("") == "")
+    print("PASS • NAS paste cleanup preserves names, spaces and leading zeros")
     for edge in [" ", "\r\n", "\t", "\u{200B}", "\u{FEFF}", "\u{00A0}", "\u{200E}"] {
       let pasted = Destination(ip:edge+"192.0.2.1"+edge,port:edge+"5001"+edge)
       let url = try pasted.endpoint()

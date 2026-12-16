@@ -258,11 +258,19 @@ struct Destination: Codable, Equatable {
     return url
   }
 
+  // Strip clipboard framing without deleting ordinary spaces during editing.
+  static func singleLine(_ text: String) -> String {
+    text.trimmingCharacters(
+      in: CharacterSet.newlines.union(
+        CharacterSet(charactersIn: "\t\u{FEFF}\u{200B}\u{200E}\u{200F}\u{2060}")))
+  }
+
   func cleanedEndpoint() -> Self {
     var d = self
     let edges = CharacterSet.whitespacesAndNewlines.union(
       CharacterSet(charactersIn: "\u{FEFF}\u{200B}\u{200E}\u{200F}\u{2060}"))
     d.ip = ip.trimmingCharacters(in: edges)
+    while d.ip.hasSuffix("\\") { d.ip.removeLast() }
     d.port = port.trimmingCharacters(in: edges)
     return d
   }
@@ -396,10 +404,13 @@ enum DSMForm {
       }
     }
     if let (name, data) = file {
-      let boundary = UUID().uuidString
+      // DSM routes multipart uploads using the leading fields. Match FileStation.kt.
+      let order = ["api", "version", "method", "SynoToken", "path", "create_parents"]
+      let boundary = "Cuktech" + UUID().uuidString
       var body = Data()
       func line(_ s: String) { body.append(contentsOf: (s + "\r\n").utf8) }
-      for (key, val) in params {
+      for key in order + params.keys.filter({ !order.contains($0) }).sorted() {
+        guard let val = params[key] else { continue }
         line("--" + boundary)
         line("Content-Disposition: form-data; name=\"\(key)\"")
         line("")

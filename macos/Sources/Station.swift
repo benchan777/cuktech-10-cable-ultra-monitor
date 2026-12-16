@@ -209,6 +209,8 @@ final class Station: SyncFolder {
       let code = (result?["error"] as? JSON)?["code"] as? Int ?? -1
       if method == "login" { throw LoginFailure(code: code) }
       switch code {
+      case 101:
+        throw SyncFailure("DSM could not read the API, version or method for \(method) (101).")
       case 106: throw SyncFailure("DSM session timed out (106). Start a new connection.")
       case 107:
         throw SyncFailure(
