@@ -184,7 +184,7 @@ fun GraphViewer(
     val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
     val cable = views.size > 1
     val ports = remember(initial) { if (cable) initial.activePorts() else 0 }
-    fun keyFor(i: Int) = if (!cable) "traces" else "cable.$i." + if (i == 0) ports else 0
+    fun keyFor(i: Int) = if (!cable) "traces" else "cable.$i." + if (i == 0) ports else if (i == 3) "input.$ports" else 0
     val masks =
         List(views.size) { i ->
             rememberSaveable(initial) {
@@ -591,6 +591,7 @@ fun GraphViewer(
                         ) {
                             Text(
                                 if (hidden) "No activity in selected traces"
+                                else if (page in 1..2) "No output activity on OUT$page"
                                 else "No output activity recorded",
                                 color = PaleText,
                             )
@@ -835,12 +836,7 @@ private fun buildLines(
             val row = data.rows[i]
             if (!row.values[col].isFinite()) return@traceIndices
             val x = r.left + (if (data.rows.size == 1) .5f else window.fraction(row.ms)) * r.width
-            val y =
-                r.top +
-                    a.y(
-                        if (smooth && a.side(row.values[col]) == 0) data.smoothed(i, col)
-                        else row.values[col]
-                    ) * r.height
+            val y = r.top + data.lineY(a, i, smooth) * r.height
             val side = a.side(row.values[col])
             if (
                 i == visible.first ||
@@ -865,7 +861,7 @@ private fun buildLines(
 }
 
 internal fun plotDivisions(height: Float, density: Float) =
-    ((height / density - 52) / 40).toInt().coerceIn(3, 12)
+    ((height / density - 52) / 54).toInt().coerceIn(3, 8)
 
 @Composable
 private fun Plot(
@@ -964,6 +960,11 @@ private fun Plot(
                     } while (event.changes.any { it.pressed })
                 }
             }
+        // Leave navigation available when only the zoomed interval is quiet.
+        val quiet = remember(data, window, mask) {
+            data.metrics.any { it.source == 16 || it.source == 17 } &&
+                !data.hasSignal(mask, data.visible(window))
+        }
         Canvas(Modifier.fillMaxSize().then(gestures).then(bg)) {
             val row = data.rows[selected]
             val x =
@@ -981,6 +982,11 @@ private fun Plot(
                 drawCircle(a.metric.tint, 3.3f * d, p)
             }
         }
+        if (quiet) Text(
+            "No activity in this range",
+            modifier = Modifier.align(Alignment.Center).background(Night, MaterialTheme.shapes.small).padding(8.dp),
+            color = PaleText,
+        )
     }
 }
 
@@ -999,7 +1005,7 @@ private fun Timeline(
         remember(data, mask) {
             val axes =
                 data.sharedPower(data.bands(data.rows.indices, mask), data.rows.indices).items.map {
-                    it.axis(mask, true, 8)
+                    it.axis(mask, true, 8, navigator = true)
                 }
             Modifier.drawWithCache {
                 val lines =

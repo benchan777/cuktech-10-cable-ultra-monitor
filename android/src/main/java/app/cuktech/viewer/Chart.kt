@@ -114,11 +114,11 @@ class TraceAxis(
             else -> 0
         }
 
-    fun y(v: Double) =
+    fun y(v: Double, plotted: Double = v) =
         when (side(v)) {
             1 -> 1f
             -1 -> 0f
-            else -> ((top - v) / (top - bottom)).toFloat().coerceIn(0f, 1f)
+            else -> ((top - plotted) / (top - bottom)).toFloat().coerceIn(0f, 1f)
         }
 
     val labels: List<String> by lazy {
@@ -149,13 +149,16 @@ class TraceAxis(
             val value = bottom + (divisions - i) * step
             val v = if (abs(value) < step * 1e-5) 0.0 else value
             if (abs(v) >= 1e6 || digits > 6) displayNumber(v, step)
-            else String.format(Locale.US, "%." + digits + "f", v)
+            else {
+                val label = String.format(Locale.US, "%." + digits + "f", v)
+                if (digits == 0) label else label.trimEnd('0').trimEnd('.')
+            }
         }
     }
 }
 
 // Match the Mac chart's independent scales on a common time grid.
-fun Band.axis(mask: Int, full: Boolean, divisions: Int, zero: Boolean = false): TraceAxis {
+fun Band.axis(mask: Int, full: Boolean, divisions: Int, zero: Boolean = false, navigator: Boolean = false): TraceAxis {
     if (fixed && !full) return TraceAxis(this, focus.low, focus.high, divisions, false)
     var lo = if (full) low else focus.low
     var hi = if (full) high else focus.high
@@ -170,7 +173,7 @@ fun Band.axis(mask: Int, full: Boolean, divisions: Int, zero: Boolean = false): 
         "A" -> max(.2, .2 * meanMagnitude)
         else -> 0.0
     }
-    if (!full && !zero && hi - lo < minimum) {
+    if ((!full || navigator) && !zero && hi - lo < minimum) {
         lo = max(if (lo >= 0) 0.0 else Double.NEGATIVE_INFINITY, (lo + hi) / 2 - minimum / 2)
         hi = lo + minimum
     }
@@ -258,7 +261,7 @@ internal fun initialMask(page: Int, ports: Int) =
                 2 -> 34
                 else -> 7
             }
-        3 -> 37
+        3 -> 5 or (ports shl 4)
         else -> DEFAULT_TRACES
     }
 
@@ -273,8 +276,17 @@ internal fun GraphData.plotMask(mask: Int): Int {
     return mask
 }
 
-internal fun GraphData.hasSignal(mask: Int) =
-    rows.any { r -> metrics.any { mask.shows(it) && abs(r.values[it.column]) >= .0005 } }
+internal fun GraphData.hasSignal(mask: Int, range: IntRange = rows.indices) =
+    range.any { i -> metrics.any { mask.shows(it) && abs(rows[i].values[it.column]) >= .0005 } }
+
+// Classify clipping from the actual reading. A moving average can include
+// samples outside the viewport and must never generate an off-scale marker.
+internal fun GraphData.lineY(axis: TraceAxis, i: Int, smooth: Boolean): Float {
+    val col = axis.metric.column
+    val raw = rows[i].values[col]
+    val value = if (smooth && axis.metric.unit != "Wh") smoothed(i, col) else raw
+    return axis.y(raw, value)
+}
 
 internal fun GraphData.smoothed(i: Int, col: Int): Double {
     var sum = rows[i].values[col]

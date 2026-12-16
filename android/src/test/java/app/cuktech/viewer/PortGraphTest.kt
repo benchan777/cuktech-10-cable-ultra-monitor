@@ -4,6 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PortGraphTest {
+    @Test
+    fun inputDefaultsAndQuietWindows() {
+        assertEquals(listOf(5, 21, 37, 53), (0..3).map { initialMask(3, it) })
+        val g = graph(0.0 to 0.0, 1.0 to 0.0)
+        assertTrue(g.hasSignal(1))
+        assertFalse(g.hasSignal(1, 0..0))
+    }
+
+    @Test
+    fun navigatorIncludesRawPeaksAndAdaptiveMinimums() {
+        for ((unit, value, span) in listOf(Triple("V", 12.0, .5), Triple("A", 5.0, 1.0), Triple("W", 100.0, 20.0))) {
+            val band = Band(Metric("test", unit, 0, 2), value, value + .01,
+                GraphScale(value, value + .01, 0, 0), meanMagnitude = value)
+            val nav = band.axis(1, true, 8, navigator = true)
+            assertTrue(nav.top - nav.bottom >= span)
+            assertTrue(nav.labels.none { it.endsWith(".0") })
+            val spike = band.copy(high = 200.0).axis(1, true, 8, navigator = true)
+            assertTrue(spike.top >= 200 && spike.side(200.0) == 0)
+        }
+    }
+
+    @Test
+    fun panningNeverPinsSmoothedEnergyToPlotEdges() {
+        val g = graph(0.0 to 0.0, 1.0 to 0.0, 2.0 to 0.0)
+        val band = Band(ports[4], 1.0, 2.0, GraphScale(1.0, 2.0, 0, 0))
+        val axis = TraceAxis(band, 0.0, 4.0, 4, false)
+        g.rows[1].values[4] = 1.0
+        assertEquals(.75f, g.lineY(axis, 1, true), .0001f)
+        assertEquals(.875f, axis.y(1.0, .5), .0001f)
+        assertEquals(1f, axis.y(.5, 1.0), .0001f)
+    }
+
     private val ports =
         listOf(
             Metric("OUT1", "W", 0, 4),

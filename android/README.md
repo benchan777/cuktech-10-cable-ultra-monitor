@@ -115,7 +115,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.1) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.2) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -177,13 +177,15 @@ The power field interpretation follows the macOS implementation, informed by [ts
 
 ## Session graphs
 
+The [navigator](../docs/viewer/adaptive-scaling.md) uses the full recording and retains peaks. Input starts with voltage, input power and power for each active output. Input preferences reset once with this update. Smooth keeps cumulative Wh on the original readings.
+
 The recording viewer’s **Auto** scale helps keep small power and current fluctuations in perspective. Power spans at least 2 W and current at least 0.2 A. Each minimum grows to 20% of the average reading in the visible time window when that is larger. Shared power axes use the largest visible trace average.
 
 Fit all, Zero-based, manual limits, the live Monitor graph and exported readings are unchanged.
 
 Expand a recording and tap **View graph** above its chart. During recording this opens a snapshot while new samples continue to be saved. Tap **Sampling** for the detailed timing breakdown.
 
-- **Both** starts with power and energy for a single active port, or OUT1, OUT2 and Combined power when both were active. Each view remembers its own choices. Both also keeps separate choices per active port combination. Old shared cable trace choices reset once.
+- **Both** starts with power and energy for a single active port, or OUT1, OUT2 and Combined power when both were active. Each view remembers its own choices. Both and Input remember preferences per active port combination.
 - Tap a tile to toggle its trace. Hold to isolate or restore. Identical output and Combined traces share a line. Wattage uses one scale. Cyan identifies OUT1, gold OUT2 and blue input power.
 - **Auto** focuses on typical readings with at least 0.5 V of voltage range. Choose **Fit all** to include extremes or **Zero-based** to include zero as well. For a clipping breakdown, tap the amber count and choose **Off-scale details**. Edit limits for precise ranges.
 - **Smooth** uses up to five samples without crossing gaps. Inspection values, the timeline and exported CSV keep the original data. Use **Graph options** (⋮) for CSV actions and for smoothing on compact displays.
