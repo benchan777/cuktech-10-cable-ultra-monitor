@@ -462,7 +462,7 @@ struct HistoryRow: View {
       }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
         .simultaneousGesture(rangeClick)
       Button {
-        studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
+        studio.showGraph(entry.id,title:title, timestamp:entry.timestamp)
       } label: { Image(systemName:"chart.xyaxis.line") }
         .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph").recordingControl()
         .disabled(entry.count == 0)
@@ -633,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.26")
+        LabeledContent("Cuktech for macOS",value:"0.26.27")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

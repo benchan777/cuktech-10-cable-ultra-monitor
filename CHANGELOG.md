@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.26.27
+
+- Compare input, output and combined power on one wattage axis. Select the off-scale count to see readings above and below each measurement’s limits and choose **Fit all samples**.
+- Turn on **Smooth** for a five-sample moving average. It stops at gaps and leaves the original readings and CSV exports intact.
+- Idle outputs show an empty state. The viewer uses updated cards, consistent trace colors, “Combined” labels and three-decimal readings.
+- Recording names appear above the date and time.
+
 ## 0.26.26
 
 - Graph tooltips switch sides to keep the selected point visible.

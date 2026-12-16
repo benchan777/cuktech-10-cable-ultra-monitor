@@ -59,6 +59,32 @@ int main(void){
     assert(focus.clipped==1 && focus.axis[0].high-focus.axis[0].low<.02);
     assert(kmOutside(focus.axis[0],.003)<0);
     assert(kmChart(&dip,7,1,760,580).axis[0].low<=.003);
+    for(int page=1;page<=4;page++)for(unsigned mask=1;mask<=KM_ALL;mask++){
+        KMChart chart=kmViewerChart(&dip,mask,0,760,580,page);
+        KMChart axes=kmAxisLabels(chart,kmWatts(page));
+        int watts=0,first=-1;
+        for(int col=0;col<6;col++)if((mask&kmWatts(page))&(1u<<col)){
+            if(first<0)first=col;
+            watts++;
+            assert(chart.axis[first].low==chart.axis[col].low && chart.axis[first].high==chart.axis[col].high);
+        }
+        assert(axes.count==chart.count-(watts?watts-1:0));
+    }
+    KMChart both=kmViewerChart(&dip,7,0,760,580,1);
+    assert(both.clipped==1 && both.axis[0].focus.below==1 && both.axis[2].focus.below==1);
+    assert(kmViewerChart(&dip,7,1,760,580,1).clipped==0);
+    KMRow data[5]={0};
+    KMGraph idle={.rows=data,.count=5,.minSpan=1000};
+    for(int i=0;i<5;i++){data[i].ms=1000*i;data[i].value[5]=20;data[i].value[3]=NAN;}
+    kmReset(&idle);
+    assert(kmIdleOutput(&idle,3,KM_DEFAULT) && !kmIdleOutput(&idle,3,KM_ALL));
+    data[2].value[2]=10;
+    assert(!kmIdleOutput(&idle,2,KM_DEFAULT));
+    assert(kmSmooth(&idle,2,2)==2 && data[2].value[2]==10);
+    data[3].gap=1;
+    assert(kmSmooth(&idle,3,2)==0 && kmSmooth(&idle,2,2)==10./3);
+    data[1].value[2]=NAN;
+    assert(kmSmooth(&idle,2,2)==10 && isnan(kmSmooth(&idle,1,2)));
     kmZoom(&dip,2,.25);
     assert(dip.start==12500 && dip.span==50000 && kmAt(&dip,.25)==25);
     for(int i=0;i<2;i++){

@@ -206,13 +206,13 @@ final class Studio: ObservableObject {
       io.async { [store] in continuation.resume(with:Result { try store.load(id) }) }
     }
   }
-  func showGraph(_ id:UUID, title:String) {
+  func showGraph(_ id:UUID, title:String, timestamp:String) {
     let ticket = CTBeginGraph()
     io.async { [store] in
       do {
         let recording = try store.load(id)
         DispatchQueue.main.async {
-          CTShowGraph(ticket, title, recording.samples.count, { index, values in
+          CTShowGraph(ticket, title, timestamp, recording.samples.count, { index, values in
             recording.graphRow(index, values)
           }, { url in
             do { try recording.writeCSV(to: url, live: recording.isLive == true) }

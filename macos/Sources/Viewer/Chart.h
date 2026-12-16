@@ -22,15 +22,7 @@ typedef struct {
 static double kmY(KMAxis a,double value) {
     return kmClamp((a.high-value)/(a.high-a.low),0,1);
 }
-static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,int full,unsigned shown) {
-    KMScale focus=kmScale(g,col,first,last);
-    double lo=focus.low,hi=focus.high;
-    if(full && (focus.above || focus.below)) {
-        for(int i=first;i<=last;i++) {
-            lo=fmin(lo,g->rows[i].value[col]);
-            hi=fmax(hi,g->rows[i].value[col]);
-        }
-    }
+static KMAxis kmTicks(double lo,double hi,int col,int divisions,unsigned shown,KMScale focus) {
     int nonnegative=lo>=0;
     double range=hi-lo;
     if(range<=0 || range<fmax(1e-18,fabs(lo)*1e-13)){
@@ -57,6 +49,18 @@ static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,i
         return (KMAxis){base,base+step*divisions,step,focus};
     }
     return (KMAxis){lower,upper,(upper-lower)/divisions,focus};
+}
+
+static KMAxis kmAxis(const KMGraph *g,int col,int first,int last,int divisions,int full,unsigned shown) {
+    KMScale focus=kmScale(g,col,first,last);
+    double lo=focus.low,hi=focus.high;
+    if(full && (focus.above || focus.below)) {
+        for(int i=first;i<=last;i++) {
+            lo=fmin(lo,g->rows[i].value[col]);
+            hi=fmax(hi,g->rows[i].value[col]);
+        }
+    }
+    return kmTicks(lo,hi,col,divisions,shown,focus);
 }
 
 static int kmOutside(KMAxis a,double value) {
@@ -198,4 +202,87 @@ static void kmSelectRange(KMGraph *g,double left,double right) {
     left=kmClamp(left,0,1);right=kmClamp(right,0,1);
     g->span=kmClamp(fabs(right-left)*kmFull(g),g->minSpan,kmFull(g));
     kmMove(g,first+fmin(left,right)*kmFull(g));
+}
+
+// Profile slots containing watts, in the same order as cableMap.
+static unsigned kmWatts(int page) {
+    static const unsigned masks[]={4,15,36,36,60};
+    return masks[page];
+}
+
+// Keep all traces for drawing and inspection. Only label each power axis once.
+static KMChart kmAxisLabels(KMChart chart,unsigned watts) {
+    int n=0,seen=0;
+    for(int k=0;k<chart.count;k++){
+        int col=chart.column[k];
+        if(watts&(1u<<col)){
+            if(seen)continue;
+            seen=1;
+        }
+        chart.column[n++]=col;
+    }
+    chart.count=n;
+    return chart;
+}
+
+static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int full,double w,double h,int page) {
+    KMChart c=kmChart(g,shown,full,w,h);
+    unsigned power=kmWatts(page)&shown;
+    if(!(power&(power-1)))return c;
+    double lo=INFINITY,hi=-INFINITY;
+    for(int col=0;col<6;col++)if(power&(1u<<col)){
+        KMScale f=c.axis[col].focus;
+        // Missing input readings must not introduce a synthetic zero.
+        for(int i=c.first;i<=c.last;i++){
+            double v=g->rows[i].value[col];
+            if(!isfinite(v))continue;
+            lo=fmin(lo,full?v:f.low);
+            hi=fmax(hi,full?v:f.high);
+            if(!full)break;
+        }
+    }
+    if(!isfinite(lo)){lo=0;hi=1;}
+    KMAxis shared=kmTicks(lo,hi,-1,c.divisions,0,(KMScale){lo,hi,0,0});
+    for(int col=0;col<6;col++)if(power&(1u<<col))c.axis[col]=shared;
+    // A previously clipped point may now fit the wider common scale.
+    c.clipped=0;
+    for(int i=c.first;i<=c.last;i++){
+        int clipped=0;
+        for(int k=0;k<c.count;k++){
+            int col=c.column[k];
+            int side=kmOutside(c.axis[col],g->rows[i].value[col]);
+            if(!side)continue;
+            clipped=1;
+            if(power&(1u<<col)){
+                if(side<0)c.axis[col].focus.below++;else c.axis[col].focus.above++;
+            }
+        }
+        c.clipped+=clipped;
+    }
+    return c;
+}
+
+static int kmIdleOutput(const KMGraph *g,int page,unsigned shown) {
+    if(page!=2 && page!=3)return 0;
+    for(int i=0;i<g->count;i++)for(int col=0;col<6;col++){
+        if((col==3 || col==5) && !(shown&(1u<<col)))continue;
+        double v=g->rows[i].value[col];
+        if(isfinite(v) && v!=0)return 0;
+    }
+    return 1;
+}
+
+// Centered moving average for rendering only. Never span a recording gap.
+static double kmSmooth(const KMGraph *g,int i,int col) {
+    double sum=g->rows[i].value[col];
+    if(!isfinite(sum))return sum;
+    int count=1;
+    for(int dir=-1;dir<=1;dir+=2)for(int n=1;n<=2;n++){
+        int j=i+n*dir;
+        if(j<0 || j>=g->count || g->rows[dir<0?j+1:j].gap)break;
+        double v=g->rows[j].value[col];
+        if(!isfinite(v))break;
+        sum+=v;count++;
+    }
+    return sum/count;
 }
