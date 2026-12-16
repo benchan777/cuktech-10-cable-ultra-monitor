@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.3
+
+Recording cards use less vertical space and sit closer together. Long titles still have two lines and a tooltip. The sparkline, combined energy, per-output readings, sample count and action buttons remain visible. Double-click a card to expand or collapse it.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.2. Apple has not notarized this build.
+
 ## 0.26.2
 
 Mac releases now use a persistent self-signed certificate so macOS can recognize Cuktech across updates. Credentials stay in Keychain. After verifying the update, choose **Always Allow** if macOS asks for access to the existing entry. Keychain behavior has not yet been tested on a physical Mac.

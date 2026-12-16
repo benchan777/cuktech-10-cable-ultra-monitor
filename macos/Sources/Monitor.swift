@@ -58,6 +58,7 @@ struct CardSurface: ViewModifier {
   @Environment(\.colorScheme) var scheme
   @Environment(\.nestedSurface) private var nested
   let tint: Color
+  let verticalPadding: CGFloat
   private var fill:Color {
     if tint == aqua { return Midnight.first }
     if tint == gold { return Midnight.second }
@@ -66,7 +67,9 @@ struct CardSurface: ViewModifier {
   func body(content:Content) -> some View {
     let shape = RoundedRectangle(cornerRadius:20,style:.continuous)
     let strong = contrast == .increased
-    content.environment(\.nestedSurface,true).padding(18).frame(maxWidth:.infinity,alignment:.leading)
+    content.environment(\.nestedSurface,true)
+      .padding(.horizontal,18).padding(.vertical,verticalPadding)
+      .frame(maxWidth:.infinity,alignment:.leading)
       .background {
         if scheme == .dark {
           shape.fill(fill)
@@ -90,7 +93,9 @@ struct CapsuleSurface: ViewModifier {
   }
 }
 extension View {
-  func card(tint:Color = .clear) -> some View { modifier(CardSurface(tint:tint)) }
+  func card(tint:Color = .clear, verticalPadding:CGFloat = 18) -> some View {
+    modifier(CardSurface(tint:tint,verticalPadding:verticalPadding))
+  }
   func glassCapsule() -> some View { modifier(CapsuleSurface()) }
 }
 func number(_ x: Double?, _ places: Int = 1) -> String {

@@ -176,7 +176,7 @@ struct SessionsPanel: View {
           }
         }
     } else {
-      LazyVStack(spacing:12,pinnedViews:[.sectionHeaders]) {
+      LazyVStack(spacing:8,pinnedViews:[.sectionHeaders]) {
         Section {
           let current = radio.activeArchive
           ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
@@ -269,17 +269,17 @@ struct HistoryRow: View {
     let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     let custom = studio.recordingNames.name(entry.id)
     let title = custom ?? automatic
-    VStack(alignment:.leading,spacing:12) {
-      HStack(spacing:14) {
+    VStack(alignment:.leading,spacing:6) {
+      HStack(spacing:10) {
         if active {
           Label("Recording",systemImage:"lock.fill").foregroundStyle(Ink.efficiency).fixedSize()
         } else {
           Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden().accessibilityLabel("Select " + title)
         }
-        VStack(alignment:.leading,spacing:4) {
+        VStack(alignment:.leading,spacing:2) {
           HStack(spacing:5) {
             RecordingBadge(sync:studio.sync,entry:entry,active:active)
-            Text(title).font(.headline).lineLimit(2).help(title)
+            Text(title).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(title)
             if !active {
               Button { renaming = true } label: {
                 Image(systemName:"pencil")
@@ -299,11 +299,12 @@ struct HistoryRow: View {
               Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
             }
           }.font(.callout).foregroundStyle(TileInk.secondary)
+           .fixedSize(horizontal:false,vertical:true)
            .task(id:entry.revision) {
               if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
            }
         }
-        Spacer()
+        Spacer(minLength:0)
         Sparkline(samples:entry.preview).frame(width:120,height:34)
         VStack(alignment:.trailing,spacing:2) {
           Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
@@ -352,7 +353,7 @@ struct HistoryRow: View {
           Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
         }.monospacedDigit()
       }
-    }.card().overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
+    }.card(verticalPadding:10).overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
     .onTapGesture(count:2) { expanded.toggle() }
     .contextMenu {
@@ -454,7 +455,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.2")
+        LabeledContent("Cuktech for macOS",value:"0.26.3")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
