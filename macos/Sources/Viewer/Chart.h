@@ -93,12 +93,13 @@ static void kmLayoutAxes(KMChart *c,double width,const double *measured) {
     }
     c->w=pos-c->x;
 }
+static double kmStripHeight(double height){return kmClamp(height-538,42,54);}
 static KMChart kmChart(const KMGraph *g,unsigned shown,int full,double width,double height) {
     KMChart c={0};
     if(!(shown&KM_ALL))shown=KM_DEFAULT;
     for(int k=0;k<6;k++)if(shown&(1u<<kmOrder[k]))c.column[c.count++]=kmOrder[k];
     kmLayoutAxes(&c,width,NULL);
-    c.y=199;c.h=fmax(60,height-c.y-118);
+    c.y=199;c.h=fmax(60,height-c.y-76-kmStripHeight(height));
     c.divisions=(int)kmClamp(floor(c.h/37),5,14);
     c.first=kmAt(g,0);c.last=kmAt(g,1);
     int outliers=0;
@@ -225,8 +226,47 @@ static KMChart kmAxisLabels(KMChart chart,unsigned watts) {
     return chart;
 }
 
-static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int full,double w,double h,int page) {
+enum { KMScaleAuto, KMScaleFit, KMScaleZero };
+
+// Only merge traces with matching coverage and values for the entire recording.
+// Keep the original selection so toggling the output restores Combined.
+static int kmDuplicateOutput(const KMGraph *g,int page,unsigned shown) {
+    if(page==0)return -1;
+    int combined=page==1?2:page==4?3:5;
+    if(!(shown&(1u<<combined)))return -1;
+    unsigned outputs=shown & (page==1?3u:page==4?48u:4u);
+    for(int col=0;col<6;col++)if(outputs&(1u<<col)){
+        int same=1;
+        for(int i=0;i<g->count;i++){
+            double a=g->rows[i].value[col],b=g->rows[i].value[combined];
+            if(a==b || (isnan(a)&&isnan(b)))continue;
+            same=0;break;
+        }
+        if(same)return col;
+    }
+    return -1;
+}
+
+static unsigned kmPlotMask(int page,unsigned shown,int duplicate) {
+    if(duplicate<0)return shown;
+    return shown & ~(1u<<(page==1?2:page==4?3:5));
+}
+
+static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int mode,double w,double h,int page) {
+    int full=mode!=KMScaleAuto;
     KMChart c=kmChart(g,shown,full,w,h);
+    for(int k=0;k<c.count;k++){
+        int col=c.column[k];
+        KMAxis a=c.axis[col];
+        if(mode==KMScaleZero){
+            c.axis[col]=kmTicks(fmin(0,a.low),fmax(0,a.high),-1,c.divisions,0,a.focus);
+        }else if(!full && page!=1 && col==0 && a.high-a.low<.5){
+            // Avoid visually amplifying millivolt fluctuations.
+            double low=(a.focus.low+a.focus.high)*.5-.25;
+            if(a.focus.low>=0)low=fmax(0,low);
+            c.axis[col]=kmTicks(low,low+.5,col,c.divisions,shown,a.focus);
+        }
+    }
     unsigned power=kmWatts(page)&shown;
     if(!(power&(power-1)))return c;
     double lo=INFINITY,hi=-INFINITY;
@@ -242,6 +282,7 @@ static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int full,double w,d
         }
     }
     if(!isfinite(lo)){lo=0;hi=1;}
+    if(mode==KMScaleZero){lo=fmin(0,lo);hi=fmax(0,hi);}
     KMAxis shared=kmTicks(lo,hi,-1,c.divisions,0,(KMScale){lo,hi,0,0});
     for(int col=0;col<6;col++)if(power&(1u<<col))c.axis[col]=shared;
     // A previously clipped point may now fit the wider common scale.
@@ -265,9 +306,10 @@ static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int full,double w,d
 static int kmIdleOutput(const KMGraph *g,int page,unsigned shown) {
     if(page!=2 && page!=3)return 0;
     for(int i=0;i<g->count;i++)for(int col=0;col<6;col++){
-        if((col==3 || col==5) && !(shown&(1u<<col)))continue;
+        if(!(shown&(1u<<col)))continue;
         double v=g->rows[i].value[col];
-        if(isfinite(v) && v!=0)return 0;
+        // Match the three decimal places shown in the inspector.
+        if(isfinite(v) && fabs(v)>=.0005)return 0;
     }
     return 1;
 }

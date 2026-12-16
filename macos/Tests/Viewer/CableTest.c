@@ -78,6 +78,27 @@ int main(void){
     for(int i=0;i<5;i++){data[i].ms=1000*i;data[i].value[5]=20;data[i].value[3]=NAN;}
     kmReset(&idle);
     assert(kmIdleOutput(&idle,3,KM_DEFAULT) && !kmIdleOutput(&idle,3,KM_ALL));
+    data[1].value[1]=.002;
+    assert(kmIdleOutput(&idle,3,1|4|16) && !kmIdleOutput(&idle,3,2));
+    data[1].value[1]=0;
+    data[1].value[2]=.00001;
+    assert(kmIdleOutput(&idle,3,KM_DEFAULT));
+    data[1].value[2]=0;
+    KMChart automatic=kmViewerChart(&dip,7,KMScaleAuto,760,580,2);
+    assert(automatic.axis[0].high-automatic.axis[0].low>=.5);
+    assert(automatic.clipped==1);
+    KMChart fit=kmViewerChart(&dip,7,KMScaleFit,760,580,2);
+    assert(fit.axis[0].low<=.003 && fit.axis[0].high>=14.905);
+    KMChart zero=kmViewerChart(&dip,KM_ALL,KMScaleZero,760,580,4);
+    for(int col=0;col<6;col++)assert(zero.axis[col].low==0);
+    assert(zero.axis[2].high==zero.axis[4].high && zero.axis[2].high>=14.905);
+    assert(kmDuplicateOutput(&dip,1,7)==0 && kmPlotMask(1,7,0)==3);
+    assert(kmDuplicateOutput(&dip,1,6)==1 && kmDuplicateOutput(&dip,1,4)==-1);
+    assert(kmDuplicateOutput(&dip,0,7)==-1);
+    rows[50].value[2]=NAN;
+    assert(kmDuplicateOutput(&dip,1,7)==-1);
+    rows[50].value[2]=rows[50].value[0];
+    assert(kmDuplicateOutput(&idle,3,KM_ALL)==-1);
     data[2].value[2]=10;
     assert(!kmIdleOutput(&idle,2,KM_DEFAULT));
     assert(kmSmooth(&idle,2,2)==2 && data[2].value[2]==10);

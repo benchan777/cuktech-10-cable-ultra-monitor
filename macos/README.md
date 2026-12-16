@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.27 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.28 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -68,9 +68,11 @@ Each row shows its duration beside the date. Double-click anywhere on a recordin
 
 Choose **Save** to apply your title. Names appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
-In the recording viewer, all visible power traces share one wattage scale. Click the off-scale count to see how many readings fall above or below each measurement’s limits. **Fit all samples** includes those readings for the current time window. Use the Y-axis menu to return to the previous limits.
+In the recording viewer, all visible power traces share one wattage scale. Click the off-scale count to see how many readings fall above or below each measurement’s limits. **Fit all samples** includes those readings for the current time window. Choose **Auto** for focused scaling with a minimum voltage span of 0.5 V, **Fit all** to include outliers, or **Zero-based** to include zero and the full range. Choose **Restore Limits** to resume custom limits after Fit all or Zero-based. Auto clears custom limits for the current group.
 
-**Smooth** averages up to two neighboring samples on either side of each reading without crossing gaps. The inspector, sample markers, overview, scale calculations and exported data retain the original readings. The viewer rounds measurement readouts to three decimal places.
+Hover over a selected tile to highlight its line. When Combined exactly matches a selected output across the recording, the viewer draws the output once and keeps both readings. OUT1 and OUT2 show an empty state when all selected traces are missing or round to zero at three decimals.
+
+The viewer remembers your **Raw / Smooth** choice. **Smooth** averages up to two neighboring samples on either side of each reading without crossing gaps. The inspector, sample markers, overview, scale calculations and exported data retain the original readings. The viewer rounds measurement readouts to three decimal places.
 
 Click a checkbox in **Recordings**, then Shift-click another checkbox to add all completed recordings between them to your selection. Locked rows are skipped. The toolbar shows the selected count out of all recordings. Click **×** beside the count or press **Escape** to clear any selection. **Select All** remains available while any eligible recording is unchecked. Select one recording to rename it or several to merge them.
 

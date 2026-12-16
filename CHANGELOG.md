@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.26.28
+
+- The graph viewer draws one line when Combined exactly matches a selected output. Both tiles retain their values. Hover over a selected tile to emphasize its line.
+- Choose **Auto**, **Fit all** or **Zero-based** from the vertical scale menu. Auto uses a minimum voltage span of 0.5 V. The amber off-scale menu explains clipped samples.
+- The viewer remembers **Raw / Smooth** between sessions. Larger labels, a roomier inspector, brighter energy traces and a taller navigator with clearer handles improve readability.
+- Idle output detection follows the selected measurements at the displayed precision. Recording data and CSV exports are unchanged.
+
 ## 0.26.27
 
 - Compare input, output and combined power on one wattage axis. Select the off-scale count to see readings above and below each measurement’s limits and choose **Fit all samples**.
