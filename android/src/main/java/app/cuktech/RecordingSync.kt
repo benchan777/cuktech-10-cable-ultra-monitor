@@ -79,11 +79,21 @@ internal class RecordingSync(
 
     fun pending(id: String) = !ledger.contains("data.$id") || ledger.contains("dirty.$id")
 
-    private fun complete() =
-        app.history().map { it.nameWithoutExtension }.filter { (!locked(it) || sealed(it)) && it.matches(validId) }
+    private fun candidates() = app.history().mapNotNullTo(linkedSetOf()) {
+        it.nameWithoutExtension.takeIf(validId::matches)
+    }
 
-    fun pending(): Int =
-        complete().count { pending(it) } +
+    private fun complete(ids: Set<String>) = ids.filterTo(hashSetOf()) { !locked(it) || sealed(it) }
+
+    suspend fun countPending(): Int {
+        val files = withContext(Dispatchers.IO) { candidates() }
+        return pending(files)
+    }
+
+    fun pending(): Int = pending(candidates())
+
+    private fun pending(files: Set<String>): Int =
+        complete(files).count { pending(it) } +
             ledger.all.count { it.key.startsWith("delete.") && it.value == false }
 
     fun rename(id: String) {
@@ -269,7 +279,8 @@ internal class RecordingSync(
                 .groupBy({ it.first }, { it.second })
         val deletes =
             ledger.all.keys.filter { it.startsWith("delete.") }.map { it.substringAfter('.') }
-        val local = main { complete() }
+        val candidates = candidates()
+        val local = main { complete(candidates) }
         val time = clock()
         for (id in (deletes + groups.keys + local).distinct()) {
             if (
@@ -280,11 +291,14 @@ internal class RecordingSync(
             )
                 continue
             checkActive()
-            val uploadOnly = main { sealed(id) }
-            if (!uploadOnly && main { locked(id) }) continue
-            // Sealed rollover segments may upload but remain recovery dependencies.
-            if (uploadOnly && (id in archived || deleted(id) || "$PREFIX$id.deleted" in groups[id].orEmpty())) continue
-            main { progress(id) }
+            // Check current protection and report progress in one main-thread turn.
+            val remoteDeletion = id in archived || "$PREFIX$id.deleted" in groups[id].orEmpty()
+            val uploadOnly = main {
+                val sealed = sealed(id)
+                val skip = if (sealed) remoteDeletion || deleted(id) else locked(id)
+                if (skip) null
+                else { progress(id); sealed }
+            } ?: continue
             val names = groups[id].orEmpty()
             val tomb = "$PREFIX$id.deleted"
             if (tomb in names) {
@@ -418,7 +432,7 @@ internal class RecordingSync(
                     if (!deleted(id) && !locked(id) && ledger.getLong("dirty.$id", 0) == dirty) {
                         app.prefs.edit().putString("recordingName.$id", newName).apply()
                         ledger.edit().putString("name.$id", title).remove("dirty.$id").apply()
-                        app.historyChanged()
+                        app.changed() // Titles do not invalidate file ordering or previews.
                     }
                 }
             }
@@ -636,13 +650,22 @@ internal class SyncController(private val app: Monitor) {
         prefs.edit().putString("status", text).apply()
     }
 
+    private var pendingJob: Job? = null
+
     fun changed() {
         if (!enabled) return
         statusVersion++
-        if (busy) queued = true
-        pending = library?.pending() ?: 0
-        if (pending > 0) localDue = tick() + 3000
-        schedule()
+        if (busy) { queued = true; return }
+        val lib = library ?: return
+        pendingJob?.cancel()
+        val deadline = tick() + 3000
+        pendingJob = scope.launch {
+            val count = lib.countPending()
+            if (library !== lib || busy) return@launch
+            pending = count
+            if (count > 0) localDue = deadline
+            schedule()
+        }
     }
 
     fun automatic(value: Boolean) {
@@ -655,6 +678,7 @@ internal class SyncController(private val app: Monitor) {
         check(!busy)
         signInNeeded(false)
         enabled = false
+        pendingJob?.cancel()
         library = null
         failed = null
         interrupted = false
@@ -695,8 +719,8 @@ internal class SyncController(private val app: Monitor) {
     private suspend fun perform(otp: String, cleanup: Boolean = false) {
         var result: MetadataCleanup? = null
         val lib = library ?: return
+        pendingJob?.cancel()
         generation++
-        pending = lib.pending()
         localDue = 0
         busy = true
         queued = false
@@ -762,9 +786,11 @@ internal class SyncController(private val app: Monitor) {
             if (!prefs.getBoolean("blocked", false)) signInNeeded(false)
             trusted = prefs.contains("device") && !prefs.getBoolean("blocked", false)
             transferring = null
+            val beforeCount = statusVersion
+            pending = withContext(NonCancellable) { lib.countPending() }
+            val recount = beforeCount != statusVersion
             busy = false
             statusVersion++
-            pending = lib.pending()
             if (success) {
                 retryAt = 0
                 backoff = 5000
@@ -772,6 +798,7 @@ internal class SyncController(private val app: Monitor) {
             } else failedCheck()
             if (success && watching && !cleanup) cached = connection else release(connection)
             if (queued && pending > 0) localDue = tick() + 3000
+            if (recount) changed()
             schedule()
         }
     }

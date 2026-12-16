@@ -68,16 +68,25 @@ private fun metrics(map: IntArray) =
         )
     }
 
+private fun profiles(name: String, rows: List<Reading>): List<GraphData> {
+    val shared = ScaleWorkspace()
+    return columns.map { GraphData(name, rows, metrics(it), it).apply { workspace = shared } }.also {
+        // Prime only the initial profile on the loading worker.
+        it.first().apply { allBands; active; peak; minSpan }
+    }
+
+}
+
 // Keep the same slots and compressed-join coordinates as CSV import.
 fun openRecording(recording: Recording, name: String): List<GraphData> {
     val source = recording.rows
     require(source.isNotEmpty()) { "No power readings in this recording." }
-    val rows = columns.map { ArrayList<Reading>(source.size) }
-    val v = DoubleArray(20)
+    val rows = ArrayList<Reading>(source.size)
     var plotted = -1L
     source.forEachIndexed { index, r ->
         val gap = index > 0 && (r.interrupted || r.tick - source[index - 1].tick > 5000)
         plotted = maxOf(r.tick - source.first().tick, plotted + 1)
+        val v = DoubleArray(20)
         v[2] = r.one.v
         v[3] = r.one.a
         v[4] = r.one.w
@@ -92,19 +101,14 @@ fun openRecording(recording: Recording, name: String): List<GraphData> {
         v[17] = r.wh2
         v[18] = r.battery1?.toDouble() ?: Double.NaN
         v[19] = r.battery2?.toDouble() ?: Double.NaN
-        columns.forEachIndexed { j, map ->
-            // Text is only used by imported files. Inspection uses numeric values.
-            rows[j].add(Reading(plotted, emptyList(), DoubleArray(6) { v[map[it]] }, gap))
-        }
+        rows.add(Reading(plotted, emptyList(), v, gap))
     }
-    return columns.mapIndexed { i, map ->
-        GraphData(name, rows[i], metrics(map)).also { it.allBands }
-    }
+    return profiles(name, rows)
 }
 
 fun openRecording(input: Reader, name: String): List<GraphData> {
     val reader = input.buffered()
-    val rows = columns.map { ArrayList<Reading>() }
+    val rows = ArrayList<Reading>()
     var header = false
     var chars = 0
     var previous = -1L
@@ -147,7 +151,7 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
                 }
                 header = true
             } else {
-                require(rows[0].size < 100000 && cells.size == 20) {
+                require(rows.size < 100000 && cells.size == 20) {
                     "Invalid row or sample limit exceeded on line $line."
                 }
                 require(cells[13] in listOf("start", "regular", "estimated", "excluded")) {
@@ -170,7 +174,7 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
                 }
                 val utc = runCatching { Instant.parse(cells[1]).toEpochMilli() }.getOrNull()
                 require(utc != null) { "Invalid UTC on line $line." }
-                if (rows[0].isEmpty()) origin = utc
+                if (rows.isEmpty()) origin = utc
                 val time = if (cells[12].isEmpty()) (utc - origin).toDouble() else values[12] * 1000
                 require(
                     time in 0.0..9007199254740991.0 &&
@@ -182,24 +186,13 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
                 previous = time.roundToLong()
                 // Only the plotted position needs a distinct millisecond at a compressed join.
                 plotted = maxOf(previous, plotted + 1)
-                columns.forEachIndexed { j, map ->
-                    rows[j].add(
-                        Reading(
-                            plotted,
-                            map.map { cells[it].ifBlank { "—" } },
-                            DoubleArray(6) { values[map[it]] },
-                            cells[13] == "excluded",
-                        )
-                    )
-                }
+                rows.add(Reading(plotted, cells, values, cells[13] == "excluded"))
             }
         }
         if (ch < 0) break
     }
-    require(rows[0].isNotEmpty()) { "No power readings in this recording." }
-    return columns.mapIndexed { i, map ->
-        GraphData(name, rows[i], metrics(map)).also { it.allBands }
-    }
+    require(rows.isNotEmpty()) { "No power readings in this recording." }
+    return profiles(name, rows)
 }
 
 class GraphModel : ViewModel() {

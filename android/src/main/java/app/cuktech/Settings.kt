@@ -95,7 +95,7 @@ fun History(scroll: LazyListState) {
         }
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
-    val selected = chosen.intersect(eligible)
+    val selected = remember(chosen, eligible) { chosen.intersect(eligible) }
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
 
     var mergeRequest by remember { mutableStateOf(setOf<String>()) }

@@ -31,21 +31,46 @@ data class Viewport(val start: Double, val width: Double) {
     fun time(fraction: Float) = start + width * fraction.coerceIn(0f, 1f)
 }
 
-class GraphData(val name: String, val rows: List<Reading>, val metrics: List<Metric> = tileOrder) {
-    val peak = rows.indices.maxBy { rows[it].values[2] }
+// Shared only between immutable profiles of one open recording.
+internal class ScaleWorkspace {
+    var scratch = DoubleArray(0)
+    val bySource = mutableMapOf<Int, Band>()
+}
+
+class GraphData(val name: String, val samples: List<Reading>, val metrics: List<Metric> = tileOrder,
+    private val projection: IntArray? = null,
+) {
+    // Cable profiles share the timeline and source values. Materialize only
+    // an inspected row. Plot loops read the backing columns directly.
+    fun value(index: Int, slot: Int) = samples[index].values[projection?.get(slot) ?: slot]
+    val rows: List<Reading> = if (projection == null) samples else object : AbstractList<Reading>() {
+        override val size get() = samples.size
+        override fun get(index: Int): Reading {
+            val sample = samples[index]
+            val raw = if (sample.raw.isEmpty()) emptyList() else
+                requireNotNull(projection).map { sample.raw[it].ifBlank { "—" } }
+            return Reading(sample.ms, raw, DoubleArray(6) { value(index, it) }, sample.gap)
+        }
+    }
+
+    internal var workspace = ScaleWorkspace()
+    internal val active by lazy { detectPorts() }
+
+    val peak by lazy { samples.indices.maxBy { value(it, 2) } }
     val full =
-        Viewport(rows.first().ms.toDouble(), max(1L, rows.last().ms - rows.first().ms).toDouble())
+        Viewport(samples.first().ms.toDouble(), max(1L, samples.last().ms - samples.first().ms).toDouble())
     // Build full-recording axes on the same worker that parses the file.
-    val allBands by lazy { bands(rows.indices, ALL_TRACES) }
-    val minSpan =
-        (1..rows.lastIndex).minOfOrNull { rows[it].ms - rows[it - 1].ms }?.toDouble() ?: 1.0
+    val allBands by lazy { bands(samples.indices, ALL_TRACES) }
+    val minSpan by lazy {
+        (1..samples.lastIndex).minOfOrNull { samples[it].ms - samples[it - 1].ms }?.toDouble() ?: 1.0
+    }
 
     // Round the displayed width once so it stays steady while panning. Keep
     // the labels within the recording and make the displayed times add up.
     fun visibleTimes(window: Viewport): VisibleTimes {
-        val first = (rows.first().ms + 500) / 1000
-        val last = (rows.last().ms + 500) / 1000
-        if (rows.size == 1 || window.width >= full.width) return VisibleTimes(first, last)
+        val first = (samples.first().ms + 500) / 1000
+        val last = (samples.last().ms + 500) / 1000
+        if (samples.size == 1 || window.width >= full.width) return VisibleTimes(first, last)
         val width = (window.width / 1000).roundToLong().coerceAtMost(last - first)
         val start =
             if (window.end >= full.end) last - width
@@ -54,21 +79,21 @@ class GraphData(val name: String, val rows: List<Reading>, val metrics: List<Met
     }
 
     fun nearest(ms: Double): Int {
-        val result = rows.binarySearch { it.ms.toDouble().compareTo(ms) }
+        val result = samples.binarySearch { it.ms.toDouble().compareTo(ms) }
         if (result >= 0) return result
         val right = -result - 1
         if (right == 0) return 0
-        if (right == rows.size) return rows.lastIndex
-        return if (ms - rows[right - 1].ms <= rows[right].ms - ms) right - 1 else right
+        if (right == samples.size) return samples.lastIndex
+        return if (ms - samples[right - 1].ms <= samples[right].ms - ms) right - 1 else right
     }
 
     // Keep the same time under the midpoint of a moving pinch gesture.
     fun transform(window: Viewport, zoom: Float, from: Float, to: Float): Viewport {
-        if (!zoom.isFinite() || zoom <= 0 || rows.size == 1) return window
+        if (!zoom.isFinite() || zoom <= 0 || samples.size == 1) return window
         val span = (window.width / zoom).coerceIn(minSpan, full.width)
         val position = window.time(from) - span * to.coerceIn(0f, 1f)
         val start = position.coerceIn(full.start, max(full.start, full.end - span))
-        val center = rows[nearest(start + span / 2)].ms.toDouble()
+        val center = samples[nearest(start + span / 2)].ms.toDouble()
         // Unevenly spaced samples can leave a zoomed window entirely in a gap.
         return Viewport(
             start
@@ -81,14 +106,14 @@ class GraphData(val name: String, val rows: List<Reading>, val metrics: List<Met
     fun visible(window: Viewport): IntRange {
         val first = nearest(window.start)
         val last = nearest(window.end)
-        val a = if (rows[first].ms < window.start && first < last) first + 1 else first
-        val b = if (rows[last].ms > window.end && last > a) last - 1 else last
+        val a = if (samples[first].ms < window.start && first < last) first + 1 else first
+        val b = if (samples[last].ms > window.end && last > a) last - 1 else last
         return a..b
     }
 
     fun centered(index: Int, window: Viewport) =
         Viewport(
-            (rows[index].ms - window.width / 2).coerceIn(
+            (samples[index].ms - window.width / 2).coerceIn(
                 full.start,
                 max(full.start, full.end - window.width),
             ),
@@ -198,9 +223,10 @@ data class GraphScale(val low: Double, val high: Double, val below: Int, val abo
 }
 
 // Only the lowest and highest 2% need to be ordered for scale detection.
-internal fun DoubleArray.sortTails(limit: Int) {
+internal fun DoubleArray.sortTails(limit: Int, size: Int = this.size) {
+    val lastIndex = size - 1
     if (size < 1024) {
-        sort()
+        sort(0, size)
         return
     }
     fun partition(begin: Int, target: Int) {
@@ -242,12 +268,12 @@ internal fun DoubleArray.sortTails(limit: Int) {
     sort(lastIndex - limit, size)
 }
 
-fun graphScale(values: DoubleArray, reuse: Boolean = false): GraphScale {
+fun graphScale(values: DoubleArray, reuse: Boolean = false, count: Int = values.size): GraphScale {
     val v =
-        if ((1..values.lastIndex).all { values[it] >= values[it - 1] }) values
-        else (if (reuse) values else values.copyOf()).apply { sortTails(size / 50) }
-    val end = v.lastIndex
-    val limit = v.size / 50
+        if ((1 until count).all { values[it] >= values[it - 1] }) values
+        else (if (reuse) values else values.copyOf()).apply { sortTails(count / 50, count) }
+    val end = count - 1
+    val limit = count / 50
     val core = v[end - limit] - v[limit]
     var a = 0
     var b = end

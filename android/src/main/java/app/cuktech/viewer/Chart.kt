@@ -23,14 +23,14 @@ fun Int.shows(metric: Metric) = this and metric.bit != 0
 fun toggleTrace(mask: Int, m: Metric) = (mask xor m.bit).takeIf { it != 0 } ?: mask
 
 fun GraphData.section(left: Double, right: Double): Viewport {
-    if (rows.size == 1) return full
+    if (samples.size == 1) return full
     val span = (abs(right - left) * full.width).coerceIn(minSpan, full.width)
     val start =
         (full.start + min(left, right) * full.width).coerceIn(
             full.start,
             max(full.start, full.end - span),
         )
-    val center = rows[nearest(start + span / 2)].ms.toDouble()
+    val center = samples[nearest(start + span / 2)].ms.toDouble()
     return Viewport(
         start
             .coerceIn(center - span, center)
@@ -51,44 +51,56 @@ data class Band(
 class Bands(val items: List<Band>, val clipped: Int)
 
 fun GraphData.bands(visible: IntRange, mask: Int): Bands {
-    val outside = BooleanArray(visible.last - visible.first + 1)
-    val scratch by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(outside.size) }
+    val cached = if (mask != ALL_TRACES && visible == samples.indices) allBands else null
+    return synchronized(workspace) { calculateBands(visible, mask, cached) }
+}
+
+private fun GraphData.calculateBands(visible: IntRange, mask: Int, cached: Bands?): Bands {
+    val count = visible.count()
+    val outside = lazy(LazyThreadSafetyMode.NONE) { BooleanArray(count) }
     val bands =
         metrics
             .filter { mask.shows(it) }
             .map { m ->
-                if (mask != ALL_TRACES && visible == rows.indices) {
-                    val band = allBands.items.first { it.metric == m }
+                val shared = visible == samples.indices && m.source >= 0
+                val existing = cached?.items?.first { it.metric == m }
+                    ?: if (shared) workspace.bySource[m.source]?.copy(metric = m) else null
+                if (existing != null) {
+                    val band = existing
                     if (band.focus.outside > 0)
                         for (i in visible) {
-                            val v = rows[i].values[m.column]
-                            if (v < band.focus.low || v > band.focus.high) outside[i] = true
+                            val v = value(i, m.column)
+                            if (v < band.focus.low || v > band.focus.high) outside.value[i] = true
                         }
                     return@map band
                 }
                 // Reuse one buffer across traces. Partitioning preserves the extrema
                 // at the ends, but clipping must use the original sample order.
-                val values = scratch
+                if (workspace.scratch.size < count) workspace.scratch = DoubleArray(count)
+                val values = workspace.scratch
                 var sum = 0.0
                 var n = 0
                 for (i in visible) {
-                    val x = rows[i].values[m.column]
+                    val x = value(i, m.column)
                     if (x.isFinite()) {
                         values[n++] = x
                         sum += x
                     }
                 }
-                if (n == 0) return@map Band(m, 0.0, 1.0, GraphScale(0.0, 1.0, 0, 0))
-                val sorted = if (n == values.size) values else values.copyOf(n)
-                val scale = graphScale(sorted, reuse = true)
+                if (n == 0) return@map Band(m, 0.0, 1.0, GraphScale(0.0, 1.0, 0, 0)).also {
+                    if (shared) workspace.bySource[m.source] = it
+                }
+                val scale = graphScale(values, reuse = true, count = n)
                 if (scale.outside > 0)
-                    for (i in values.indices) {
-                        val v = rows[visible.first + i].values[m.column]
-                        if (v < scale.low || v > scale.high) outside[i] = true
+                    for (i in 0 until count) {
+                        val v = value(visible.first + i, m.column)
+                        if (v < scale.low || v > scale.high) outside.value[i] = true
                     }
-                Band(m, sorted.first(), sorted.last(), scale, meanMagnitude = abs(sum / n))
+                Band(m, values[0], values[n - 1], scale, meanMagnitude = abs(sum / n)).also {
+                    if (shared) workspace.bySource[m.source] = it
+                }
             }
-    return Bands(bands, outside.count { it })
+    return Bands(bands, if (outside.isInitialized()) outside.value.count { it } else 0)
 }
 
 private val steps =
@@ -121,7 +133,10 @@ class TraceAxis(
             else -> ((top - plotted) / (top - bottom)).toFloat().coerceIn(0f, 1f)
         }
 
+    private var reused: List<String>? = null
+    internal fun reuseLabels(labels: List<String>) { reused = labels }
     val labels: List<String> by lazy {
+        reused?.let { return@lazy it }
         if (band.fixed && !full) {
             val digits = (ceil(-log10(step)).toInt() + 1).coerceIn(0, 14)
             return@lazy List(divisions + 1) { i ->
@@ -215,17 +230,17 @@ inline fun GraphData.traceIndices(
         var end = first
         var lo = end
         var hi = end
-        val bin = (window.fraction(rows[first].ms) * pixels).toInt()
+        val bin = (window.fraction(samples[first].ms) * pixels).toInt()
         while (
             end < range.last &&
-                !rows[end + 1].gap &&
-                rows[end + 1].values[column].isFinite() == rows[first].values[column].isFinite() &&
-                (window.fraction(rows[end + 1].ms) * pixels).toInt() == bin
+                !samples[end + 1].gap &&
+                value(end + 1, column).isFinite() == value(first, column).isFinite() &&
+                (window.fraction(samples[end + 1].ms) * pixels).toInt() == bin
         ) {
             end++
-            val value = rows[end].values[column]
-            if (value < rows[lo].values[column]) lo = end
-            if (value > rows[hi].values[column]) hi = end
+            val value = value(end, column)
+            if (value < value(lo, column)) lo = end
+            if (value > value(hi, column)) hi = end
         }
         val a = min(lo, hi)
         val b = max(lo, hi)
@@ -243,10 +258,12 @@ internal enum class ScaleMode(val label: String) {
     ZERO("Zero-based"),
 }
 
-internal fun GraphData.activePorts(): Int {
+internal fun GraphData.activePorts() = active
+
+internal fun GraphData.detectPorts(): Int {
     var ports = 0
-    for (row in rows) {
-        for (j in 0..1) if (abs(row.values[j]) >= .0005 || abs(row.values[j + 4]) >= .0005)
+    for (i in samples.indices) {
+        for (j in 0..1) if (abs(value(i, j)) >= .0005 || abs(value(i, j + 4)) >= .0005)
             ports = ports or (1 shl j)
         if (ports == 3) break
     }
@@ -270,31 +287,31 @@ internal fun GraphData.plotMask(mask: Int): Int {
     for (m in metrics) if (
         (m.source == 4 || m.source == 7) &&
             mask.shows(m) &&
-            rows.all { it.values[m.column].compareTo(it.values[combined.column]) == 0 }
+            samples.indices.all { value(it, m.column).compareTo(value(it, combined.column)) == 0 }
     )
         return mask xor combined.bit
     return mask
 }
 
-internal fun GraphData.hasSignal(mask: Int, range: IntRange = rows.indices) =
-    range.any { i -> metrics.any { mask.shows(it) && abs(rows[i].values[it.column]) >= .0005 } }
+internal fun GraphData.hasSignal(mask: Int, range: IntRange = samples.indices) =
+    range.any { i -> metrics.any { mask.shows(it) && abs(value(i, it.column)) >= .0005 } }
 
 // Classify clipping from the actual reading. A moving average can include
 // samples outside the viewport and must never generate an off-scale marker.
 internal fun GraphData.lineY(axis: TraceAxis, i: Int, smooth: Boolean): Float {
     val col = axis.metric.column
-    val raw = rows[i].values[col]
+    val raw = value(i, col)
     val value = if (smooth && axis.metric.unit != "Wh") smoothed(i, col) else raw
     return axis.y(raw, value)
 }
 
 internal fun GraphData.smoothed(i: Int, col: Int): Double {
-    var sum = rows[i].values[col]
+    var sum = value(i, col)
     var n = 1
     for (step in -1..1 step 2) for (offset in 1..2) {
         val j = i + step * offset
-        if (j !in rows.indices || rows[if (step < 0) j + 1 else j].gap) break
-        val v = rows[j].values[col]
+        if (j !in samples.indices || samples[if (step < 0) j + 1 else j].gap) break
+        val v = value(j, col)
         if (!v.isFinite()) break
         sum += v
         n++
@@ -306,7 +323,7 @@ internal fun GraphData.smoothed(i: Int, col: Int): Double {
 internal fun GraphData.sharedPower(source: Bands, visible: IntRange): Bands {
     val watts = source.items.filter { it.metric.unit == "W" }
     if (watts.size < 2) return source
-    val valid = watts.filter { b -> visible.any { rows[it].values[b.metric.column].isFinite() } }
+    val valid = watts.filter { b -> visible.any { value(it, b.metric.column).isFinite() } }
     if (valid.isEmpty()) return source
     // A shared axis must satisfy the minimum of every visible wattage trace.
     val mean = valid.maxOf { it.meanMagnitude }
@@ -314,7 +331,7 @@ internal fun GraphData.sharedPower(source: Bands, visible: IntRange): Bands {
     val high = valid.maxOf { it.high }
     val lo = valid.minOf { it.focus.low }
     val hi = valid.maxOf { it.focus.high }
-    val clipped = BooleanArray(visible.count())
+    val clipped = lazy(LazyThreadSafetyMode.NONE) { BooleanArray(visible.count()) }
     val items =
         source.items.map { b ->
             val power = b.metric.unit == "W"
@@ -324,15 +341,15 @@ internal fun GraphData.sharedPower(source: Bands, visible: IntRange): Bands {
             var below = 0
             if (b.low < l || b.high > h)
                 for (i in visible) {
-                    val v = rows[i].values[b.metric.column]
+                    val v = value(i, b.metric.column)
                     if (v < l) below++ else if (v > h) above++ else continue
-                    clipped[i - visible.first] = true
+                    clipped.value[i - visible.first] = true
                 }
             if (power)
                 b.copy(low = low, high = high, focus = GraphScale(l, h, below, above), meanMagnitude = mean)
             else b
         }
-    return Bands(items, clipped.count { it })
+    return Bands(items, if (clipped.isInitialized()) clipped.value.count { it } else 0)
 }
 
 internal fun List<TraceAxis>.labelAxes() = distinctBy {

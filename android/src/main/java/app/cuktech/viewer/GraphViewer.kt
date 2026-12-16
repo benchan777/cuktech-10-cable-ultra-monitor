@@ -214,7 +214,7 @@ fun GraphViewer(
         if (index != selected) tick()
         selected = index
     }
-    val point = data.rows[selected]
+    val point = remember(data, selected) { data.rows[selected] }
     val visible = remember(data, window) { data.visible(window) }
 
     val automatic =
@@ -235,7 +235,7 @@ fun GraphViewer(
         }
     }
     fun zoom(by: Float) {
-        val at = window.fraction(data.rows[selected].ms)
+        val at = window.fraction(data.samples[selected].ms)
         change(data.transform(window, by, at, at))
     }
     fun switch(m: Metric, solo: Boolean) {
@@ -730,7 +730,26 @@ fun GraphViewer(
     }
 }
 
-internal class PlotArea(val traces: List<TraceAxis>, width: Float, height: Float, val d: Float) {
+// At most one label set per column. Bounds change less often than the viewport.
+internal class TickCache {
+    private data class Entry(val axis: TraceAxis, val width: Float)
+    private val entries = arrayOfNulls<Entry>(6)
+    fun width(a: TraceAxis, paint: Paint, d: Float): Float {
+        val col = a.metric.column
+        val old = entries[col]
+        if (old != null && old.axis.bottom == a.bottom && old.axis.top == a.top &&
+            old.axis.divisions == a.divisions && old.axis.metric == a.metric &&
+            old.axis.band.fixed == a.band.fixed && old.axis.full == a.full) {
+            a.reuseLabels(old.axis.labels)
+            return old.width
+        }
+        val result = max(paint.measureText(a.metric.unit) + 3*d, a.labels.maxOf { paint.measureText(it) } + d)
+        entries[col] = Entry(a, result)
+        return result
+    }
+}
+
+internal class PlotArea(val traces: List<TraceAxis>, width: Float, height: Float, val d: Float, ticks: TickCache = TickCache()) {
     val axes = traces.labelAxes()
     val split = (axes.size + 1) / 2
     val paint =
@@ -738,13 +757,7 @@ internal class PlotArea(val traces: List<TraceAxis>, width: Float, height: Float
     val top = 24 * d
     val bottom = max(top + 1, height - 28 * d)
     val gap = (if (width / d < 500) 5 else 10) * d
-    val widths =
-        axes.map { a ->
-            max(
-                paint.measureText(a.metric.unit) + 3 * d,
-                a.labels.maxOf { paint.measureText(it) } + d,
-            )
-        }
+    val widths = axes.map { ticks.width(it, paint, d) }
     val squeeze =
         min(1f, (width * .48f - gap * (axes.size + 1) - 4 * d) / widths.sum()).coerceAtLeast(.25f)
     val left = 2 * d + widths.take(split).sum() * squeeze + gap * split
@@ -833,15 +846,15 @@ private fun buildLines(
         var lastSide = 0
         var previousSide = 0
         data.traceIndices(visible, window, col, r.width) { i ->
-            val row = data.rows[i]
-            if (!row.values[col].isFinite()) return@traceIndices
+            val row = data.samples[i]
+            if (!data.value(i, col).isFinite()) return@traceIndices
             val x = r.left + (if (data.rows.size == 1) .5f else window.fraction(row.ms)) * r.width
             val y = r.top + data.lineY(a, i, smooth) * r.height
-            val side = a.side(row.values[col])
+            val side = a.side(data.value(i, col))
             if (
                 i == visible.first ||
                     row.gap ||
-                    !data.rows[i - 1].values[col].isFinite() ||
+                    !data.value(i - 1, col).isFinite() ||
                     (a.band.fixed && !a.full && side != 0 && side == previousSide)
             )
                 path.moveTo(x, y)
@@ -881,23 +894,26 @@ private fun Plot(
         val d = LocalDensity.current.density
         val width = constraints.maxWidth.toFloat()
         val height = constraints.maxHeight.toFloat()
+        val ticks = remember(width, d) { TickCache() }
         val area =
-            remember(bands, full, zero, width, height, d) {
+            remember(bands, full, zero, width, height, d, mask) {
                 val n = plotDivisions(height, d)
-                PlotArea(bands.items.map { it.axis(mask, full, n, zero) }, width, height, d)
+                PlotArea(bands.items.map { it.axis(mask, full, n, zero) }, width, height, d, ticks)
             }
+        // Compose conflates viewport state before drawing. Keep path building in
+        // the draw cache so intermediate gesture states never allocate paths.
         val bg =
             remember(data, area, window, smooth) {
-                val lines =
-                    buildLines(
-                        data,
-                        window,
-                        area.traces,
-                        Rect(area.left, area.top, area.right, area.bottom),
-                        d,
-                        smooth,
-                    )
                 Modifier.drawWithCache {
+                    val lines =
+                        buildLines(
+                            data,
+                            window,
+                            area.traces,
+                            Rect(area.left, area.top, area.right, area.bottom),
+                            d,
+                            smooth,
+                        )
                     val stroke =
                         Stroke(
                             (if (lines.size == 1) 1.65f else 1.18f) * d,
@@ -966,7 +982,7 @@ private fun Plot(
                 !data.hasSignal(mask, data.visible(window))
         }
         Canvas(Modifier.fillMaxSize().then(gestures).then(bg)) {
-            val row = data.rows[selected]
+            val row = data.samples[selected]
             val x =
                 area.x(if (data.rows.size == 1) .5f else window.fraction(row.ms).coerceIn(0f, 1f))
             drawLine(
@@ -976,8 +992,8 @@ private fun Plot(
                 1.dp.toPx(),
             )
             area.traces.forEach { a ->
-                if (!row.values[a.metric.column].isFinite()) return@forEach
-                val p = Offset(x, area.y(a.y(row.values[a.metric.column])))
+                if (!data.value(selected, a.metric.column).isFinite()) return@forEach
+                val p = Offset(x, area.y(a.y(data.value(selected, a.metric.column))))
                 drawCircle(Night, 5 * d, p)
                 drawCircle(a.metric.tint, 3.3f * d, p)
             }
@@ -1086,7 +1102,7 @@ private fun Timeline(
         val right = left + (window.width / data.full.width).toFloat() * size.width
         val x =
             if (data.rows.size == 1) center.x
-            else data.full.fraction(data.rows[selected].ms) * size.width
+            else data.full.fraction(data.samples[selected].ms) * size.width
         drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
         if (window.width < data.full.width) {
             drawRect(Night.copy(alpha = .76f), size = Size(left, size.height))

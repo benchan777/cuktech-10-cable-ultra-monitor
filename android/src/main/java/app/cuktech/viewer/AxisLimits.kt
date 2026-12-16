@@ -73,7 +73,7 @@ internal fun GraphData.withLimits(
             var above = 0
             if (band.low < low || band.high > high)
                 for (i in visible) {
-                    val v = rows[i].values[band.metric.column]
+                    val v = value(i, band.metric.column)
                     if (v < low) below++ else if (v > high) above++ else continue
                     outside[i - visible.first] = true
                 }

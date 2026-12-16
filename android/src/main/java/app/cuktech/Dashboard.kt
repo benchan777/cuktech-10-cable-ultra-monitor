@@ -869,6 +869,20 @@ private fun SeriesKey(tint: Color, label: String) {
     }
 }
 
+// A wall-clock correction can invalidate ordering even when elapsed time increases.
+internal inline fun <T> List<T>.windowPoints(start: Long, ordered: Boolean,
+    time: (T) -> Long, transform: (T) -> Point): List<Point> {
+    var lo = 0
+    var hi = size
+    if (ordered) while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (time(this[mid]) < start) lo = mid + 1 else hi = mid
+    }
+    val result = ArrayList<Point>(if (ordered) size - lo else 0)
+    for (i in lo until size) if (ordered || time(this[i]) >= start) result.add(transform(this[i]))
+    return result
+}
+
 @Composable
 fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onReset: (() -> Unit)? = null) {
     val m = model()
@@ -921,16 +935,11 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
         val rows =
             remember(rec, kind, start, last, rec.samples, signalRows.size, all) {
                 if (kind == 4)
-                    signalRows
-                        .asSequence()
-                        .filter { it.time >= start }
-                        .map { Point(it.time, it.dbm.toDouble(), null, it.interrupted) }
-                        .toList()
+                    signalRows.windowPoints(start, !history && !all && rec.orderedSignal, { it.time }) {
+                        Point(it.time, it.dbm.toDouble(), null, it.interrupted)
+                    }
                 else
-                    powerRows
-                        .asSequence()
-                        .filter { it.time >= start }
-                        .map {
+                    powerRows.windowPoints(start, !history && !all && rec.orderedPower, { it.time }) {
                             when (kind) {
                                 1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
                                 2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
@@ -938,7 +947,6 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                                 else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
                             }
                         }
-                        .toList()
             }
         ChartFrame(rows, beginning, start, last, prefix)
     }

@@ -157,6 +157,11 @@ class Recording(
     val coverage
         get() = if (seconds > 0) covered * 100 / seconds else 0.0
 
+    var orderedPower = true
+        private set
+    var orderedSignal = true
+        private set
+
     fun add(r: Row) {
         val old = rows.lastOrNull()
         if (old != null) {
@@ -192,6 +197,7 @@ class Recording(
         r.id1?.let(productLabels::add)
         r.id2?.let(productLabels::add)
         if (r.one.w > 0 || r.two.w > 0) hasOutput = true
+        if (old != null && old.time > r.time) orderedPower = false
         samples++
         rows.add(r.copy(wh1 = wh1, wh2 = wh2))
         if (!merged && rows.size > 3600) earlier.evict(rows.removeFirst(), rows.first())
@@ -215,6 +221,7 @@ class Recording(
     }
 
     fun signal(s: Signal) {
+        if (signals.isNotEmpty() && signals.last().time > s.time) orderedSignal = false
         signals.add(s)
         if (!merged && signals.size > 3600) earlierSignals.evict(signals.removeFirst(), signals.first())
     }
