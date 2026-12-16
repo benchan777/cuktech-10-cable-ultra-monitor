@@ -658,7 +658,8 @@ struct SyncPanel: View {
           Button("Forget connection…", role: .destructive) { forget = true }
         } label: {
           Image(systemName: "ellipsis").frame(width: 20, height: 16)
-        }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Connection options")
+        }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.bordered)
+          .controlSize(.regular).fixedSize().help("Connection options").accessibilityLabel("Connection options")
           .confirmationDialog(
             "Remove saved NAS credentials from this Mac?", isPresented: $forget,
             titleVisibility: .visible

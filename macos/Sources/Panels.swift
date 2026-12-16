@@ -382,7 +382,7 @@ struct HistoryRow: View {
   private let headerGap: CGFloat = 10
 
   // Center the trailing controls against all three summary lines, even while details are open.
-  private func summary(_ title:String, outputWidth:CGFloat, previewWidth:CGFloat) -> some View {
+  private func summary(_ title:String, tooltip:String, outputWidth:CGFloat, previewWidth:CGFloat) -> some View {
     let disclosureWidth: CGFloat = 12
     let sampleWidth: CGFloat = 112
     let titleHeight: CGFloat = 22
@@ -406,7 +406,7 @@ struct HistoryRow: View {
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
-                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title).simultaneousGesture(rangeClick)
+                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(tooltip).simultaneousGesture(rangeClick)
                 Button { renaming = true } label: {
                   Image(systemName:"pencil")
                     .font(.system(size:12,weight:.medium))
@@ -483,14 +483,14 @@ struct HistoryRow: View {
     let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     let custom = studio.recordingNames.name(entry.id)
     let title = custom ?? automatic
+    let tooltip = custom != nil && title != automatic ? title + " · " + automatic : title
     VStack(alignment:.leading,spacing:6) {
       ViewThatFits(in:.horizontal) {
-        summary(title,outputWidth:160,previewWidth:120)
-        summary(title,outputWidth:120,previewWidth:64)
+        summary(title,tooltip:tooltip,outputWidth:160,previewWidth:120)
+        summary(title,tooltip:tooltip,outputWidth:120,previewWidth:64)
       }
       if expanded {
         VStack(spacing:12) {
-          if custom != nil { Text(automatic).foregroundStyle(TileInk.secondary) }
           if let detail {
             if entry.isLive == true { EnergySummary(session:detail) }
             Curve(session:detail,history:true)
@@ -633,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.24")
+        LabeledContent("Cuktech for macOS",value:"0.26.25")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -951,14 +951,7 @@ struct EnergySummary: View {
   }
   var body: some View {
     VStack(alignment:.leading,spacing:12) {
-      let names = session.devices(radio.names)
-      HStack {
-        Text(showLive ? "Combined session energy" : "Combined session energy · " + names.joined(separator:" + ")).font(.title3.bold())
-        Spacer()
-        if names.count > 1 || (session.oneWh > 0 && session.twoWh > 0) {
-          Text("Combined").font(.caption.bold()).foregroundStyle(aqua).padding(.horizontal,9).padding(.vertical,4).background(aqua.opacity(0.13),in:Capsule())
-        }
-      }
+      Text("Combined session energy").font(.title3.bold())
       if showLive {
         block("Live · 5 s average") {
           HStack {
@@ -986,14 +979,6 @@ struct EnergySummary: View {
           Text("Output exceeds measured input. Check the timing of the readings.").foregroundStyle(gold)
         }
       }
-      if !showLive {
-        block("Energy by output") {
-          HStack {
-            item("OUT1",number(session.oneWh,3) + " Wh",aqua)
-            item("OUT2",number(session.twoWh,3) + " Wh",gold)
-          }
-        }
-      }
       DisclosureGroup {
         SamplingSummary(session:session).padding(.top,8)
       } label: {
@@ -1016,7 +1001,7 @@ struct SamplingSummary: View {
     Grid(alignment:.leading,horizontalSpacing:32,verticalSpacing:10) {
       GridRow {
         LabeledContent("Samples",value:String(session.sampleCount))
-        LabeledContent("Duration",value:number(session.duration) + " s")
+        LabeledContent("Duration",value:recordingDuration(session.duration))
         LabeledContent("Paired time",value:number(session.paired) + " s")
       }
       if session.intervals > 0 {
@@ -1084,6 +1069,21 @@ private struct IdleSettings: View {
   }
 }
 
+// Size the menu button itself, including the background and disclosure arrow.
+private struct ActivityMenuButton: ButtonStyle {
+  func makeBody(configuration:Configuration) -> some View {
+    HStack(spacing:6) {
+      configuration.label
+      Spacer(minLength:0)
+      Image(systemName:"chevron.down").font(.caption2.bold()).accessibilityHidden(true)
+    }
+    .padding(.horizontal,10).frame(width:116,height:24)
+    .foregroundStyle(aqua)
+    .background(aqua.opacity(configuration.isPressed ? 0.18 : 0.07),in:RoundedRectangle(cornerRadius:6))
+    .contentShape(Rectangle())
+  }
+}
+
 private struct ActivityMenu: View {
   let option:ActivitySetting
   @Binding var value:Double
@@ -1115,9 +1115,10 @@ private struct ActivityMenu: View {
         Divider()
         Button("Custom…",action:edit)
       } label: {
-        Text(display(value)).monospacedDigit().lineLimit(1).frame(width:80,alignment:.leading)
+        Text(display(value)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
       }
-      .fixedSize().accessibilityLabel(option.rawValue).accessibilityValue(display(value))
+      .menuStyle(.button).menuIndicator(.hidden).buttonStyle(ActivityMenuButton())
+      .accessibilityLabel(option.rawValue).accessibilityValue(display(value))
       Button(action:edit) {
         Image(systemName:"pencil")
           .font(.system(size:12,weight:.medium))

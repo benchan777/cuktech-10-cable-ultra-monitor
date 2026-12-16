@@ -242,7 +242,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.24").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.25").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)
@@ -284,8 +284,11 @@ struct ConnectionMenu: View {
     }.buttonStyle(.plain).fixedSize()
       .popover(isPresented:$open,arrowEdge:.bottom) {
         VStack(alignment:.leading,spacing:10) {
-          Label(radio.authorized ? "Authenticated · Standard" : radio.status,
+          Label(radio.authorized ? "Authenticated" : radio.status,
                 systemImage:radio.authorized ? "lock.fill" : "antenna.radiowaves.left.and.right").font(.headline)
+          if radio.connected && radio.firmware != "—" && !radio.firmware.isEmpty {
+            Text("Firmware " + radio.firmware).monospacedDigit()
+          }
           if radio.authorized {
             if let last = radio.live.samples.last {
               Text("Last output " + last.time.formatted(date:.omitted,time:.standard)).monospacedDigit()

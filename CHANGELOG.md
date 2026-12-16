@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.26.25
+
+- Expanded recordings use the “Combined session energy” heading and show OUT1 and OUT2 totals once in the header. Hover over a renamed recording’s title to see the original label.
+- Recording activity menus have a common width. The NAS options button uses the same bordered style as the adjacent controls.
+- The connection popover shows “Authenticated” and the cable firmware version when available.
+- Sampling duration follows the recording list format, such as 1m27s. Interval measurements retain their precision.
+
 ## 0.26.24
 
 - Settings uses subtle pencil icons and equal-width value menus for recording activity. The theme selector aligns with the right edge, and the NAS options menu sits beside the other sync actions.
