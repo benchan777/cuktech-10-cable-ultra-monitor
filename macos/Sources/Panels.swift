@@ -142,7 +142,7 @@ struct SessionsPanel<Notices: View>: View {
   @State private var confirmMerge = false
   @State private var removeGaps = false
   @State private var confirming = false
-  private var eligible:Set<UUID> { Set(studio.history.map(\.id)).subtracting(studio.protectedIDs) }
+  private var eligible:Set<UUID> { studio.recordingIDs.subtracting(studio.protectedIDs) }
   private func request(_ ids:Set<UUID>) {
     pending = ids.intersection(eligible)
     confirming = !pending.isEmpty
@@ -216,7 +216,7 @@ struct SessionsPanel<Notices: View>: View {
     } else {
       LazyVStack(spacing:12) {
         let current = radio.activeArchive
-        ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
+        ForEach(studio.activeFirst(current)) { entry in
           HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
             get:{ selection.ids.contains(entry.id) },
             set:{ on in
@@ -633,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.31")
+        LabeledContent("Cuktech for macOS",value:"0.26.32")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

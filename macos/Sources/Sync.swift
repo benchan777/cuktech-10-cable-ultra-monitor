@@ -30,6 +30,13 @@ func legacyHelper(_ name: String) -> Bool {
 private func isIndex(_ s: String) -> Bool {
   s.range(of: "^cuktech-deletions-v1-[0-9a-f]{64}[.]idx$", options: .regularExpression) != nil
 }
+private func groupedRecordings(_ names:Set<String>) -> [String:[String]] {
+  var groups = [String:[String]]()
+  for name in names {
+    if let id = recordingID(name) { groups[id, default:[]].append(name) }
+  }
+  return groups
+}
 private func marker(_ id: String) -> Data { Data("Cuktech deletion v1 \(id)".utf8) }
 private func archive(_ ids: Set<String>) -> Data {
   Data(("Cuktech deletions v1\n" + ids.sorted().joined(separator: "\n") + "\n").utf8)
@@ -182,11 +189,12 @@ struct SyncLedger {
     sealed:Set<UUID> = [], deferCompaction:Bool = false, progress:(UUID?) -> Void = { _ in }
   ) async throws {
     let names = try await remote.names()
-    let indexes = names.filter(isIndex)
+    let (indexes, groups) = await Task.detached(priority:.utility) {
+      (names.filter(isIndex), groupedRecordings(names))
+    }.value
+    try Task.checkCancellation()
     let (archived, _) = try await history(remote, indexes)
     var eligible = Set<String>()
-    let groups = Dictionary(
-      grouping: names.filter { recordingID($0) != nil }, by: { recordingID($0)! })
     let headers = Dictionary(
       uniqueKeysWithValues: local.history.map { ($0.id.uuidString.lowercased(), $0) })
     for id in Set(headers.keys).union(groups.keys).union(ids("delete.")) {
@@ -265,7 +273,7 @@ struct SyncLedger {
         continue
       }
       if uploadOnly || deleted(id) || local.locked(uuid) { continue }
-      let latest = files.filter { $0.hasSuffix(".name") }.max()
+      let latest = files.lazy.filter { $0.hasSuffix(".name") }.max()
       let text = local.title(uuid)
       if latest == nil && !text.isEmpty && number("dirty." + id) == 0 { renamed(id) }
       let dirty = number("dirty." + id)
@@ -351,7 +359,7 @@ struct SyncLedger {
     let names = try await remote.names()
     let indexes = names.filter(isIndex)
     let (archived, bytes) = try await history(remote, indexes)
-    let groups = Dictionary(grouping: names.filter { recordingID($0) != nil }, by: { recordingID($0)! })
+    let groups = groupedRecordings(names)
     var markers = Set<String>(), stale = [String]()
     var titleBytes = 0
     for (id, files) in groups {

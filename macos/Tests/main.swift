@@ -650,3 +650,17 @@ precondition(recordingCountLabel(total:13, selected:0) == "13 recordings")
 precondition(recordingCountLabel(total:13, selected:3) == "3 of 13 selected")
 precondition(recordingCountLabel(total:13, selected:13) == "13 of 13 selected")
 print("PASS • recording count and selection labels")
+
+// Indexed windows must remain exact after a ring wrap or wall-clock correction.
+do {
+  var calls = 0
+  var buffer = SampleBuffer<Date>(limit:3600, timestamp:{ calls += 1; return $0 })
+  let origin = Date(timeIntervalSince1970:0)
+  for i in 0..<7200 { buffer.append(origin.addingTimeInterval(Double(i))) }
+  calls = 0
+  let recent = buffer.window(from:origin+7140,through:origin+7199) { $0 }
+  precondition(recent.count == 60 && calls <= 74)
+  buffer.append(origin+7141)
+  precondition(buffer.window(from:origin+7140,through:origin+7199) { $0 } == recent+[origin+7141])
+  print("PASS • indexed live window work bound and clock rollback")
+}

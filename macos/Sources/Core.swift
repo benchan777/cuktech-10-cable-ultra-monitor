@@ -159,13 +159,37 @@ struct SampleBuffer<Element:Codable>: RandomAccessCollection, Encodable {
     skip -= 1
     broken = broken || gap(value,next)
   }
+  private let timestamp: ((Element) -> Date)?
+  private var ordered = true
+
+  func window(from:Date, through end:Date, time:(Element)->Date) -> [Element] {
+    guard ordered, let timestamp else { return filter { time($0) >= from && time($0) <= end } }
+    var lo = 0, hi = count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      if timestamp(self[mid]) < from { lo = mid + 1 } else { hi = mid }
+    }
+    var result = [Element]()
+    result.reserveCapacity(count-lo)
+    for i in lo..<count {
+      let element = self[i]
+      if timestamp(element) > end { break }
+      result.append(element)
+    }
+    return result
+  }
+
   private var pages:[[Element]] = []
   private var head = 0
   private let limit:Int?
   private(set) var count = 0
   var startIndex:Int { 0 }
   var endIndex:Int { count }
-  init(limit:Int? = nil, gap:((Element,Element)->Bool)? = nil) { self.limit = limit; self.gap = gap }
+  init(limit:Int? = nil, timestamp:((Element)->Date)? = nil, gap:((Element,Element)->Bool)? = nil) {
+    self.limit = limit
+    self.timestamp = timestamp
+    self.gap = gap
+  }
 
   subscript(i:Int) -> Element {
     precondition(indices.contains(i))
@@ -173,6 +197,7 @@ struct SampleBuffer<Element:Codable>: RandomAccessCollection, Encodable {
     return pages[slot/64][slot%64]
   }
   mutating func append(_ value:Element) {
+    if ordered, let timestamp, let last, timestamp(last) > timestamp(value) { ordered = false }
     if let limit, count == limit {
       if count > 1 { retain(self[0],next:self[1]) }
       pages[head/64][head%64] = value
@@ -210,10 +235,10 @@ struct Session: Codable, Identifiable {
   var twoWh: Double = 0
   var wattHours: Double { oneWh + twoWh }
   init(window:Bool = false) {
-    samples = SampleBuffer(limit:window ? 3600 : nil) { a,b in
+    samples = SampleBuffer(limit:window ? 3600 : nil, timestamp:{ $0.time }) { a,b in
       b.interrupted == true || b.interval(after:a) > 5 || b.time.timeIntervalSince(a.time) > 5 || b.time <= a.time
     }
-    signals = SampleBuffer(limit:window ? 3600 : nil) { a,b in
+    signals = SampleBuffer(limit:window ? 3600 : nil, timestamp:{ $0.time }) { a,b in
       b.interrupted == true || b.time.timeIntervalSince(a.time) > 10 || b.time <= a.time
     }
   }
@@ -647,7 +672,7 @@ struct GraphWindow {
     if type == .signal {
       var section = 0
       var previous:Date?
-      let visible = all ? session.signals.overview { var v = $0; v.interrupted = true; return v } : session.signals.filter { $0.time >= from && $0.time <= finish }
+      let visible = all ? session.signals.overview { var v = $0; v.interrupted = true; return v } : session.signals.window(from:from,through:finish) { $0.time }
       rows = visible.enumerated().map { index,sample in
         if let t = previous, sample.interrupted == true || ((!all || index > session.signals.prefixCount) && sample.time.timeIntervalSince(t) > 10) { section += 1 }
         previous = sample.time
@@ -657,7 +682,7 @@ struct GraphWindow {
       let high = Double(visible.map(\.dbm).max() ?? -40)
       bounds = (floor((low-3)/5)*5)...(ceil((high+3)/5)*5)
     } else {
-      let visible = all ? session.samples.overview { var v = $0; v.interrupted = true; return v } : session.samples.filter { $0.time >= from && $0.time <= finish }
+      let visible = all ? session.samples.overview { var v = $0; v.interrupted = true; return v } : session.samples.window(from:from,through:finish) { $0.time }
       let points = PlotPoint.points(visible,summarized:all ? session.samples.prefixCount : 0)
       rows = points.map { p in
         GraphRow(time:p.reading.time,one:type.value(p.reading,first:true),two:type.value(p.reading,first:false),segment:p.segment)

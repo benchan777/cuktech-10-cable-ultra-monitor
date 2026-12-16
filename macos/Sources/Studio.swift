@@ -20,7 +20,27 @@ final class Studio: ObservableObject {
   @Published var controls = Controls()
   @Published var profile: Controls?
   @Published var session = Session()
-  @Published var history = [SessionHeader]()
+  @Published var history = [SessionHeader]() {
+    didSet { historyOrder = nil; historyIDs = nil }
+  }
+  private var historyOrder:(UUID,[SessionHeader])?
+  private var historyIDs:Set<UUID>?
+  var recordingIDs:Set<UUID> {
+    if let historyIDs { return historyIDs }
+    let ids = Set(history.lazy.map(\.id))
+    historyIDs = ids
+    return ids
+  }
+  func activeFirst(_ id:UUID?) -> [SessionHeader] {
+    guard let id, history.first?.id != id else { return history }
+    if let cached = historyOrder, cached.0 == id { return cached.1 }
+    guard let index = history.firstIndex(where:{ $0.id == id }) else { return history }
+    var result = history
+    let active = result.remove(at:index)
+    result.insert(active,at:0)
+    historyOrder = (id,result)
+    return result
+  }
   let sync = MacSync()
   @Published var revealSync = false
   func showSyncSettings() {

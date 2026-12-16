@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.32
+
+- Switch graph profiles without copying each sample. Native recordings skip unused CSV text storage.
+- Scale the navigator directly from raw extrema. Reuse one working buffer across Auto traces and reuse tick labels and widths while the scale is stable.
+- Combine rapid inspector updates during drawing and locate recent live readings by timestamp, with a fallback for clock changes.
+- Reuse recording order and selection information. Group NAS metadata off the main thread.
+- Add repeatable graph performance checks through 100,000 samples. No changes to the recording format, sampling or sync intervals.
+
 ## 0.26.31
 
 - The bottom navigator uses adaptive voltage, power and current ranges across the entire recording and keeps raw peaks visible.

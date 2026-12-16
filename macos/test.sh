@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/checks" "$tmp/link" "$tmp/Radio.swift" "$tmp/crypto.o"; rmdir "$tmp"' EXIT
 swiftc -frontend -parse Sources/*.swift
-for name in GraphTest ChartTest CableTest; do
+for name in GraphTest ChartTest CableTest Performance; do
     cc -I Sources/Viewer -O2 "Tests/Viewer/$name.c" -o "$tmp/checks" -lm
     "$tmp/checks" ../android/src/test/resources/mac.csv
 done

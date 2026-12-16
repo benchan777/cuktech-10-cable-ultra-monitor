@@ -16,17 +16,23 @@ typedef struct {
     int64_t ms;
     int gap;
 } KMRow;
-typedef struct { char *text[20]; double value[20]; } CableRow;
+typedef struct { double value[20]; } CableRow;
+typedef struct { char *text[20]; } CableText;
 typedef struct {
     char *text;
     KMRow *rows;
     int count,selected;
     CableRow *cable;
+    CableText *original; // Only CSV imports need source strings.
+    const int *columns;
     double start,span,minSpan;
 } KMGraph;
 
+static inline double kmValue(const KMGraph *g,int i,int col) {
+    return g->columns ? g->cable[i].value[g->columns[col]] : g->rows[i].value[col];
+}
 static void kmFree(KMGraph *g) {
-    free(g->text); free(g->rows); free(g->cable); *g=(KMGraph){0};
+    free(g->original); free(g->text); free(g->rows); free(g->cable); *g=(KMGraph){0};
 }
 static double kmFull(const KMGraph *g) {
     return fmax(1,g->rows[g->count-1].ms-g->rows[0].ms);
@@ -197,25 +203,29 @@ static void kmSortTails(double *v,int n,int limit){
     qsort(v,limit+1,sizeof(*v),kmCompare);
     qsort(v+n-limit-1,limit+1,sizeof(*v),kmCompare);
 }
-static KMScale kmScale(const KMGraph *g,int column,int first,int last){
-    int n=last-first+1,end=n-1,limit=n/50;
-    double *v=malloc(n*sizeof(double));
-    if(!v) {
-        double lo=g->rows[first].value[column],hi=lo;
-        for(int i=first+1;i<=last;i++){
-            lo=fmin(lo,g->rows[i].value[column]);hi=fmax(hi,g->rows[i].value[column]);
-        }
-        return (KMScale){lo,hi,0,0};
-    }
-    int ordered=1;
-    n=0;
+typedef struct { double mean; int count; } KMStats;
+
+// Full-range axes (including the navigator) need extrema, never tail sorting.
+// Auto shares one partition buffer across all columns in this chart pass.
+static KMScale kmSummarize(const KMGraph *g,int column,int first,int last,double *v,KMStats *stats){
+    int n=0,ordered=1,end,limit;
+    double sum=0,lo=INFINITY,hi=-INFINITY;
     for(int i=first;i<=last;i++){
-        double value=g->rows[i].value[column];
+        double value=kmValue(g,i,column);
         if(!isfinite(value))continue;
-        if(n && value<v[n-1])ordered=0;
-        v[n++]=value;
+        if(v){
+            if(n && value<v[n-1])ordered=0;
+            v[n]=value;
+        }else{
+            if(value<lo)lo=value;
+            if(value>hi)hi=value;
+        }
+        sum+=value;
+        n++;
     }
-    if(!n){free(v);return (KMScale){0,1,0,0};}
+    *stats=(KMStats){n?fabs(sum/n):0,n};
+    if(!n)return (KMScale){0,1,0,0};
+    if(!v)return (KMScale){lo,hi,0,0};
     end=n-1;limit=n/50;
     if(!ordered)kmSortTails(v,n,limit);
     double core=v[end-limit]-v[limit];
@@ -226,5 +236,11 @@ static KMScale kmScale(const KMGraph *g,int column,int first,int last){
     }
     if(v[b]<=v[a] || 2*(v[b]-v[a])>=v[end]-v[0]){a=0;b=end;}
     KMScale range={v[a],v[b],a,end-b};
+    return range;
+}
+static KMScale kmScale(const KMGraph *g,int column,int first,int last){
+    double *v=malloc((last-first+1)*sizeof(double));
+    KMStats stats;
+    KMScale range=kmSummarize(g,column,first,last,v,&stats);
     free(v);return range;
 }

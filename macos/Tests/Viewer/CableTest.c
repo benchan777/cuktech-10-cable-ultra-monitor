@@ -21,7 +21,7 @@ static void adaptiveRanges(void){
     assert(c.axis[2].high-c.axis[2].low>=2 && c.axis[2].low>=0);
     g.start=2000;g.span=2000;
     c=kmViewerChart(&g,6,KMScaleAuto,760,580,2);
-    assert(kmMeanMagnitude(&g,2,c.first,c.last)==100);
+    assert(c.stats[2].mean==100);
     assert(c.axis[1].high-c.axis[1].low>=1);
     assert(c.axis[2].high-c.axis[2].low>=20);
     KMLimits limits[6]={0};
@@ -60,18 +60,21 @@ int main(void){
     for(int page=0;page<4;page++){
         cableProfile(&native,page);
         cableProfile(&g,page);
-        for(int i=0;i<3;i++)assert(!memcmp(native.rows[i].value,g.rows[i].value,sizeof(g.rows[i].value)));
+        for(int i=0;i<3;i++)for(int j=0;j<6;j++){
+            double a=kmValue(&native,i,j),b=kmValue(&g,i,j);
+            assert((isnan(a)&&isnan(b))||a==b);
+        }
     }
     cableProfile(&g,0);
     kmFree(&native);
     kmZoom(&g,2,.25);
     assert(g.start==875 && g.span==3500);
     cableProfile(&g,1);
-    assert(g.rows[1].value[3]==62 && !strcmp(g.rows[1].raw[4],"0.000300"));
+    assert(kmValue(&g,1,3)==62 && !strcmp(g.original[1].text[g.columns[4]],"0.000300"));
     cableProfile(&g,2);
-    assert(isnan(g.rows[1].value[3]) && g.rows[1].value[2]==18);
+    assert(isnan(kmValue(&g,1,3)) && kmValue(&g,1,2)==18);
     cableProfile(&g,3);
-    assert(isnan(g.rows[1].value[0]) && g.rows[0].value[0]==20);
+    assert(isnan(kmValue(&g,1,0)) && kmValue(&g,0,0)==20);
     assert(g.start==875 && g.selected==1);
     kmFree(&g);
     csv=HEADER ROW "0,start,1,1,0,0,,\n" ROW "0,excluded,1,1,0,0,,\n" ROW "1,regular,1,1,0,0,,\n";

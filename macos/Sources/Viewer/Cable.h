@@ -7,13 +7,7 @@ static const int cableMap[4][6]={
     {4,7,8,11,16,17},{2,3,4,18,16,8},{5,6,7,19,17,8},{9,10,11,8,4,7}
 };
 static void cableProfile(KMGraph *g,int page) {
-    for(int i=0;i<g->count;i++){
-        for(int j=0;j<6;j++){
-            int field=cableMap[page][j];
-            g->rows[i].raw[j]=g->cable[i].text[field];
-            g->rows[i].value[j]=g->cable[i].value[field];
-        }
-    }
+    g->columns=cableMap[page];
 }
 static int cableUTC(const char *s,int64_t *ms){
     struct tm t={0};int used=0;
@@ -88,16 +82,19 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
             capacity=capacity?capacity*2:256;
             KMRow *rows=realloc(g->rows,capacity*sizeof(*rows));if(!rows)goto bad;g->rows=rows;
             CableRow *data=realloc(g->cable,capacity*sizeof(*data));if(!data)goto bad;g->cable=data;
+            CableText *original=realloc(g->original,capacity*sizeof(*original));
+            if(!original)goto bad;
+            g->original=original;
         }
         CableRow *data=g->cable+i;
         for(int j=2;j<20;j++){
             if(j==13)continue;
-            if(!*v[j]&&((j>=9&&j<=12)||j>=18)){data->value[j]=NAN;data->text[j]="—";continue;}
+            if(!*v[j]&&((j>=9&&j<=12)||j>=18)){data->value[j]=NAN;g->original[i].text[j]="—";continue;}
             if(!*v[j]||strlen(v[j])>32||v[j][strspn(v[j],"+-0123456789.eE")])goto bad;
             char *end;
             double number=strtod(v[j],&end);
             if(*end||!isfinite(number)||fabs(number)>1e20)goto bad;
-            data->value[j]=number;data->text[j]=v[j];
+            data->value[j]=number;g->original[i].text[j]=v[j];
         }
         if(strcmp(v[13],"regular")&&strcmp(v[13],"estimated")&&strcmp(v[13],"excluded")&&strcmp(v[13],"start"))goto bad;
         int64_t utc;
