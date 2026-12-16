@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.8
+
+Recording cards center the sparkline, Combined energy and actions across all three summary lines. Narrow windows use shorter output columns and a smaller preview to leave room for 99,999 samples.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.7. Apple has not notarized this build.
+
 ## 0.26.7
 
 Automatic sync no longer runs a full reconciliation every 15 minutes. Lightweight revision checks and local change uploads continue. Use **Sync now** if an older client or interrupted transfer left the revision unchanged. This build includes the removal of arrow-key sample stepping in 0.26.6.

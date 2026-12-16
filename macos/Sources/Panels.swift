@@ -304,107 +304,119 @@ struct HistoryRow: View {
   @State private var loadedDuration: Double?
   @State private var expanded = false
   @State private var renaming = false
-  private let outputWidth: CGFloat = 160
   private let outputGap: CGFloat = 16
   private let headerGap: CGFloat = 10
-  // The disclosure chevron precedes both output columns in the summary row.
-  private var sampleStart: CGFloat { 12 + 2 * (outputWidth + outputGap) }
+
+  // Center the trailing controls against all three summary lines, even while details are open.
+  private func summary(_ title:String, outputWidth:CGFloat, previewWidth:CGFloat) -> some View {
+    let sampleStart = 12 + 2 * (outputWidth + outputGap)
+    return HStack(alignment:.center,spacing:headerGap) {
+      VStack(alignment:.leading,spacing:6) {
+        HStack(spacing:headerGap) {
+          HStack(spacing:headerGap) {
+            Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden()
+              .accessibilityLabel("Select " + title)
+              .opacity(active ? 0 : 1).disabled(active).accessibilityHidden(active)
+            VStack(alignment:.leading,spacing:2) {
+              HStack(spacing:5) {
+                RecordingBadge(sync:studio.sync,entry:entry,active:active)
+                Text(title).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(title)
+                if !active {
+                  Button { renaming = true } label: {
+                    Image(systemName:"pencil")
+                      .font(.system(size:12,weight:.medium))
+                      .foregroundStyle(TileInk.secondary)
+                      .frame(width:22,height:22)
+                      .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.plain).fixedSize()
+                  .help("Rename recording").accessibilityLabel("Rename recording")
+                  .disabled(studio.merging)
+                }
+              }
+              HStack(spacing:6) {
+                Text(entry.timestamp)
+                if let length = entry.duration ?? loadedDuration {
+                  Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
+                }
+              }.font(.callout).foregroundStyle(TileInk.secondary)
+               .fixedSize(horizontal:false,vertical:true)
+               .task(id:entry.revision) {
+                  if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
+               }
+            }
+          }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
+          if active {
+            Label("Recording",systemImage:"lock.fill")
+              .foregroundStyle(Ink.efficiency).fixedSize()
+          }
+        }
+        Button { expanded.toggle() } label: {
+          HStack(spacing:0) {
+            Image(systemName:expanded ? "chevron.down" : "chevron.right")
+              .font(.caption.bold()).frame(width:12,alignment:.leading)
+            HStack(spacing:outputGap) {
+              Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
+              Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
+              Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
+                .readingColumn(112,alignment:.leading)
+            }.monospacedDigit()
+          }.frame(minHeight:22).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+          .accessibilityAction(named:expanded ? "Collapse recording" : "Expand recording") { expanded.toggle() }
+          .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+      }.frame(width:sampleStart + 112,alignment:.leading)
+        .frame(maxWidth:.infinity,alignment:.leading)
+      Sparkline(samples:entry.preview).frame(width:previewWidth,height:34)
+      VStack(alignment:.trailing,spacing:2) {
+        Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
+        Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
+      }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
+      Button {
+        studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
+      } label: { Image(systemName:"chart.xyaxis.line") }
+        .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph")
+        .disabled(entry.count == 0)
+      Button("CSV") {
+        Task {
+          do { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
+          catch { studio.issue = error.localizedDescription }
+        }
+      }
+      if !active { Button(role:.destructive,action:remove) { Image(systemName:"trash") }.help("Delete session") }
+    }
+  }
 
   var body: some View {
     let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     let custom = studio.recordingNames.name(entry.id)
     let title = custom ?? automatic
     VStack(alignment:.leading,spacing:6) {
-      HStack(spacing:headerGap) {
-        HStack(spacing:headerGap) {
-          Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden()
-            .accessibilityLabel("Select " + title)
-            .opacity(active ? 0 : 1).disabled(active).accessibilityHidden(active)
-          VStack(alignment:.leading,spacing:2) {
-            HStack(spacing:5) {
-              RecordingBadge(sync:studio.sync,entry:entry,active:active)
-              Text(title).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(title)
-              if !active {
-                Button { renaming = true } label: {
-                  Image(systemName:"pencil")
-                    .font(.system(size:12,weight:.medium))
-                    .foregroundStyle(TileInk.secondary)
-                    .frame(width:22,height:22)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).fixedSize()
-                .help("Rename recording").accessibilityLabel("Rename recording")
-                .disabled(studio.merging)
-              }
-            }
-            HStack(spacing:6) {
-              Text(entry.timestamp)
-              if let length = entry.duration ?? loadedDuration {
-                Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
-              }
-            }.font(.callout).foregroundStyle(TileInk.secondary)
-             .fixedSize(horizontal:false,vertical:true)
-             .task(id:entry.revision) {
-                if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
-             }
-          }
-        }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
-        if active {
-          Label("Recording",systemImage:"lock.fill")
-            .foregroundStyle(Ink.efficiency).fixedSize()
-          Sparkline(samples:entry.preview)
-            .frame(minWidth:48,maxWidth:120).frame(height:34)
-            .frame(maxWidth:.infinity,alignment:.trailing).layoutPriority(-1)
-        } else {
-          Spacer(minLength:0)
-          Sparkline(samples:entry.preview).frame(width:120,height:34)
-        }
-        VStack(alignment:.trailing,spacing:2) {
-          Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
-          Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
-        }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
-        Button {
-          studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
-        } label: { Image(systemName:"chart.xyaxis.line") }
-          .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph")
-          .disabled(entry.count == 0)
-        Button("CSV") {
-          Task {
-            do { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
-            catch { studio.issue = error.localizedDescription }
-          }
-        }
-        if !active { Button(role:.destructive,action:remove) { Image(systemName:"trash") }.help("Delete session") }
+      ViewThatFits(in:.horizontal) {
+        summary(title,outputWidth:160,previewWidth:120)
+        summary(title,outputWidth:120,previewWidth:64)
       }
-      DisclosureGroup(isExpanded:$expanded) {
-        if expanded {
-          VStack(spacing:12) {
-            if custom != nil { Text(automatic).foregroundStyle(TileInk.secondary) }
-            if let detail {
-              if entry.isLive == true { EnergySummary(session:detail) }
-              Curve(session:detail,history:true)
-              if !active {
-                HStack {
-                  Button("Trim idle time") { studio.trim(entry.id) }.disabled(studio.merging)
-                  Text("Saves a new copy using the threshold and buffers in Settings.").font(.caption)
-                }
+      if expanded {
+        VStack(spacing:12) {
+          if custom != nil { Text(automatic).foregroundStyle(TileInk.secondary) }
+          if let detail {
+            if entry.isLive == true { EnergySummary(session:detail) }
+            Curve(session:detail,history:true)
+            if !active {
+              HStack {
+                Button("Trim idle time") { studio.trim(entry.id) }.disabled(studio.merging)
+                Text("Saves a new copy using the threshold and buffers in Settings.").font(.caption)
               }
-            } else { Text("Loading recording…") }
-          }.padding(.top,10).task(id:entry.revision) {
-            do {
-              let loaded = try await studio.load(entry.id)
-              if !Task.isCancelled { detail = loaded }
-            } catch {
-              if !Task.isCancelled { expanded = false; studio.issue = error.localizedDescription }
             }
-          }.onDisappear { detail = nil }
-        }
-      } label: {
-        HStack(spacing:outputGap) {
-          Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
-          Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
-          Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
-        }.monospacedDigit()
+          } else { Text("Loading recording…") }
+        }.padding(.top,10).task(id:entry.revision) {
+          do {
+            let loaded = try await studio.load(entry.id)
+            if !Task.isCancelled { detail = loaded }
+          } catch {
+            if !Task.isCancelled { expanded = false; studio.issue = error.localizedDescription }
+          }
+        }.onDisappear { detail = nil }
       }
     }.card(verticalPadding:10).overlay(RoundedRectangle(cornerRadius:20).strokeBorder(selected ? aqua : Color.clear,lineWidth:2))
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
@@ -508,7 +520,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.7")
+        LabeledContent("Cuktech for macOS",value:"0.26.8")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

@@ -11,6 +11,8 @@ Check at the minimum window width of 860 points and at the default width of 1010
 | Menu bar wattage gains a digit or becomes unavailable | Adjacent status items and the popover buttons stay put. |
 | Signal changes between two and three digits | The signal bars and connection controls stay put. |
 | Drag brightness between 99% and 100% | Both ends of the slider track stay put. |
+| A recording reaches 99,999 samples | The count stays on one line with clear space before the sparkline. Check both active and saved cards. |
+| Expand a recording, then collapse it by double-clicking | The sparkline, Combined value and buttons stay centered on the three summary lines. The graph below uses the full card width. |
 | Session total gains a digit in history | The sparkline and CSV button stay put. |
 | Refresh settings while cached values are visible | The toggles and status text keep their starting positions. |
 | Hover over graph samples with different digit counts | The tooltip follows the pointer without resizing. |
