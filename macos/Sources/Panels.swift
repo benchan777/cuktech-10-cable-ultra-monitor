@@ -633,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.25")
+        LabeledContent("Cuktech for macOS",value:"0.26.26")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -1070,14 +1070,17 @@ private struct IdleSettings: View {
 }
 
 // Size the menu button itself, including the background and disclosure arrow.
-private struct ActivityMenuButton: ButtonStyle {
+struct SettingsMenuButton: ButtonStyle {
+  var iconOnly = false
   func makeBody(configuration:Configuration) -> some View {
     HStack(spacing:6) {
       configuration.label
-      Spacer(minLength:0)
-      Image(systemName:"chevron.down").font(.caption2.bold()).accessibilityHidden(true)
+      if !iconOnly {
+        Spacer(minLength:0)
+        Image(systemName:"chevron.down").font(.caption2.bold()).accessibilityHidden(true)
+      }
     }
-    .padding(.horizontal,10).frame(width:116,height:24)
+    .padding(.horizontal,10).frame(width:iconOnly ? 38 : 116,height:24)
     .foregroundStyle(aqua)
     .background(aqua.opacity(configuration.isPressed ? 0.18 : 0.07),in:RoundedRectangle(cornerRadius:6))
     .contentShape(Rectangle())
@@ -1117,7 +1120,7 @@ private struct ActivityMenu: View {
       } label: {
         Text(display(value)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
       }
-      .menuStyle(.button).menuIndicator(.hidden).buttonStyle(ActivityMenuButton())
+      .menuStyle(.button).menuIndicator(.hidden).buttonStyle(SettingsMenuButton())
       .accessibilityLabel(option.rawValue).accessibilityValue(display(value))
       Button(action:edit) {
         Image(systemName:"pencil")

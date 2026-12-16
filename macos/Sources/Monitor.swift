@@ -355,13 +355,14 @@ struct Curve:View {
               Text("The current recording will be saved in Recordings. All energy totals, sampling statistics and graphs will start over. The cable stays connected and authenticated.")
             }
         }
-        GraphRange(seconds:history && showAll ? 0 : seconds,duration:durationLabel,
-                   choices:history ? historyRanges(fullSpan) : [60,300,900,0]) { value in
-          pinned = nil
-          if history { showAll = value == 0 } else { liveAll = value == 0 }
-          if value > 0 { span = Double(value) }
+        let choices = history ? historyRanges(fullSpan) : [60,300,900,0]
+        if choices.count > 1 {
+          GraphRange(seconds:seconds,duration:durationLabel,choices:choices) { value in
+            pinned = nil
+            if history { showAll = value == 0 } else { liveAll = value == 0 }
+            if value > 0 { span = Double(value) }
+          }.equatable().recordingControl()
         }
-          .equatable().recordingControl()
       }
       if visible {
       let plot = pinned.map { ($0.0,$0.1,$0.2) } ?? cache.get(session,kind,seconds)
@@ -413,8 +414,10 @@ struct MeasurementPlot:View,Equatable {
       trace(first:true)
       if kind != .signal { trace(first:false) }
       if let focus {
+        let roomOnRight = window.end.timeIntervalSince(focus.time) >= focus.time.timeIntervalSince(window.start)
         RuleMark(x:.value("Time",focus.time)).foregroundStyle(TileInk.secondary)
-          .annotation(position:.top,alignment:.center,spacing:3,overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) { tooltip(focus) }
+          .annotation(position:roomOnRight ? .trailing : .leading,alignment:.center,spacing:12,
+                      overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) { tooltip(focus) }
         PointMark(x:.value("Time",focus.time),y:.value(kind.unit,focus.one)).foregroundStyle(firstColor)
         if let second = focus.two {
           PointMark(x:.value("Time",focus.time),y:.value(kind.unit,second)).foregroundStyle(gold)

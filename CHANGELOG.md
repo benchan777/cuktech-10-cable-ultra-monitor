@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.26
+
+- Graph tooltips switch sides to keep the selected point visible.
+- Short recordings hide the time range selector when “All” is the only option.
+- The NAS options button in Settings now matches the height and background of nearby controls.
+
 ## 0.26.25
 
 - Expanded recordings use the “Combined session energy” heading and show OUT1 and OUT2 totals once in the header. Hover over a renamed recording’s title to see the original label.
