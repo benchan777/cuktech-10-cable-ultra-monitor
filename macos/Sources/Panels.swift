@@ -416,7 +416,7 @@ struct PreferencesPanel: View {
   var body: some View {
     VStack(alignment:.leading,spacing:14) {
       section("Recording activity","waveform") { IdleSettings() }
-      section("Recording sync","externaldrive.connected.to.line.below") { SyncPanel(model:studio.sync) }
+      section("Recording sync","externaldrive.connected.to.line.below") { SyncPanel(model:studio.sync) }.id("nas.settings")
       section("Appearance","display") {
         HStack(spacing:16) {
           SettingTitle("Theme", "Contrast, transparency and motion follow macOS.")
@@ -454,7 +454,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.0")
+        LabeledContent("Cuktech for macOS",value:"0.26.1")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

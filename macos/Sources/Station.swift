@@ -208,7 +208,7 @@ final class Station: SyncFolder {
     let result = try JSONSerialization.jsonObject(with: data) as? JSON
     guard result?["success"] as? Bool == true else {
       let code = (result?["error"] as? JSON)?["code"] as? Int ?? -1
-      if method == "login" { throw LoginFailure(code: code) }
+      if method == "login" && requiresNASSignIn(code) { throw LoginFailure(code: code) }
       switch code {
       case 101:
         throw SyncFailure("DSM could not read the API, version or method for \(method) (101).")

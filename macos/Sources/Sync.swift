@@ -41,6 +41,8 @@ protocol SyncFolder {
   func put(_ name: String, _ data: Data) async throws
   func remove(_ name: String) async throws
 }
+func requiresNASSignIn(_ code: Int) -> Bool { (400...499).contains(code) }
+
 let revisionName = "cuktech-revision-v1.rev"
 
 // A revision is a hint only. It can never authorize an upload or deletion.

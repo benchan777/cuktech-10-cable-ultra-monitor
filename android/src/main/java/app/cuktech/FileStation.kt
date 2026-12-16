@@ -269,7 +269,7 @@ internal class FileStation(val target: NasTarget, private val http: NasTransport
                         "Check File Station and folder permissions (code $code)."
                     else -> "File Station error $code."
                 },
-                login,
+                login && requiresNasSignIn(code),
             )
         }
         return reply.optJSONObject("data") ?: JSONObject()

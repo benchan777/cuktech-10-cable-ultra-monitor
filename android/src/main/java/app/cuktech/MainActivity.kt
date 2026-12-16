@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == NAS_SIGN_IN && savedInstanceState == null) m.sync.openSettings = true
         setContent {
             val rev = m.revision
             val dark =
@@ -222,6 +223,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == NAS_SIGN_IN) {
+            graphs.close()
+            m.sync.openSettings = true
+            return
+        }
         m.monitorRequest++
     }
 
@@ -563,7 +569,15 @@ fun Home() {
             pager.scrollToPage(0)
         }
     }
-    LaunchedEffect(r.active) { if (r.active && m.foreground) host.offerNotification() }
+    LaunchedEffect(m.sync.openSettings) {
+        if (m.sync.openSettings) {
+            detail = SettingsPage.Sync
+            m.sync.openSettings = false
+        }
+    }
+    LaunchedEffect(r.active, m.sync.enabled) {
+        if (r.active || m.sync.enabled) host.offerNotification()
+    }
     BackHandler(!showing && pager.currentPage != 0) {
         scope.launch { pager.animateScrollToPage(0) }
     }
@@ -614,6 +628,11 @@ fun Home() {
                 containerColor = colors.surface,
                 topBar = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (m.sync.needsSignIn) {
+                            TextButton({ detail = SettingsPage.Sync }, Modifier.statusBarsPadding()) {
+                                Text("NAS sync paused · Sign in again", color = colors.error)
+                            }
+                        }
                         TopAppBar(
                             expandedHeight = 56.dp,
                             navigationIcon = {

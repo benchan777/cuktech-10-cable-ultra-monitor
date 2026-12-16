@@ -1,3 +1,4 @@
+import UserNotifications
 import Security
 import Network
 import SwiftUI
@@ -77,6 +78,27 @@ private struct Secrets: Codable {
 }
 
 final class MacSync: ObservableObject {
+  @Published private(set) var needsSignIn = UserDefaults.standard.bool(forKey: "nas.reauth")
+  private func signInNeeded(_ value: Bool) {
+    guard needsSignIn != value else { return }
+    needsSignIn = value
+    prefs.set(value, forKey: "nas.reauth")
+    let center = UNUserNotificationCenter.current()
+    let id = "nas.signin"
+    guard value else {
+      center.removePendingNotificationRequests(withIdentifiers: [id])
+      center.removeDeliveredNotifications(withIdentifiers: [id])
+      return
+    }
+    let content = UNMutableNotificationContent()
+    content.title = "NAS sign-in required"
+    content.body = "Recording sync paused. Open sync settings to sign in again."
+    center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { _ in }
+  }
+  private func offerAlerts() {
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _,_ in }
+  }
+
   @Published var dest: Destination
   @Published var busy = false
   @Published var status = ""
@@ -174,6 +196,7 @@ final class MacSync: ObservableObject {
   @MainActor func start(_ studio: Studio) {
     guard self.studio == nil else { return }
     self.studio = studio
+    if enabled { offerAlerts() }
     pathMonitor.pathUpdateHandler = { [weak self] path in
       if path.status == .satisfied { Task { @MainActor in self?.restartChecks() } }
     }
@@ -249,8 +272,8 @@ final class MacSync: ObservableObject {
       }
       do { try await work() } catch let error as Station.LoginFailure {
         testFailed = true
+        if enabled && trusted { signInNeeded(true) }
         trusted = false
-        automatic = false
         switch error.code {
         case 400: status = "DSM rejected the username or password (400)."
         case 403, 406:
@@ -354,6 +377,8 @@ final class MacSync: ObservableObject {
           if !did.isEmpty { secret.device = did }
           if secret.device.isEmpty || !did.isEmpty { try secret.save(dest) }
           trusted = !secret.device.isEmpty
+          signInNeeded(false)
+          if !enabled { offerAlerts() }
           enabled = true
           studio.objectWillChange.send()
           status = "Syncing completed recordings…"
@@ -391,6 +416,7 @@ final class MacSync: ObservableObject {
       }
       trusted = false
       automatic = false
+      signInNeeded(false)
       enabled = false
       retire()
       pending = 0
@@ -425,6 +451,9 @@ struct SyncPanel: View {
   var body: some View {
     DisclosureGroup(isExpanded: $expanded) {
       VStack(alignment: .leading, spacing: 12) {
+        if model.needsSignIn {
+          Text("Recording sync paused. Enter a fresh code and choose Sync now. If your password changed, forget the connection and set it up again.").foregroundStyle(.orange)
+        }
         if model.saved {
           LabeledContent("Server", value: model.dest.ip + ":" + model.dest.port)
           LabeledContent("Folder", value: model.dest.folder)

@@ -1,4 +1,21 @@
 import AppKit
+import UserNotifications
+
+private final class AlertRouter: NSObject, UNUserNotificationCenterDelegate {
+  static let shared = AlertRouter()
+  @MainActor var openSync: (() -> Void)?
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void) {
+    if response.notification.request.identifier == "nas.signin" {
+      Task { @MainActor in self.openSync?() }
+    }
+    completionHandler()
+  }
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+    completionHandler(notification.request.identifier == "nas.signin" ? [.banner, .list] : [])
+  }
+}
 import SwiftUI
 
 @main
@@ -7,12 +24,19 @@ struct CuktechApp: App {
   private var scheme: ColorScheme? {
     appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil
   }
+  init() { UNUserNotificationCenter.current().delegate = AlertRouter.shared }
+  @Environment(\.openWindow) private var openMain
   @StateObject private var radio = Radio()
   @StateObject private var studio = Studio()
   var body: some Scene {
     Window("Cuktech", id: "main") {
       Dashboard().environmentObject(radio).environmentObject(studio).disabled(!studio.ready)
         .onAppear {
+          AlertRouter.shared.openSync = {
+            openMain(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            studio.showSyncSettings()
+          }
           radio.saveHistory = { [weak studio] value in studio?.saveLive(value) ?? false }
           radio.savePeriodic = { [weak studio] value, done in studio?.periodic(value,completion:done) }
           radio.savedSessions = { [weak studio] in studio?.recovery() ?? [] }
@@ -140,6 +164,11 @@ struct Dashboard: View {
   }
   var body: some View {
     VStack(spacing:0) {
+      if studio.sync.needsSignIn {
+        Button("NAS sync paused · Sign in again") { studio.showSyncSettings() }
+          .buttonStyle(.borderless).foregroundStyle(.orange).padding(.vertical, 6)
+      }
+      ScrollViewReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           if radio.scanning {
@@ -182,6 +211,15 @@ struct Dashboard: View {
       }.id(studio.page)
       .padding(.horizontal,24)
       .scrollEdgeEffectHidden(true,for:.top)
+      .onChange(of: studio.revealSync, initial: true) { _, reveal in
+        if reveal {
+          DispatchQueue.main.async {
+            proxy.scrollTo("nas.settings", anchor: .top)
+            studio.revealSync = false
+          }
+        }
+      }
+      }
     }
       .foregroundStyle(TileInk.primary)
       .frame(minWidth:860,minHeight:610)
@@ -194,7 +232,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.0").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.1").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

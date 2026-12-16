@@ -14,6 +14,20 @@ class RecordingSyncTest {
     private val app
         get() = RuntimeEnvironment.getApplication() as Monitor
 
+    @Test fun signInNoticeClearsAndIgnoresTimeouts() {
+        for (code in listOf(106, 107, 119, 150)) assertFalse(requiresNasSignIn(code))
+        for (code in listOf(400, 403, 404, 406)) assertTrue(requiresNasSignIn(code))
+        org.robolectric.Shadows.shadowOf(app as android.app.Application)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        app.sync.signInNeeded(true)
+        app.sync.signInNeeded(true)
+        val notices = app.notices.activeNotifications.filter { it.notification.channelId == "nas" }
+        assertEquals(1, notices.size)
+        assertEquals(NAS_SIGN_IN, org.robolectric.Shadows.shadowOf(notices.single().notification.contentIntent).savedIntent.action)
+        app.sync.signInNeeded(false)
+        assertFalse(app.notices.activeNotifications.any { it.notification.channelId == "nas" })
+    }
+
     private fun library(key: String = "ledger") =
         RecordingSync(app, app.getSharedPreferences(key, 0))
 

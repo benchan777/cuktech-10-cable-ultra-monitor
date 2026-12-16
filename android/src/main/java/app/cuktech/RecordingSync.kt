@@ -425,6 +425,10 @@ internal fun revisionInterval(foreground: Boolean, recordings: Boolean, recordin
         else -> 0L
     }
 
+internal const val NAS_SIGN_IN = "app.cuktech.NAS_SIGN_IN"
+private const val NAS_NOTICE = 702
+internal fun requiresNasSignIn(code: Int) = code in 400..499
+
 internal class SyncController(private val app: Monitor) {
     private val prefs = app.getSharedPreferences("fileStation", 0)
     private val store = NasStore(prefs)
@@ -437,6 +441,37 @@ internal class SyncController(private val app: Monitor) {
 
     var trusted by mutableStateOf(prefs.contains("device") && !prefs.getBoolean("blocked", false))
         private set
+
+    var needsSignIn by mutableStateOf(enabled && prefs.getBoolean("reauth", false))
+        private set
+    var openSettings by mutableStateOf(false)
+
+    internal fun signInNeeded(value: Boolean) {
+        if (needsSignIn == value) return
+        needsSignIn = value
+        prefs.edit().putBoolean("reauth", value).apply()
+        if (!value) {
+            app.notices.cancel(NAS_NOTICE)
+            return
+        }
+        app.notices.createNotificationChannel(android.app.NotificationChannel(
+            "nas", "Recording sync", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val intent = Intent(app, MainActivity::class.java).setAction(NAS_SIGN_IN)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = android.app.PendingIntent.getActivity(app, NAS_NOTICE, intent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val notice = android.app.Notification.Builder(app, "nas")
+            .setSmallIcon(R.drawable.bolt)
+            .setContentTitle("NAS sign-in required")
+            .setContentText("Recording sync paused. Open sync settings to sign in again.")
+            .setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(open).build()
+        try { app.notices.notify(NAS_NOTICE, notice) } catch (_: SecurityException) {
+            // The in-app action remains available if notification permission changes.
+        }
+    }
 
     var busy by mutableStateOf(false)
         private set
@@ -588,6 +623,7 @@ internal class SyncController(private val app: Monitor) {
 
     fun disconnect() {
         check(!busy)
+        signInNeeded(false)
         enabled = false
         library = null
         failed = null
@@ -668,6 +704,7 @@ internal class SyncController(private val app: Monitor) {
             interrupted = failed == null
             if (e is NasError && e.authFailure) {
                 prefs.edit().putBoolean("blocked", true).apply()
+                if (trusted) signInNeeded(true)
                 report(e.detail + " Automatic sign-in paused.")
             } else {
                 report(
@@ -681,6 +718,7 @@ internal class SyncController(private val app: Monitor) {
                 )
             }
         } finally {
+            if (!prefs.getBoolean("blocked", false)) signInNeeded(false)
             trusted = prefs.contains("device") && !prefs.getBoolean("blocked", false)
             transferring = null
             busy = false

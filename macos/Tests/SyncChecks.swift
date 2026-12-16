@@ -182,6 +182,8 @@ final class FolderMock: SyncFolder {
       precondition(roundtrip == android)
       print("PASS • Android writer → Swift reader → byte-identical Android binary")
     }
+    for code in [106,107,119,150] { precondition(!requiresNASSignIn(code)) }
+    for code in [400,403,404,406] { precondition(requiresNASSignIn(code)) }
     let shared = FolderMock()
     let firstClient = RevisionFolder(shared), secondClient = RevisionFolder(shared)
     try await firstClient.exchange { _ = try await $0.names() }

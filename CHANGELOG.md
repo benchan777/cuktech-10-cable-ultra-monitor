@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.1
+
+When DSM rejects a previously trusted sign-in, Cuktech pauses automatic sync and displays a sign-in action. Allow notifications to receive a system alert as well. Open the alert to go to Recording sync. Enter a fresh authenticator code and choose **Sync now**. If your password changed, turn off sync and set up the saved connection again. Temporary session timeouts do not trigger this alert.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build.
+
 ## 0.26.0
 
 Update both apps (macOS 0.26.0 and Android 0.31.0-beta1 or later) and enable automatic sync with a trusted DSM connection. The apps check a small revision file in Cuktech Metadata using the existing File Station connection. The target interval is 5 seconds in Recordings and 30 seconds elsewhere in the foreground. Checks back off after failures. Local changes still trigger sync and **Sync now** remains available.

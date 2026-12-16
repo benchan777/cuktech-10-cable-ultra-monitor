@@ -22,6 +22,12 @@ final class Studio: ObservableObject {
   @Published var session = Session()
   @Published var history = [SessionHeader]()
   let sync = MacSync()
+  @Published var revealSync = false
+  func showSyncSettings() {
+    UserDefaults.standard.set(true, forKey: "nas.expanded")
+    page = .details
+    revealSync = true
+  }
   weak var radio:Radio?
   let recordingNames = RecordingNames(defaults:.standard)
   func renameRecording(_ id:UUID, to draft:String) {

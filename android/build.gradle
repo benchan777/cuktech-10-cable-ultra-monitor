@@ -10,8 +10,8 @@ android {
     defaultConfig {
         minSdk 31
         targetSdk 35
-        versionCode 29
-        versionName '0.31.0-beta1'
+        versionCode 30
+        versionName '0.31.0-beta2'
     }
     buildTypes {
         release {
