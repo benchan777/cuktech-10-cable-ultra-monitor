@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.25.0
+
+- Recordings follow start time, newest first, with the active recording pinned and merged copies above originals at equal times. Mac duration labels show the time format.
+- Choose **All** on any live graph to follow the whole session. Scroll to zoom and choose All to reset. The graph keeps a reduced overview of older readings while recording files retain their original detail.
+- Recording icons show waiting, pending, syncing, synced or failed states for the selected NAS. Hover for details. Completed segments can upload while recovery remains protected. Automatic sync checks for queued changes after a transfer.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build.
+
 ## 0.24.7
 
 - Mac uploads now send API, version and method first, matching the Android File Station request format. Error 101 identifies missing API fields more clearly.

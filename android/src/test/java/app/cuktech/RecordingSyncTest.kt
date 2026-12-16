@@ -42,6 +42,56 @@ class RecordingSyncTest {
             }
         }
 
+    @Test fun chronologicalOrderingAndOverview() {
+        val first = record()
+        val second = record()
+        val later = Recording()
+        later.add(Row(1700001000000, 0, Port(5.0,1.0),Port(0.0,0.0),null))
+        val merged = Recording.merge(listOf(app.load(File(app.files,"$first.bin")), later))
+        for (item in listOf(later,merged)) DataOutputStream(File(app.files,item.id+".bin").outputStream()).use { item.write(it) }
+        fun ids(active: String? = null) = app.orderedHistory(active).map { it.nameWithoutExtension }
+        val expected = listOf(later.id,merged.id) + listOf(first,second).sorted()
+        assertEquals(expected, ids())
+        app.renameRecording(first,"Renamed")
+        File(app.files,"$first.bin").setLastModified(1)
+        assertEquals(expected, ids())
+        assertEquals(first,ids(first).first())
+        assertEquals("1:11:36",recordingDuration(4296.7))
+        assertEquals("03:27",recordingDuration(207.0))
+        val live = Recording()
+        repeat(30000) { i ->
+            val t = i*1000L
+            live.add(Row(t,t,Port(5.0,1.0),Port(0.0,0.0),null,interrupted=i==123))
+            live.signal(Signal(t,-50,i==123))
+        }
+        assertEquals(3600,live.rows.size)
+        assertTrue(live.allRows().size <= 5648)
+        assertEquals(0L,live.allRows().first().time)
+        assertEquals(0L,live.allSignals().first().time)
+        assertEquals(1,live.allRows().count { it.interrupted })
+        assertEquals(1,live.allSignals().count { it.interrupted })
+        assertEquals(live.rows.last(),live.allRows().last())
+        assertTrue(Recording().allRows().isEmpty())
+    }
+
+    @Test fun sealedSegmentUploadAndDirtyName() {
+        val id = record()
+        val lib = library()
+        app.parts.add(id)
+        assertEquals(0,lib.pending())
+        app.sealedSegments.add(id)
+        assertEquals(1,lib.pending())
+        lib.run(remote)
+        assertFalse(lib.pending(id))
+        assertTrue(library("other").pending(id))
+        assertEquals(1,remote.writes)
+        app.endRecovery()
+        lib.rename(id)
+        assertTrue(lib.pending(id))
+        lib.run(remote)
+        assertFalse(lib.pending(id))
+    }
+
     private fun record(): String {
         val r = Recording()
         r.add(Row(1700000000000, 1000, Port(5.0, 1.0), Port(9.0, 2.0), null))

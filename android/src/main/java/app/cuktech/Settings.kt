@@ -75,8 +75,10 @@ private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: ()
 fun History(scroll: LazyListState) {
     val m = model()
     val host = LocalHost.current
-    val files = remember(m.historyVersion) { m.history() }
     val locked = if (m.radio.running || m.demo || m.saveError) m.segment.id else null
+    val files by produceState<List<java.io.File>>(emptyList(), m.historyVersion, locked) {
+        value = withContext(Dispatchers.IO) { m.orderedHistory(locked) }
+    }
     val eligible =
         remember(files, locked, m.parts.toSet()) {
             files.map { it.nameWithoutExtension }.filter { it != locked && it !in m.parts }.toSet()
@@ -303,7 +305,7 @@ fun History(scroll: LazyListState) {
                                 ) {
                                     val total = rec?.let { it.total.f(3) + " Wh" } ?: "—"
                                     val duration =
-                                        rec?.let { (it.seconds / 60).f() + " min" } ?: "—"
+                                        rec?.let { recordingDuration(it.seconds) } ?: "—"
                                     val first = "OUT1  " + (rec?.let { it.wh1.f(3) + " Wh" } ?: "—")
                                     val second =
                                         "OUT2  " + (rec?.let { it.wh2.f(3) + " Wh" } ?: "—")
@@ -321,6 +323,17 @@ fun History(scroll: LazyListState) {
                                                     horizontalArrangement =
                                                         Arrangement.spacedBy(4.dp),
                                                 ) {
+                                                    if (m.sync.enabled) {
+                                                        val state = m.sync.badge(id, protected)
+                                                        Icon(when (state) {
+                                                            "Synced" -> Icons.Default.CheckCircle
+                                                            "Syncing" -> Icons.Default.Refresh
+                                                            "Sync failed" -> Icons.Default.Warning
+                                                            "Pending sync" -> Icons.Default.KeyboardArrowUp
+                                                            else -> Icons.Default.Lock
+                                                        }, state, Modifier.size(16.dp),
+                                                        tint = if (state == "Sync failed") MaterialTheme.colorScheme.error else muted)
+                                                    }
                                                     Text(
                                                         name,
                                                         Modifier.weight(1f, fill = false),

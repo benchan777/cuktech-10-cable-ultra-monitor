@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.24.7 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.25.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -37,7 +37,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Synology File Station sync
 
-Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta5 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
+Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta6 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
 
 1. Open **Settings → Recording sync → Synology File Station**. Use the same NAS IPv4 address, HTTPS port (normally 5001), account and File Station folder as Android. For example, enter `/home/Custom App Storage/Cuktech 10 Ultra Cable`. The account needs read, write, folder creation and delete permissions.
 2. Leave the fingerprint blank for normal macOS certificate validation. For a certificate that does not match the IP, choose **Retrieve certificate**, compare the complete SHA-256 fingerprint against DSM through a trusted connection, and approve only a match. The approved fingerprint pins that certificate. If it changes, forget the connection and verify the new certificate before signing in again.
@@ -45,7 +45,7 @@ Sync is optional. **Deletions propagate to all devices using the same folder.** 
 4. Enter a fresh code, choose **Enable two-way sync** and confirm. Check the result and last successful sync. Mac and Android use separate device trust. If DSM grants trust, the Mac can use **Automatic sync**. Otherwise provide a new code for manual sync. Password and trusted device credentials are stored in Keychain. Codes are never saved.
 5. Automatic sync checks at launch, after local changes and approximately every 15 minutes while Cuktech runs. It cannot run while the Mac is asleep or the app has quit. Use **Sync now** to request a check. **Turn off sync** clears local device trust and keeps the connection. **Forget connection** also removes the saved password. Revoke the Mac in DSM to remove server-side trust.
 
-Completed recordings remain compressed locally. The NAS uses Android-compatible binary files with millisecond timing and SHA-256 verification. The maximum size is 16 MiB per recording. Unchanged verified recordings skip conversion. Active and recovery segments wait until completion. Keep **Cuktech Metadata** with the recordings. It contains titles, temporary deletion markers and consolidated deletion history. After seven days, sync can consolidate markers into the history index so offline devices still see prior deletions. A missing file alone never deletes a recording. Use the app to rename or delete. Concurrent title changes use the newest revision. Conflicting recording data stops sync and preserves both copies.
+Completed recordings remain compressed locally. The NAS uses Android-compatible binary files with millisecond timing and SHA-256 verification. The maximum size is 16 MiB per recording. Unchanged verified recordings skip conversion. The current segment waits until it closes. Completed segments can upload and remain protected during recovery. Keep **Cuktech Metadata** with the recordings. It contains titles, temporary deletion markers and consolidated deletion history. After seven days, sync can consolidate markers into the history index so offline devices still see prior deletions. A missing file alone never deletes a recording. Use the app to rename or delete. Concurrent title changes use the newest revision. Conflicting recording data stops sync and preserves both copies.
 
 For a first check, sync a disposable recording from each platform, compare both outputs and the graph, rename one, then delete only the test recording. Verify the other device reflects each change after sync.
 
@@ -133,3 +133,11 @@ The compact toolbar retains the cable model and version beside Cuktech. Connecti
 Use the centered title-bar tabs or ⌘1, ⌘2 and ⌘3 to switch pages. Narrow windows show symbols with tooltips. The graph menu remembers Power, Accumulated energy, Voltage, Current or Bluetooth signal across launches. Hover to inspect samples. Energy is cumulative from the start of the live session or saved recording segment, independent of the visible range. CSV exports include output Wh. Bluetooth signal is a single cable reading in dBm collected approximately every five seconds. Signal samples are saved separately in the local session history. Older recordings and demos have no Bluetooth history.
 
 To export CSV, open Recordings and choose CSV beside a recording. On Monitor, choose Reset Session on the live graph and confirm Save and Reset. The current recording is saved before totals and history clear. If the save fails, the recording continues. Settings and the authenticated connection remain active.
+
+## Recording order, graph range and sync indicators
+
+The active recording stays at the top. Other recordings sort by start time, newest first. Ties put merged copies first and use the recording ID for stable ordering across devices. Durations use mm:ss below an hour and h:mm:ss thereafter.
+
+Select **All** in Monitor to follow the full current session on any graph. Select All again after zooming to restore the full range. Older points are progressively thinned above the 3,600-reading window. The overview preserves the start and flags interruptions, but can omit short peaks. Use saved recordings for detailed inspection. Reset starts a fresh graph.
+
+With NAS sync enabled, the icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.

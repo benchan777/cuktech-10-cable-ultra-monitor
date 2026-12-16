@@ -190,6 +190,25 @@ final class FolderMock: SyncFolder {
     defer { prefs.removePersistentDomain(forName: name) }
     let x = SyncLedger("a", prefs: prefs)
     let y = SyncLedger("b", prefs: prefs)
+    do {
+      let test = LocalMock(), folder = FolderMock()
+      let ledger = SyncLedger("segments",prefs:prefs)
+      try await test.install(s)
+      let header = test.history[0]
+      test.active = true
+      try await ledger.run(folder,test)
+      precondition(folder.writes == 0 && ledger.pending(header))
+      var progress = [UUID?]()
+      try await ledger.run(folder,test,sealed:[s.id]) { progress.append($0) }
+      precondition(progress == [s.id,nil] && folder.writes == 1 && !ledger.pending(header))
+      precondition(y.pending(header))
+      test.active = false
+      ledger.renamed(s.id.uuidString.lowercased())
+      precondition(ledger.pending(header))
+      try await ledger.run(folder,test)
+      precondition(!ledger.pending(header))
+      print("PASS • locked and completed segments, upload status, title clearing and destination isolation")
+    }
     try await a.install(s)
     a.setTitle("iPad ⚡", s.id)
     a.active = true

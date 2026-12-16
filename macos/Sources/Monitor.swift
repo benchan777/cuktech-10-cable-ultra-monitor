@@ -259,14 +259,15 @@ struct Curve:View {
   @State private var cache = PlotCache()
   @State private var span = 60.0
   @State private var showAll = true
+  @State private var liveAll = false
   var history = false
   private var fullSpan: Double {
-    let first = min(session.samples.first?.time ?? .distantFuture, session.signals.first?.time ?? .distantFuture)
+    let first = min(session.samples.origin?.time ?? .distantFuture, session.signals.origin?.time ?? .distantFuture)
     let last = max(session.samples.last?.time ?? .distantPast, session.signals.last?.time ?? .distantPast)
     return max(0,last.timeIntervalSince(first))
   }
   private var seconds: Int {
-    history && showAll ? max(1,Int(ceil(fullSpan))) : Int(span.rounded())
+    (history ? showAll : liveAll) ? 0 : Int(span.rounded())
   }
   private var durationLabel: String {
     seconds % 60 == 0 ? "\(seconds/60) min" : (seconds < 60 ? "\(seconds) s" : "\(seconds/60)m \(seconds%60)s")
@@ -308,9 +309,9 @@ struct Curve:View {
             }
         }
         GraphRange(seconds:history && showAll ? 0 : seconds,duration:durationLabel,
-                   choices:history ? historyRanges(fullSpan) : [60,300,900]) { value in
+                   choices:history ? historyRanges(fullSpan) : [60,300,900,0]) { value in
           pinned = nil
-          showAll = value == 0
+          if history { showAll = value == 0 } else { liveAll = value == 0 }
           if value > 0 { span = Double(value) }
         }
           .equatable()
@@ -322,7 +323,7 @@ struct Curve:View {
       }.equatable()
         .id(kind)
         .background {
-          if reset != nil { WheelZoom { steps in pinned = nil; span = LiveZoom.adjust(span,steps:steps) } }
+          if reset != nil { WheelZoom { steps in pinned = nil; span = LiveZoom.adjust(liveAll ? fullSpan : span,steps:steps); liveAll = false } }
         }
         .accessibilityHint(reset == nil ? "" : "Scroll over the plot to zoom. Select a range to reset.")
       } else { Color.clear.frame(height:history ? 190 : 148) }

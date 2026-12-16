@@ -659,26 +659,29 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
         }
         return
     }
+    val all = span == 0.0
     val seconds = span.roundToInt()
     val scale =
-        if (seconds % 60 == 0) "${seconds/60} min"
+        if (all) "All" else if (seconds % 60 == 0) "${seconds/60} min"
         else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
     val (powerRows, signalRows) =
-        remember(rec, history, rec.samples, rec.signals.size) {
-            if (history) rec.historySeries() else rec.rows to rec.signals
+        remember(rec, history, all, rec.samples, rec.signals.lastOrNull()) {
+            if (history) rec.historySeries() else if (all) rec.allRows() to rec.allSignals() else rec.rows to rec.signals
         }
     val beginning =
         listOfNotNull(powerRows.firstOrNull()?.time, signalRows.firstOrNull()?.time).minOrNull()
             ?: 0L
     val last =
-        if (history)
+        if (history || all)
             listOfNotNull(powerRows.lastOrNull()?.time, signalRows.lastOrNull()?.time).maxOrNull()
         else if (kind == 4) signalRows.lastOrNull()?.time else powerRows.lastOrNull()?.time
-    val options = if (history) historyRanges((last ?: beginning) - beginning) else listOf(1, 5, 15)
-    val start = if (history && range == 0) beginning else (last ?: 0L) - seconds * 1000L
+    val options = if (history) historyRanges((last ?: beginning) - beginning) else listOf(1, 5, 15, 0)
+    val start = if (all) beginning else (last ?: 0L) - seconds * 1000L
     // Cursor motion and unrelated UI updates can reuse the same time window.
+    val prefix = if (!history && all) (if (kind == 4) signalRows.size - rec.signals.size else powerRows.size - rec.rows.size) else 0
+    val zoomBase by rememberUpdatedState(maxOf(10.0, ((last ?: beginning)-beginning)/1000.0))
     val rows =
-        remember(rec, kind, start, last, rec.samples, signalRows.size) {
+        remember(rec, kind, start, last, rec.samples, signalRows.size, all) {
             if (kind == 4)
                 signalRows
                     .asSequence()
@@ -788,7 +791,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                         Icon(Icons.Default.KeyboardArrowUp, "Collapse live graph")
                     }
             }
-            if (narrow || maxWidth < (if (history) 380.dp else 320.dp))
+            if (narrow || maxWidth < 380.dp)
                 Column {
                     Row(
                         full,
@@ -893,7 +896,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                                 cursor = null
                                 val zoom = event.calculateZoom()
                                 if (zoom.isFinite() && zoom > 0)
-                                    span = (span / zoom).coerceIn(10.0, 3600.0)
+                                    span = ((if (span == 0.0) zoomBase else span) / zoom).coerceIn(10.0, 3600.0)
                             }
                             if (pinching) event.changes.forEach { it.consume() }
                         } while (event.changes.any { it.pressed })
@@ -954,7 +957,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                         val gap =
                             idx == 0 ||
                                 p.interrupted ||
-                                p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
+                                idx > prefix && p.time - rows[idx - 1].time > (if (kind == 4) 12000 else 5000)
                         if (gap) {
                             left = x(p)
                             path.moveTo(left, y(value(p)))
@@ -964,7 +967,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                         if (
                             idx == rows.lastIndex ||
                                 rows[idx + 1].interrupted ||
-                                rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
+                                idx + 1 > prefix && rows[idx + 1].time - p.time > (if (kind == 4) 12000 else 5000)
                         ) {
                             area.lineTo(x(p), size.height)
                             area.close()

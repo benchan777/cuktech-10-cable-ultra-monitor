@@ -60,11 +60,15 @@ internal class RecordingSync(
 
     private val validId = Regex(UUID_PATTERN)
 
+    private fun sealed(id: String) = id in app.sealedSegments && id != app.segment.id && !app.merging
+
+    fun pending(id: String) = !ledger.contains("data.$id") || ledger.contains("dirty.$id")
+
     private fun complete() =
-        app.history().map { it.nameWithoutExtension }.filter { !locked(it) && it.matches(validId) }
+        app.history().map { it.nameWithoutExtension }.filter { (!locked(it) || sealed(it)) && it.matches(validId) }
 
     fun pending(): Int =
-        complete().count { !ledger.contains("data.$it") || ledger.contains("dirty.$it") } +
+        complete().count { pending(it) } +
             ledger.all.count { it.key.startsWith("delete.") && it.value == false }
 
     fun rename(id: String) {
@@ -237,7 +241,7 @@ internal class RecordingSync(
         override fun remove(name: String) = store.remove(path(name))
     }
 
-    fun run(store: SyncFolder, checkActive: () -> Unit = {}) {
+    fun run(store: SyncFolder, progress: (String?) -> Unit = {}, checkActive: () -> Unit = {}) {
         val remote = LibraryFolder(store, checkActive)
         val snapshot = restoreKeys(remote, checkActive)
         val indexes = snapshot.filter { indexName.matches(it) }
@@ -264,7 +268,11 @@ internal class RecordingSync(
             )
                 continue
             checkActive()
-            if (main { locked(id) }) continue
+            val uploadOnly = main { sealed(id) }
+            if (!uploadOnly && main { locked(id) }) continue
+            // Sealed rollover segments may upload but remain recovery dependencies.
+            if (uploadOnly && (id in archived || deleted(id) || "$PREFIX$id.deleted" in groups[id].orEmpty())) continue
+            main { progress(id) }
             val names = groups[id].orEmpty()
             val tomb = "$PREFIX$id.deleted"
             if (tomb in names) {
@@ -362,7 +370,7 @@ internal class RecordingSync(
                     throw e
                 }
             } else continue
-            if (deleted(id)) continue
+            if (deleted(id) || uploadOnly) continue
             checkActive()
             val title = names.filter { it.endsWith(".name") }.maxOrNull()
             val known = ledger.getString("name.$id", null)
@@ -403,6 +411,7 @@ internal class RecordingSync(
                 }
             }
         }
+        main { progress(null) }
         compact(remote, indexes, archived, eligible, checkActive)
     }
 }
@@ -435,6 +444,21 @@ internal class SyncController(private val app: Monitor) {
 
     var pending by mutableIntStateOf(0)
         private set
+
+    var transferring by mutableStateOf<String?>(null)
+        private set
+    private var failed by mutableStateOf<String?>(null)
+    private var interrupted by mutableStateOf(false)
+    private var queued = false
+    private var statusVersion by mutableIntStateOf(0)
+    fun badge(id: String, protected: Boolean): String {
+        statusVersion
+        if (protected && id !in app.sealedSegments) return "Waiting for recording to finish"
+        if (transferring == id) return "Syncing"
+        if (failed == id) return "Sync failed"
+        if (library?.pending(id) == false) return "Synced"
+        return if (interrupted) "Sync failed" else "Pending sync"
+    }
 
     private fun libraryFor(dest: NasTarget): RecordingSync {
         val key =
@@ -483,6 +507,8 @@ internal class SyncController(private val app: Monitor) {
 
     fun changed() {
         if (!enabled) return
+        statusVersion++
+        if (busy) queued = true
         pending = library?.pending() ?: 0
         if (scheduled && pending > 0 && !busy && scheduler.getPendingJob(SOON) == null)
             schedule(SOON)
@@ -498,6 +524,8 @@ internal class SyncController(private val app: Monitor) {
         check(!busy)
         enabled = false
         library = null
+        failed = null
+        interrupted = false
         trusted = false
         last = 0
         pending = 0
@@ -539,6 +567,9 @@ internal class SyncController(private val app: Monitor) {
         val lib = library ?: return false
         pending = lib.pending()
         busy = true
+        queued = false
+        failed = null
+        interrupted = false
         status = "Connecting to DSM…"
         var retry = false
         try {
@@ -560,7 +591,7 @@ internal class SyncController(private val app: Monitor) {
                         app.handler.post { status = "Syncing recordings…" }
                     },
                 ) { folder ->
-                    lib.run(folder) { context.ensureActive() }
+                    lib.run(folder, progress = { transferring = it }) { context.ensureActive() }
                 }
             }
             last = now()
@@ -570,6 +601,8 @@ internal class SyncController(private val app: Monitor) {
             report("Sync interrupted. Changes kept for retry.")
             throw e
         } catch (e: Exception) {
+            failed = transferring
+            interrupted = failed == null
             if (e is NasError && e.authFailure) {
                 prefs.edit().putBoolean("blocked", true).apply()
                 report(e.detail + " Automatic sign-in paused.")
@@ -587,12 +620,15 @@ internal class SyncController(private val app: Monitor) {
             }
         } finally {
             trusted = prefs.contains("device") && !prefs.getBoolean("blocked", false)
+            transferring = null
             busy = false
+            statusVersion++
             pending = lib.pending()
+            if (queued && pending > 0) retry = true
             if (scheduled) {
                 if (scheduler.getPendingJob(REGULAR) == null) schedule(REGULAR)
                 if (
-                    (retry || (pending > 0 && status == "Sync complete")) &&
+                    retry &&
                         scheduler.getPendingJob(SOON) == null
                 )
                     schedule(SOON)

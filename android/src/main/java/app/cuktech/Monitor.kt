@@ -108,6 +108,7 @@ class Monitor : Application() {
 
     var resumeAddress: String? = null
     val parts = linkedSetOf<String>()
+    val sealedSegments = mutableSetOf<String>()
     private val boot
         get() = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
 
@@ -118,6 +119,7 @@ class Monitor : Application() {
     fun endRecovery() {
         clearCheckpoint()
         parts.clear()
+        sealedSegments.clear()
         resumeAddress = null
         handler.post { sync.changed() }
     }
@@ -165,11 +167,13 @@ class Monitor : Application() {
         if (radio.running || demo || marker != text("resume") || address != recoveryAddress())
             return false
         parts.addAll(ids)
+        sealedSegments.addAll(ids.dropLast(if (tail.rows.size == 3600) 0 else 1))
         gate = IdleGate().apply { active = true }
         live = all
         segment = tail
         resumeAddress = address
         if (segment.rows.size == 3600) segment = Recording().apply { add(tail.rows.last()) }
+        sync.changed()
         record("Recovered ${all.samples} samples · waiting for cable")
         return true
     }
@@ -252,7 +256,25 @@ class Monitor : Application() {
             .listFiles()
             .orEmpty()
             .filter { it.extension == "bin" }
-            .sortedByDescending { it.lastModified() }
+
+    private val ordering = mutableMapOf<String, RecordingOrder>()
+    fun orderedHistory(active: String?): List<File> {
+        val files = history()
+        val keys = synchronized(ordering) {
+            ordering.keys.retainAll(files.map { it.nameWithoutExtension }.toSet())
+            files.associateWith { file ->
+                val id = file.nameWithoutExtension
+                runCatching {
+                    ordering.getOrPut(id) {
+                        DataInputStream(file.inputStream()).use { RecordingOrder.read(it) }
+                    }
+                }.getOrNull()
+            }
+        }
+        return files.sortedWith(compareByDescending<File> { it.nameWithoutExtension == active }
+            .thenByDescending { keys[it]?.start ?: Long.MIN_VALUE }
+            .thenByDescending { keys[it]?.merged == true }.thenBy { it.name })
+    }
 
     fun load(f: File) =
         AtomicFile(f).openRead().buffered().let {
@@ -479,8 +501,10 @@ class Monitor : Application() {
         for (row in rows) {
             segment.add(row)
             if (segment.rows.size >= 3600 && save()) {
+                sealedSegments.add(segment.id)
                 segment = Recording(demo)
                 segment.add(row)
+                sync.changed()
             }
         }
         if (

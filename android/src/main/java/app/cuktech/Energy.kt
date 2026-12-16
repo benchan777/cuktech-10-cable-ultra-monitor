@@ -61,12 +61,69 @@ data class Row(
 
 data class Signal(val time: Long, val dbm: Int, val interrupted: Boolean = false)
 
+internal fun recordingDuration(seconds: Double): String {
+    val t = seconds.toLong().coerceAtLeast(0)
+    return if (t < 3600) String.format(Locale.ROOT, "%02d:%02d", t/60, t%60)
+    else String.format(Locale.ROOT, "%d:%02d:%02d", t/3600, t/60%60, t%60)
+}
+
+// Only the fixed header is needed to order the library, even for large merges.
+internal data class RecordingOrder(val start: Long, val merged: Boolean) {
+    companion object {
+        fun read(src: DataInputStream): RecordingOrder {
+            val version = src.readInt()
+            require(version in 1..5)
+            src.readBoolean()
+            val start = if (src.readInt() > 0) src.readLong() else Long.MIN_VALUE
+            return RecordingOrder(start, version == 3 || version == 5)
+        }
+    }
+}
+
+// Keep the first point and decimate the evicted prefix only. Carry real
+// discontinuities forward so thinning never invents gaps or bridges outages.
+private class Overview<T>(val gap: (T,T) -> Boolean, val mark: (T) -> T) {
+    private val points = ArrayList<Pair<T,Boolean>>()
+    private var stride = 1L
+    private var skip = 0L
+    private var broken = false
+    fun evict(old: T, next: T) {
+        if (skip == 0L) {
+            points.add(old to broken)
+            broken = false
+            if (points.size == 2048) {
+                for (i in 1 until 1024) {
+                    val (value, flag) = points[2*i]
+                    points[i] = value to (flag || points[2*i-1].second)
+                }
+                broken = points.last().second
+                points.subList(1024,2048).clear()
+                skip = stride
+                stride *= 2
+            } else skip = stride
+        }
+        skip--
+        broken = broken || gap(old,next)
+    }
+    fun series(tail: List<T>): List<T> {
+        if (points.isEmpty()) return tail
+        return buildList(points.size + tail.size) {
+            for ((v,flag) in points) add(if (flag) mark(v) else v)
+            tail.forEachIndexed { index,v -> add(if (index == 0 && broken) mark(v) else v) }
+        }
+    }
+}
+
 class Recording(
     val demo: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
     val merged: Boolean = false,
     val trimmedCopy: Boolean = false,
 ) {
+    private val earlier = Overview<Row>({ a,b -> b.interrupted || b.time-a.time !in 1..5000L || b.tick-a.tick > 5000 }, { it.copy(interrupted = true) })
+    private val earlierSignals = Overview<Signal>({ a,b -> b.interrupted || b.time-a.time !in 1..12000L }, { it.copy(interrupted = true) })
+    fun allRows() = earlier.series(rows)
+    fun allSignals() = earlierSignals.series(signals)
     val rows = ArrayDeque<Row>()
     val signals = ArrayDeque<Signal>()
     var wh1 = 0.0
@@ -130,7 +187,7 @@ class Recording(
         r.id2?.let(productLabels::add)
         samples++
         rows.add(r.copy(wh1 = wh1, wh2 = wh2))
-        if (!merged && rows.size > 3600) rows.removeFirst()
+        if (!merged && rows.size > 3600) earlier.evict(rows.removeFirst(), rows.first())
     }
 
     // Retain UTC in storage. Project both series onto elapsed time for history charts.
@@ -152,7 +209,7 @@ class Recording(
 
     fun signal(s: Signal) {
         signals.add(s)
-        if (!merged && signals.size > 3600) signals.removeFirst()
+        if (!merged && signals.size > 3600) earlierSignals.evict(signals.removeFirst(), signals.first())
     }
 
     fun rolling(now: Long, from: Long): Pair<Double, Double>? {

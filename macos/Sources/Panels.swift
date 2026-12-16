@@ -79,6 +79,19 @@ struct ControlsPanel: View {
       }
   }
 }
+private struct RecordingBadge: View {
+  @ObservedObject var sync: MacSync
+  let entry: SessionHeader
+  let active: Bool
+  var body: some View {
+    if sync.enabled {
+      let badge = sync.badge(entry, active: active)
+      Image(systemName:badge.0).frame(width:20,height:16)
+        .foregroundStyle(badge.1 == "Sync failed" ? Color.orange : Color.secondary)
+        .accessibilityLabel(badge.1).help(badge.1)
+    }
+  }
+}
 struct SessionsPanel: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
@@ -105,7 +118,8 @@ struct SessionsPanel: View {
     } else {
       LazyVStack(spacing:12,pinnedViews:[.sectionHeaders]) {
         Section {
-          ForEach(studio.history) { entry in
+          let current = radio.activeArchive
+          ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
             HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
               get:{ checked.contains(entry.id) },
               set:{ on in
@@ -202,10 +216,14 @@ struct HistoryRow: View {
           Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden().accessibilityLabel("Select " + title)
         }
         VStack(alignment:.leading,spacing:4) {
-          Text(title).font(.headline).lineLimit(2).help(title)
+          HStack(spacing:5) {
+            RecordingBadge(sync:studio.sync,entry:entry,active:active)
+            Text(title).font(.headline).lineLimit(2).help(title)
+          }
           HStack(spacing:6) {
             Text(entry.timestamp)
-            if let length = entry.duration ?? loadedDuration { Text("· " + recordingTime(length)).monospacedDigit() }
+            if let length = entry.duration ?? loadedDuration { Text("· " + recordingTime(length)).monospacedDigit()
+              Text(length >= 3600 ? "h:mm:ss" : "mm:ss").font(.caption2).help("Duration in hours, minutes and seconds") }
           }.font(.callout).foregroundStyle(TileInk.secondary)
            .task(id:entry.revision) {
               if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
@@ -366,7 +384,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.24.7")
+        LabeledContent("Cuktech for macOS",value:"0.25.0")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

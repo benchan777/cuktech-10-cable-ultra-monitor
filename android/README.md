@@ -19,7 +19,7 @@ DSM **106** means timeout, **107** means another login interrupted the session, 
 
 ## Two-way NAS sync
 
-Android sync is opt-in. After a successful File Station test with **Remember connection**, open **☰ → Recording sync**, enter a fresh six-digit authenticator code and tap **Enable two-way sync**. A connection saved in 0.29 works without another test. The first sync exchanges all completed recordings in both directions, including merged and trimmed copies. Live recordings and their recovery segments wait until the recording finishes. Only use a folder whose writers you trust.
+Android sync is opt-in. After a successful File Station test with **Remember connection**, open **☰ → Recording sync**, enter a fresh six-digit authenticator code and tap **Enable two-way sync**. A connection saved in 0.29 works without another test. The first sync exchanges all completed recordings in both directions, including merged and trimmed copies. The current segment waits until it closes. Completed segments can upload and remain protected during recovery. Only use a folder whose writers you trust.
 
 **Delete in Cuktech to delete everywhere.** Deleting a synced recording queues deletion from the NAS and other devices using the same folder. Other devices apply the deletion on their next sync. This includes devices that were offline. Back up important recordings separately before testing. The NAS recycle bin may retain removed files. A missing file alone never tells Cuktech to delete local data. Manually removing a file in File Station can cause it to be uploaded again.
 
@@ -108,7 +108,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta5) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta6) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -166,3 +166,11 @@ The debug APK is in `build/outputs/apk/debug/`. For distribution, run `./gradlew
 Tests cover Standard BLE proof and CCM compatibility with the Mac client, altered and duplicate messages, field decoding, request encoding, energy accounting, saved recordings, USB battery expiry, report privacy, Recents behavior and simulated Compose interactions. They cannot confirm physical Bluetooth timing, phone-specific background restrictions or cable firmware behavior.
 
 The power field interpretation follows the macOS implementation, informed by [tsunglung/esphome-cuktech-ble](https://github.com/tsunglung/esphome-cuktech-ble) revision 00c0d8f.
+
+## Recording order, graph range and sync indicators
+
+The active recording stays at the top. Other recordings sort by start time, newest first. Ties put merged copies first and use the recording ID for stable ordering across devices. Durations use mm:ss below an hour and h:mm:ss thereafter.
+
+Select **All** in Monitor to follow the full current session on any graph. Select All again after zooming to restore the full range. Older points are progressively thinned above the 3,600-reading window. The overview preserves the start and flags interruptions, but can omit short peaks. Use saved recordings for detailed inspection. Reset starts a fresh graph.
+
+With NAS sync enabled, the icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.

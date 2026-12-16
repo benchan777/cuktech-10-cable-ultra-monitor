@@ -464,3 +464,35 @@ do {
   }
   print("PASS • saved recording names, reset and 12-hour timestamps")
 }
+
+do {
+  let origin = Date(timeIntervalSince1970: 1700000000)
+  var live = Session(window:true)
+  for i in 0..<30000 {
+    let t = origin.addingTimeInterval(Double(i))
+    var row = Sample.example(t,i)
+    row.interrupted = i == 123
+    live.add(row)
+    live.signals.append(SignalSample(time:t,dbm:-50,interrupted:i == 123))
+  }
+  for kind in GraphKind.allCases {
+    let plot = GraphWindow(live,kind,seconds:0)
+    precondition(plot.start == origin && plot.rows.first?.time == origin)
+    precondition(plot.rows.count <= 5648 && plot.rows.last?.segment == 1)
+    precondition(plot.rows.last?.time == live.samples.last?.time)
+    precondition(GraphWindow(live,kind,seconds:60).rows.count == 61)
+  }
+  precondition(GraphWindow(live,.energy,seconds:0).rows.last?.one == live.oneWh)
+  precondition(GraphWindow(Session(window:true),.power,seconds:0).rows.isEmpty)
+  func item(_ offset: Double, _ merged: Bool) -> SessionHeader {
+    var s = Session()
+    s.merged = merged
+    s.add(.example(origin.addingTimeInterval(offset),1))
+    return SessionHeader(s,bytes:1)
+  }
+  let a = item(0,false), b = item(0.0002,true), c = item(1200,false), d = item(0,false)
+  let expected = [c.id,b.id] + [a.id,d.id].sorted { $0.uuidString < $1.uuidString }
+  precondition([d,c,b,a].sorted(by:SessionHeader.before).map(\.id) == expected)
+  precondition(recordingTime(4296.7) == "1:11:36")
+  print("PASS • chronological ties, duration and bounded 30,000-reading overview with gaps")
+}

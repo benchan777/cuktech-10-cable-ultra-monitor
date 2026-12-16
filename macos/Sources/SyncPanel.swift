@@ -9,6 +9,10 @@ extension Studio: LocalLibrary {
     ids.formUnion(marker.dropFirst().compactMap(UUID.init(uuidString:)))
     return ids
   }
+  var sealedSegments:Set<UUID> {
+    let protected = protectedIDs
+    return Set(history.filter { protected.contains($0.id) && $0.count == 3600 && $0.id != radio?.activeArchive }.map(\.id))
+  }
   func locked(_ id: UUID) -> Bool { merging || protectedIDs.contains(id) }
   func title(_ id: UUID) -> String { recordingNames.name(id) ?? "" }
   func setTitle(_ text: String, _ id: UUID) {
@@ -21,7 +25,7 @@ extension Studio: LocalLibrary {
       io.async { [store] in c.resume(with: Result { try store.save(s) }) }
     }
     history.append(header)
-    history.sort { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+    history.sort(by: SessionHeader.before)
   }
   func erase(_ id: UUID) async throws {
     try checkedSync(!locked(id))
@@ -83,6 +87,19 @@ final class MacSync: ObservableObject {
   @Published var last: Date? { didSet { prefs.set(last, forKey: "nas.last") } }
   @Published var preview = ""
   @Published var pending = 0
+  @Published var transferring: UUID?
+  @Published var failed: UUID?
+  private var queued = false
+  func badge(_ entry: SessionHeader, active:Bool) -> (String,String) {
+    if active && (entry.count != 3600 || entry.id == studio?.radio?.activeArchive) {
+      return ("clock","Waiting for recording to finish")
+    }
+    if transferring == entry.id { return ("arrow.triangle.2.circlepath","Syncing") }
+    if failed == entry.id { return ("exclamationmark.icloud","Sync failed") }
+    if !ledger.pending(entry) { return ("checkmark.icloud","Synced") }
+    if testFailed && failed == nil && !busy { return ("exclamationmark.icloud","Sync failed") }
+    return ("icloud.and.arrow.up","Pending sync")
+  }
   weak var studio: Studio?
   let prefs = UserDefaults.standard
   var ledger: SyncLedger { SyncLedger(dest.identity) }
@@ -114,7 +131,9 @@ final class MacSync: ObservableObject {
     changed()
   }
   @MainActor func autoRun() {
-    guard automatic, enabled, trusted, !busy, studio?.merging == false else { return }
+    guard automatic, enabled, trusted else { return }
+    if busy { queued = true; return }
+    if studio?.merging == true { changed(); return }
     run()
   }
   func renamed(_ id: UUID) {
@@ -142,26 +161,28 @@ final class MacSync: ObservableObject {
       return
     }
     let state = ledger
-    let locked = studio.protectedIDs
+    let locked = studio.protectedIDs.subtracting(studio.sealedSegments)
     pending =
       studio.history.filter {
-        let id = $0.id.uuidString.lowercased()
-        return !locked.contains($0.id)
-          && (state.value("revision." + id) != $0.revision.uuidString
-            || state.number("dirty." + id) > 0)
+        !locked.contains($0.id) && state.pending($0)
       }.count + state.ids("delete.").filter { state.value("delete." + $0) == "pending" }.count
   }
   @MainActor func perform(_ work: @escaping @MainActor () async throws -> Void) {
     guard !busy else { return }
     testFailed = false
+    failed = nil
     busy = true
     status = "Connecting…"
     studio?.objectWillChange.send()
     Task {
       defer {
+        if testFailed { failed = transferring }
+        transferring = nil
         busy = false
         studio?.objectWillChange.send()
         refresh()
+        if queued && pending > 0 { changed() }
+        queued = false
       }
       do { try await work() } catch let error as Station.LoginFailure {
         testFailed = true
@@ -268,7 +289,7 @@ final class MacSync: ObservableObject {
           enabled = true
           studio.objectWillChange.send()
           status = "Syncing completed recordings…"
-          try await ledger.run(client, studio)
+          try await ledger.run(client, studio, sealed: studio.sealedSegments) { self.transferring = $0 }
           last = Date()
           status =
             trusted ? "Sync complete." : "Sync complete. DSM requires a new code for each sync."
@@ -297,6 +318,8 @@ final class MacSync: ObservableObject {
       automatic = false
       enabled = false
       pending = 0
+      failed = nil
+      testFailed = false
       status = "Sync off. Recordings kept."
     } catch { status = error.localizedDescription }
   }

@@ -94,7 +94,7 @@ final class Studio: ObservableObject {
   }
   private func publish(_ header:SessionHeader) {
     history.removeAll { $0.id == header.id }
-    history.insert(header,at:0)
+    history.insert(header,at:history.firstIndex { SessionHeader.before(header,$0) } ?? history.endIndex)
     sync.changed()
   }
 

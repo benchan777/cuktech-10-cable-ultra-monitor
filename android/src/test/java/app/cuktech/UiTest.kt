@@ -116,6 +116,8 @@ class UiTest {
         ui.onNodeWithText("Select all").performClick()
         ui.onNodeWithContentDescription("Delete").performClick()
         ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+        // The recording index refresh reads headers off the UI thread.
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Recordings · 0").fetchSemanticsNodes().size == 1 }
         ui.onNodeWithText("Recordings · 0").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Appearance").performScrollTo().performClick()
@@ -270,6 +272,9 @@ class UiTest {
         ui.onNodeWithText("40 s").assertIsDisplayed()
         ui.onNodeWithText("1m").performClick().assertIsSelected()
         ui.onNodeWithText("1 min").assertExists()
+        ui.onAllNodesWithText("All")[0].performClick().assertIsSelected()
+        ui.onNodeWithText("5m").performClick().assertIsSelected()
+        ui.onAllNodesWithText("All")[0].performClick().assertIsSelected()
         ui.runOnIdle { Assert.assertEquals(before, ui.activity.m.live.id) }
     }
 

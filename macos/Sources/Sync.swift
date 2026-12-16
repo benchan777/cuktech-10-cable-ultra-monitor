@@ -102,8 +102,13 @@ struct SyncLedger {
       String(
         max(Int64(Date().timeIntervalSince1970 * 1000), previous + 1, number("dirty." + id) + 1)))
   }
+  func pending(_ header:SessionHeader) -> Bool {
+    let id = header.id.uuidString.lowercased()
+    return value("revision." + id) != header.revision.uuidString || number("dirty." + id) > 0
+  }
   @MainActor func run(
-    _ remote: SyncFolder, _ local: LocalLibrary, now: Int64 = Int64(Date().timeIntervalSince1970)
+    _ remote: SyncFolder, _ local: LocalLibrary, now: Int64 = Int64(Date().timeIntervalSince1970),
+    sealed:Set<UUID> = [], progress:(UUID?) -> Void = { _ in }
   ) async throws {
     let names = try await remote.names()
     let indexes = names.filter(isIndex)
@@ -122,7 +127,9 @@ struct SyncLedger {
       uniqueKeysWithValues: local.history.map { ($0.id.uuidString.lowercased(), $0) })
     for id in Set(headers.keys).union(groups.keys).union(ids("delete.")) {
       try Task.checkCancellation()
-      guard let uuid = UUID(uuidString: id), !local.locked(uuid) else { continue }
+      guard let uuid = UUID(uuidString: id) else { continue }
+      let uploadOnly = sealed.contains(uuid) && headers[id] != nil
+      guard uploadOnly || !local.locked(uuid) else { continue }
       let files = groups[id] ?? []
       let base = prefix + id
       let tomb = base + ".deleted"
@@ -131,6 +138,8 @@ struct SyncLedger {
       {
         continue
       }
+      if uploadOnly && (files.contains(tomb) || archived.contains(id) || deleted(id)) { continue }
+      progress(uuid)
       if files.contains(tomb) || archived.contains(id) || deleted(id) {
         if files.contains(tomb) {
           _ = try await remote.verified(tomb)
@@ -173,7 +182,8 @@ struct SyncLedger {
               try checkedSync(
                 canonical == bytes, "Recording conflict. Local and NAS copies were preserved.")
             }
-          } else if !deleted(id) && !local.locked(uuid) {
+          } else {
+            guard !deleted(id), uploadOnly || !local.locked(uuid) else { continue }
             try await remote.publish(key, bytes)
           }
           save("key." + id, bin ?? key)
@@ -190,7 +200,7 @@ struct SyncLedger {
       } else {
         continue
       }
-      if deleted(id) || local.locked(uuid) { continue }
+      if uploadOnly || deleted(id) || local.locked(uuid) { continue }
       let latest = files.filter { $0.hasSuffix(".name") }.max()
       let text = local.title(uuid)
       if latest == nil && !text.isEmpty && number("dirty." + id) == 0 { renamed(id) }
@@ -220,6 +230,7 @@ struct SyncLedger {
         }
       }
     }
+    progress(nil)
     if !eligible.isEmpty || indexes.count > 1 {
       let data = archive(archived.union(eligible))
       let key = indexPrefix + data.fingerprint + ".idx"

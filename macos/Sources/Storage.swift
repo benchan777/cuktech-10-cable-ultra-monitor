@@ -42,6 +42,15 @@ struct SessionHeader: Codable, Identifiable {
   let bytes: Int
   var wattHours: Double { oneWh + twoWh }
 
+  // Match the millisecond precision of the shared NAS format.
+  static func before(_ a:Self, _ b:Self) -> Bool {
+    let left = ((a.start ?? .distantPast).timeIntervalSince1970 * 1000).rounded()
+    let right = ((b.start ?? .distantPast).timeIntervalSince1970 * 1000).rounded()
+    if left != right { return left > right }
+    if (a.merged == true) != (b.merged == true) { return a.merged == true }
+    return a.id.uuidString < b.id.uuidString
+  }
+
   init(_ session: Session, bytes: Int) {
     duration = session.duration
     id = session.id
@@ -123,7 +132,7 @@ struct SessionStore: Sendable {
         let item = try header(handle)
         guard file.lastPathComponent == path(item.id).lastPathComponent else { throw Failure.corrupt }
         return item
-      }.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+      }.sorted(by:SessionHeader.before)
   }
 
   func save(_ session:Session) throws -> SessionHeader { try write(session,to:path(session.id)) }
