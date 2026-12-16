@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.30
+
+The recording viewer’s **Auto** scale helps keep small power and current fluctuations in perspective. Power spans at least 2 W and current at least 0.2 A. Each minimum grows to 20% of the average reading in the visible time window when that is larger. Shared power axes use the largest visible trace average.
+
+Fit all, Zero-based, manual limits, the live Monitor graph and exported readings are unchanged.
+
 ## 0.26.29
 
 - **Both** opens single-output sessions with the active port’s power and energy. Dual-output sessions show both power traces and Combined. Idle recordings show an empty state.

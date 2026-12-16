@@ -4,7 +4,42 @@
 
 #define HEADER "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct\n"
 #define ROW "cable,2026-01-01T00:00:01Z,15,1,15,9,2,18,33,,,,"
+static void adaptiveRanges(void){
+    KMRow rows[5]={0};
+    KMGraph g={.rows=rows,.count=5,.minSpan=1000};
+    double amps[]={.05,.05,5,NAN,5};
+    for(int i=0;i<5;i++){
+        rows[i].ms=1000*i;
+        rows[i].value[1]=amps[i];
+        rows[i].value[2]=20*amps[i];
+        rows[i].value[3]=21;
+    }
+    kmReset(&g);
+    g.span=1000;
+    KMChart c=kmViewerChart(&g,6,KMScaleAuto,760,580,2);
+    assert(c.axis[1].high-c.axis[1].low>=.2 && c.axis[1].low>=0);
+    assert(c.axis[2].high-c.axis[2].low>=2 && c.axis[2].low>=0);
+    g.start=2000;g.span=2000;
+    c=kmViewerChart(&g,6,KMScaleAuto,760,580,2);
+    assert(kmMeanMagnitude(&g,2,c.first,c.last)==100);
+    assert(c.axis[1].high-c.axis[1].low>=1);
+    assert(c.axis[2].high-c.axis[2].low>=20);
+    KMLimits limits[6]={0};
+    limits[2]=(KMLimits){99,101};
+    kmApplyLimits(&c,&g,limits);
+    assert(c.axis[2].low==99 && c.axis[2].high==101);
+    c=kmViewerChart(&g,4,KMScaleFit,760,580,2);
+    assert(c.axis[2].high-c.axis[2].low<20);
+    c=kmViewerChart(&g,6,KMScaleZero,760,580,2);
+    assert(c.axis[1].low==0 && c.axis[2].low==0);
+    for(int i=0;i<5;i++)rows[i].value[0]=20;
+    c=kmViewerChart(&g,9,KMScaleAuto,760,580,1);
+    assert(c.axis[0].low==c.axis[3].low && c.axis[0].high==c.axis[3].high);
+    assert(c.axis[0].high-c.axis[0].low>=4.2);
+}
+
 int main(void){
+    adaptiveRanges();
     KMGraph g={0};int line;
     const char *csv=HEADER
         "cable,2026-01-01T00:00:00Z,0,0,0,0,0,0,0,20,0,0,0,start,1,1,0,0,,\n"

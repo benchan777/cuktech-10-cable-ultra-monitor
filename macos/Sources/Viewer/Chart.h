@@ -266,14 +266,43 @@ static unsigned kmPlotMask(int page,unsigned shown,int duplicate) {
     return shown & ~(1u<<(page==1?2:page==4?3:5));
 }
 
+static double kmMeanMagnitude(const KMGraph *g,int col,int first,int last) {
+    double sum=0;
+    int count=0;
+    for(int i=first;i<=last;i++){
+        double value=g->rows[i].value[col];
+        if(isfinite(value)){sum+=value;count++;}
+    }
+    return count?fabs(sum/count):0;
+}
+
+// Expand tick bounds only. Preserve the original focus for clipping and inspection.
+static KMAxis kmMinimumSpan(KMAxis axis,double minimum,int divisions) {
+    KMScale f=axis.focus;
+    if(f.high-f.low>=minimum)return axis;
+    double low=(f.low+f.high-minimum)*.5;
+    if(f.low>=0)low=fmax(0,low);
+    return kmTicks(low,low+minimum,-1,divisions,0,f);
+}
+
 static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int mode,double w,double h,int page) {
     int full=mode!=KMScaleAuto;
     KMChart c=kmChart(g,shown,full,w,h);
+    unsigned power=kmWatts(page)&shown;
+    int sharedPower=(power&(power-1))!=0;
+    double wattsMinimum=2;
     for(int k=0;k<c.count;k++){
         int col=c.column[k];
         KMAxis a=c.axis[col];
         if(mode==KMScaleZero){
             c.axis[col]=kmTicks(fmin(0,a.low),fmax(0,a.high),-1,c.divisions,0,a.focus);
+        }else if(!full && (power&(1u<<col))){
+            // Every selected power trace must fit its own adaptive minimum.
+            wattsMinimum=fmax(wattsMinimum,.2*kmMeanMagnitude(g,col,c.first,c.last));
+            if(!sharedPower)c.axis[col]=kmMinimumSpan(a,wattsMinimum,c.divisions);
+        }else if(!full && page!=1 && col==1){
+            double ampsMinimum=fmax(.2,.2*kmMeanMagnitude(g,col,c.first,c.last));
+            c.axis[col]=kmMinimumSpan(a,ampsMinimum,c.divisions);
         }else if(!full && page!=1 && col==0 && a.high-a.low<.5){
             // Avoid visually amplifying millivolt fluctuations.
             double low=(a.focus.low+a.focus.high)*.5-.25;
@@ -281,8 +310,7 @@ static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int mode,double w,d
             c.axis[col]=kmTicks(low,low+.5,col,c.divisions,shown,a.focus);
         }
     }
-    unsigned power=kmWatts(page)&shown;
-    if(!(power&(power-1)))return c;
+    if(!sharedPower)return c;
     double lo=INFINITY,hi=-INFINITY;
     for(int col=0;col<6;col++)if(power&(1u<<col)){
         KMScale f=c.axis[col].focus;
@@ -298,6 +326,7 @@ static KMChart kmViewerChart(const KMGraph *g,unsigned shown,int mode,double w,d
     if(!isfinite(lo)){lo=0;hi=1;}
     if(mode==KMScaleZero){lo=fmin(0,lo);hi=fmax(0,hi);}
     KMAxis shared=kmTicks(lo,hi,-1,c.divisions,0,(KMScale){lo,hi,0,0});
+    if(!full)shared=kmMinimumSpan(shared,wattsMinimum,c.divisions);
     for(int col=0;col<6;col++)if(power&(1u<<col))c.axis[col]=shared;
     // A previously clipped point may now fit the wider common scale.
     c.clipped=0;
