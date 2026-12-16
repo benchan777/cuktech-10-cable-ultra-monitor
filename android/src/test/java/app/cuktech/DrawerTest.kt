@@ -77,6 +77,35 @@ class DrawerTest {
     }
 
     @Test
+    fun inlineLiveGraphRanges() = checkLiveGraphHeader(true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h720dp-xhdpi")
+    fun compactLiveGraphRanges() = checkLiveGraphHeader(false)
+
+    private fun checkLiveGraphHeader(inline: Boolean) {
+        ui.onNodeWithText("Explore demo").performClick()
+        val type = ui.onNodeWithContentDescription("Graph type")
+        val collapse = ui.onNodeWithContentDescription("Collapse live graph")
+        ui.onNodeWithText("1m").performScrollTo()
+        val typeBounds = type.fetchSemanticsNode().boundsInRoot
+        val arrowBounds = collapse.fetchSemanticsNode().boundsInRoot
+        val ranges = listOf("1m", "5m", "15m", "All").map {
+            ui.onAllNodesWithText(it)[0].fetchSemanticsNode().boundsInRoot
+        }
+        Assert.assertTrue(ranges.zipWithNext().all { (a, b) -> a.right <= b.left })
+        if (inline) {
+            Assert.assertTrue(typeBounds.right <= ranges.first().left)
+            Assert.assertTrue(ranges.last().right <= arrowBounds.left)
+            ranges.forEach { Assert.assertEquals(typeBounds.center.y, it.center.y, 1f) }
+            save("inline-graph")
+        } else Assert.assertTrue(ranges.first().top >= typeBounds.bottom)
+        ui.onNodeWithText("15m").performClick().assertIsSelected()
+        collapse.performClick()
+        ui.onNodeWithText("15m").assertDoesNotExist()
+    }
+
+    @Test
     fun savedSyncControls() {
         val vm = ui.activity.nas
         val sync = vm.sync

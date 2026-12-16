@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
@@ -597,6 +598,29 @@ private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", 
 
 private const val GRAPH_EXPANDED = "liveGraphExpanded"
 
+// Measure the actual controls so changing font size or graph type never clips a preset.
+@Composable
+private fun LiveGraphHeader(
+    selector: @Composable () -> Unit,
+    presets: @Composable () -> Unit,
+    collapse: @Composable () -> Unit,
+) {
+    Layout(content = { selector(); presets(); collapse() }, modifier = full) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val (type, ranges, arrow) = children.map { it.measure(loose) }
+        val width = constraints.maxWidth
+        val space = width - type.width - ranges.width - arrow.width
+        val inline = space >= 8.dp.roundToPx()
+        val rowHeight = maxOf(type.height, arrow.height, if (inline) ranges.height else 0)
+        layout(width, rowHeight + if (inline) 0 else ranges.height) {
+            type.placeRelative(0, (rowHeight - type.height) / 2)
+            arrow.placeRelative(width - arrow.width, (rowHeight - arrow.height) / 2)
+            if (inline) ranges.placeRelative(type.width + space / 2, (rowHeight - ranges.height) / 2)
+            else ranges.placeRelative(0, rowHeight)
+        }
+    }
+}
+
 @Composable
 private fun RecordingBadge(rec: Recording) {
     val m = model()
@@ -772,7 +796,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                     options.forEach { minutes ->
                         val picked = seconds == minutes * 60
                         Box(
-                            Modifier.widthIn(min = 52.dp)
+                            Modifier.widthIn(min = if (history) 52.dp else 48.dp)
                                 .heightIn(min = 36.dp)
                                 .clip(CircleShape)
                                 .background(
@@ -805,26 +829,16 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 }
             }
         }
-        BoxWithConstraints(full) {
-            val collapse: @Composable () -> Unit = {
-                if (!history)
-                    IconButton({ m.set(GRAPH_EXPANDED, false) }) {
-                        Icon(Icons.Default.KeyboardArrowUp, "Collapse live graph")
-                    }
-            }
-            if (narrow || maxWidth < 380.dp)
-                Column {
-                    Row(
-                        full,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        selector()
-                        collapse()
-                    }
-                    presets()
+        if (!history) {
+            LiveGraphHeader(selector, presets) {
+                IconButton({ m.set(GRAPH_EXPANDED, false) }) {
+                    Icon(Icons.Default.KeyboardArrowUp, "Collapse live graph")
                 }
-            else
+            }
+        } else BoxWithConstraints(full) {
+            if (narrow || maxWidth < 380.dp) {
+                Column { selector(); presets() }
+            } else {
                 Row(
                     full,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -832,8 +846,8 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                 ) {
                     selector()
                     presets()
-                    collapse()
                 }
+            }
         }
         Row(full, verticalAlignment = Alignment.CenterVertically) {
             if (!history) {
