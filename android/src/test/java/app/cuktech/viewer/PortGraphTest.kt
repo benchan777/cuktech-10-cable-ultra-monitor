@@ -57,4 +57,37 @@ class PortGraphTest {
         assertEquals(20.0, g.smoothed(2, 0), 0.0)
         assertEquals(12.0, g.rows[1].values[0], 0.0)
     }
+
+    @Test
+    fun adaptivePowerAndCurrentUseVisibleFiniteSamplesOnly() {
+        val rows = listOf(0.1, 0.2, 5.0, Double.NaN, 5.0).mapIndexed { i, amps ->
+            Reading(i * 1000L, emptyList(), doubleArrayOf(12.0, amps, amps * 20, 0.0, 0.0, 0.0))
+        }
+        val data = GraphData("adaptive", rows)
+        fun check(range: IntRange, amps: Double, watts: Double) {
+            for (band in data.bands(range, 6).items) {
+                val minimum = if (band.metric.unit == "A") amps else watts
+                val axis = band.axis(6, false, 8)
+                assertTrue(axis.top - axis.bottom >= minimum)
+                assertTrue(axis.bottom >= 0)
+                val zero = band.axis(6, true, 8, true)
+                assertEquals(0.0, zero.bottom, 0.0)
+                val custom = band.copy(fixed = true, focus = GraphScale(1.0, 1.01, 0, 0))
+                assertEquals(1.01, custom.axis(6, false, 8).top, 0.0)
+            }
+        }
+        check(0..0, .2, 2.0)
+        check(2..4, 1.0, 20.0)
+        val high = data.bands(2..4, 4).items.single()
+        assertEquals(100.0, high.meanMagnitude, 0.0)
+        val fit = high.axis(4, true, 8)
+        assertTrue(fit.top - fit.bottom < 20)
+        val g = graph(20.0 to 0.0, 21.0 to 0.0)
+        val shared = g.sharedPower(g.bands(0..1, 9), 0..1).items
+        assertTrue(shared.all { it.meanMagnitude == 21.5 })
+        val axes = shared.map { it.axis(9, false, 8) }
+        assertEquals(axes.first().bottom, axes.last().bottom, 0.0)
+        assertEquals(axes.first().top, axes.last().top, 0.0)
+        assertTrue(axes.first().top - axes.first().bottom >= 4.3)
+    }
 }

@@ -45,6 +45,7 @@ data class Band(
     val high: Double,
     val focus: GraphScale,
     val fixed: Boolean = false,
+    val meanMagnitude: Double = 0.0,
 )
 
 class Bands(val items: List<Band>, val clipped: Int)
@@ -68,10 +69,14 @@ fun GraphData.bands(visible: IntRange, mask: Int): Bands {
                 // Reuse one buffer across traces. Partitioning preserves the extrema
                 // at the ends, but clipping must use the original sample order.
                 val values = scratch
+                var sum = 0.0
                 var n = 0
                 for (i in visible) {
                     val x = rows[i].values[m.column]
-                    if (x.isFinite()) values[n++] = x
+                    if (x.isFinite()) {
+                        values[n++] = x
+                        sum += x
+                    }
                 }
                 if (n == 0) return@map Band(m, 0.0, 1.0, GraphScale(0.0, 1.0, 0, 0))
                 val sorted = if (n == values.size) values else values.copyOf(n)
@@ -81,7 +86,7 @@ fun GraphData.bands(visible: IntRange, mask: Int): Bands {
                         val v = rows[visible.first + i].values[m.column]
                         if (v < scale.low || v > scale.high) outside[i] = true
                     }
-                Band(m, sorted.first(), sorted.last(), scale)
+                Band(m, sorted.first(), sorted.last(), scale, meanMagnitude = abs(sum / n))
             }
     return Bands(bands, outside.count { it })
 }
@@ -158,9 +163,16 @@ fun Band.axis(mask: Int, full: Boolean, divisions: Int, zero: Boolean = false): 
         lo = min(0.0, lo)
         hi = max(0.0, hi)
     }
-    if (!full && metric.unit == "V" && hi - lo < .5) {
-        lo = max(if (lo >= 0) 0.0 else Double.NEGATIVE_INFINITY, (lo + hi) / 2 - .25)
-        hi = lo + .5
+    // Expand the display only. Raw extrema and off-scale counts stay intact.
+    val minimum = when (metric.unit) {
+        "V" -> .5
+        "W" -> max(2.0, .2 * meanMagnitude)
+        "A" -> max(.2, .2 * meanMagnitude)
+        else -> 0.0
+    }
+    if (!full && !zero && hi - lo < minimum) {
+        lo = max(if (lo >= 0) 0.0 else Double.NEGATIVE_INFINITY, (lo + hi) / 2 - minimum / 2)
+        hi = lo + minimum
     }
     val nonnegative = lo >= 0
     if (hi - lo < max(1e-18, abs(lo) * 1e-13)) {
@@ -284,6 +296,8 @@ internal fun GraphData.sharedPower(source: Bands, visible: IntRange): Bands {
     if (watts.size < 2) return source
     val valid = watts.filter { b -> visible.any { rows[it].values[b.metric.column].isFinite() } }
     if (valid.isEmpty()) return source
+    // A shared axis must satisfy the minimum of every visible wattage trace.
+    val mean = valid.maxOf { it.meanMagnitude }
     val low = valid.minOf { it.low }
     val high = valid.maxOf { it.high }
     val lo = valid.minOf { it.focus.low }
@@ -302,7 +316,9 @@ internal fun GraphData.sharedPower(source: Bands, visible: IntRange): Bands {
                     if (v < l) below++ else if (v > h) above++ else continue
                     clipped[i - visible.first] = true
                 }
-            if (power) b.copy(low = low, high = high, focus = GraphScale(l, h, below, above)) else b
+            if (power)
+                b.copy(low = low, high = high, focus = GraphScale(l, h, below, above), meanMagnitude = mean)
+            else b
         }
     return Bands(items, clipped.count { it })
 }
