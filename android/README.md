@@ -1,6 +1,6 @@
 # Cuktech for Android
 
-A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Extended background recording still needs an overnight test on a physical phone.
+A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Overnight background recording passed a real-world test on an Android phone.
 
 ## Synology File Station connection test
 
