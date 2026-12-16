@@ -73,6 +73,8 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Merge sessions
 
+You can now rename a recording while it is in progress. Long-press a locked card to edit its name directly, or expand it and tap **Rename**. Long-pressing a completed recording still starts selection. Clear the name and save to restore the automatic title. Renaming leaves measurements untouched. The lock still prevents deletion, merging and trimming. With automatic NAS sync enabled, the name syncs once the recording is eligible.
+
 In **Recordings**, long-press one completed recording and tap the pencil to rename it. Edit the title below the selection bar without expanding the recording. Selecting two or more replaces **Rename** with **Merge**. The trash icon still opens a delete confirmation. On narrow screens, the overflow menu holds Select all and Merge. You can also expand a recording and tap **Rename**. Enter a name and choose **Save**. To restore the automatic title, clear the name and save again. Names appear in the list and graph viewer and sync when two-way NAS sync is enabled. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 In **Recordings**, tap **Select** or long-press a completed recording. Select two or more recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
@@ -81,7 +83,7 @@ Recordings are ordered by time. A shared reading at an automatic segment boundar
 
 CSV keeps the original UTC timestamps. When gaps are removed, the two samples at a join share an elapsed time and the second has an `excluded` interval. The updated viewer separates their plot positions by one millisecond so you can inspect both readings. The new recording has a continuous cumulative energy total for each output and includes the original measurements, device IDs, battery levels and Bluetooth readings. Export CSV includes the electrical readings and interval status.
 
-Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
+Choose either cable or demo recordings with power readings. Active recordings and earlier segments of an active session stay locked for merging, trimming and deletion. Overlaps and backwards clock changes are rejected. To bound memory use, each merge accepts up to 100,000 power and Bluetooth samples combined.
 
 ## Monitor
 
@@ -110,7 +112,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta8) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta9) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

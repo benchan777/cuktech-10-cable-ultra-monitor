@@ -231,8 +231,10 @@ final class FolderMock: SyncFolder {
       print("PASS • locked and completed segments, upload status, title clearing and destination isolation")
     }
     try await a.install(s)
-    a.setTitle("iPad ⚡", s.id)
     a.active = true
+    a.setTitle("iPad ⚡", s.id)
+    x.renamed(s.id.uuidString.lowercased())
+    precondition(a.title(s.id) == "iPad ⚡" && x.pending(a.history[0]))
     try await x.run(remote, a)
     precondition(remote.files.isEmpty)
     a.active = false

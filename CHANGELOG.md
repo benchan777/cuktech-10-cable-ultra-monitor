@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.13
+
+You can now rename a recording while it is in progress. Click the pencil beside the title or right-click the card and choose **Rename**. Clear the name and save to restore the automatic title.
+
+Renaming leaves measurements untouched. The lock still prevents deletion, merging and trimming. With automatic NAS sync enabled, the name syncs once the recording is eligible.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.12. Apple has not notarized this build.
+
 ## 0.26.12
 
 Active and saved cards in Recordings now use the same columns for sample counts, sparklines, combined energy, graph controls and CSV export. The green Recording indicator sits directly above the sample count, and a lock replaces the checkbox while recording.

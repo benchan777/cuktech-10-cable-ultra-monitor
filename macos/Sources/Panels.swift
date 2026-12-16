@@ -275,7 +275,7 @@ struct SessionsPanel<Notices: View>: View {
     }
     .onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
     .sheet(item:$renameTarget) { entry in
-      RenamePanel(entry:entry,automatic:entry.title(radio.names),active:!allowed.contains(entry.id))
+      RenamePanel(entry:entry,automatic:entry.title(radio.names))
     }
     .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
       Button("Delete",role:.destructive) {
@@ -331,18 +331,16 @@ struct HistoryRow: View {
               HStack(spacing:5) {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
                 Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title)
-                if !active {
-                  Button { renaming = true } label: {
-                    Image(systemName:"pencil")
-                      .font(.system(size:12,weight:.medium))
-                      .foregroundStyle(TileInk.secondary)
-                      .frame(width:22,height:titleHeight)
-                      .contentShape(Rectangle())
-                  }
-                  .buttonStyle(.plain).fixedSize()
-                  .help("Rename recording").accessibilityLabel("Rename recording")
-                  .disabled(studio.merging)
+                Button { renaming = true } label: {
+                  Image(systemName:"pencil")
+                    .font(.system(size:12,weight:.medium))
+                    .foregroundStyle(TileInk.secondary)
+                    .frame(width:22,height:titleHeight)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).fixedSize()
+                .help("Rename recording").accessibilityLabel("Rename recording")
+                .disabled(studio.merging)
               }.frame(minHeight:titleHeight)
               HStack(spacing:6) {
                 Text(entry.timestamp)
@@ -439,14 +437,14 @@ struct HistoryRow: View {
     .task(id:entry.revision) { await studio.refreshPreview(entry) }
     .onTapGesture(count:2) { expanded.toggle() }
     .contextMenu {
+      Button("Rename…") { renaming = true }.disabled(studio.merging)
       if !active {
-        Button("Rename…") { renaming = true }
         Button("Merge Selected…",action:merge).disabled(!canMerge)
         Divider()
         Button(selected ? "Delete Selected…" : "Delete Recording…",role:.destructive,action:contextDelete)
       }
     }
-    .sheet(isPresented:$renaming) { RenamePanel(entry:entry,automatic:automatic,active:active) }
+    .sheet(isPresented:$renaming) { RenamePanel(entry:entry,automatic:automatic) }
   }
 }
 private struct RenamePanel:View {
@@ -454,7 +452,6 @@ private struct RenamePanel:View {
   @Environment(\.dismiss) private var dismiss
   let entry:SessionHeader
   let automatic:String
-  let active:Bool
   @State private var draft = ""
   var body:some View {
       let custom = studio.recordingNames.name(entry.id)
@@ -470,7 +467,7 @@ private struct RenamePanel:View {
             studio.renameRecording(entry.id,to:draft)
             dismiss()
           }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
-           .disabled(active || draft.trimmingCharacters(in:.whitespacesAndNewlines) == (custom ?? ""))
+           .disabled(studio.merging || !studio.history.contains { $0.id == entry.id } || draft.trimmingCharacters(in:.whitespacesAndNewlines) == (custom ?? ""))
         }
       }.padding(24).frame(width:420).onAppear { draft = custom ?? "" }
   }
@@ -545,7 +542,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.12")
+        LabeledContent("Cuktech for macOS",value:"0.26.13")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

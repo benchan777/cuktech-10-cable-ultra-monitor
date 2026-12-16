@@ -292,6 +292,47 @@ class UiTest {
     }
 
     @Test
+    fun renameActiveRecording() {
+        val m = ui.activity.m
+        val port = Port(5.0, 1.0)
+        val active = m.segment
+        fun append(t: Long) {
+            active.add(Row(1700000000000L + t, t, port, port, null))
+            Assert.assertTrue(m.save())
+        }
+        ui.runOnIdle {
+            m.radio.running = true
+            append(0)
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val card = ui.onNodeWithContentDescription("Expand session")
+        card.performTouchInput { longClick() }
+        ui.onNodeWithContentDescription("Delete").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Merge").assertDoesNotExist()
+        val editor = ui.onNode(hasSetTextAction() and hasText("Recording name"))
+        editor.performTextReplacement("  Overnight test  ")
+        ui.runOnIdle { append(1000) }
+        ui.onNodeWithText("Save").performClick()
+        ui.onNodeWithText("Overnight test").assertExists()
+        card.performClick()
+        ui.onNodeWithText("Trim idle time").assertDoesNotExist()
+        ui.onNodeWithText("Rename").performScrollTo().performClick()
+        editor.performTextReplacement("Discard")
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle {
+            append(2000)
+            Assert.assertTrue(m.radio.running)
+            m.radio.stop()
+            Assert.assertEquals("Overnight test", m.recordingName(active.id))
+            Assert.assertEquals(3, m.load(m.history().single()).rows.size)
+        }
+    }
+
+    @Test
     fun activeGraphSnapshot() {
         val m = ui.activity.m
         val port = Port(10.0, 1.0)

@@ -124,7 +124,7 @@ fun History(scroll: LazyListState) {
                     }
                 }
                 TextButton({ host.openCsv() }) { Text("Open CSV") }
-                if (eligible.isNotEmpty()) TextButton({ prompt = false; selecting = true }) { Text("Select") }
+                if (eligible.isNotEmpty()) TextButton({ prompt = false; renameId = null; selecting = true }) { Text("Select") }
             }
         } else {
             val editing = renameId != null && selected.singleOrNull() == renameId
@@ -309,7 +309,8 @@ fun History(scroll: LazyListState) {
                                             if (selecting) !protected && !m.merging
                                             else rec != null,
                                         onLongClick =
-                                            if (protected || m.merging) null
+                                            if (m.merging || selecting && protected) null
+                                            else if (protected) ({ renameId = id })
                                             else {
                                                 {
                                                     renameId = null
@@ -317,7 +318,7 @@ fun History(scroll: LazyListState) {
                                                     chosen = chosen + id
                                                 }
                                             },
-                                        onLongClickLabel = "Select recording",
+                                        onLongClickLabel = if (protected) "Rename recording" else "Select recording",
                                         onClickLabel =
                                             if (selecting) "Toggle selection"
                                             else if (open) "Collapse session" else "Expand session",
@@ -485,6 +486,13 @@ fun History(scroll: LazyListState) {
                                 }
                             }
                         }
+                        // Keep the editor keyed to this ID even if a checkpoint or rollover
+                        // changes the card from active to saved while the user is typing.
+                        if (!selecting && renameId == id) {
+                            Column(full.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                                RenameEditor(id, automatic, { renameId = null }, { renameId = null })
+                            }
+                        }
                         if (!selecting && open && rec != null) {
                             val detail by produceState<Recording?>(null, id, active) {
                                 if (!active) value = withContext(Dispatchers.IO) {
@@ -506,18 +514,11 @@ fun History(scroll: LazyListState) {
                                         if (custom.isNotBlank()) Small(automatic)
                                         Small(recordingTimeLabel(time, seconds = true))
                                     }
-                                    if (!protected && renameId != id)
+                                    if (renameId != id)
                                         TextButton({ renameId = id }, enabled = !m.merging) {
                                             Text("Rename")
                                         }
                                 }
-                                if (!protected && renameId == id)
-                                    RenameEditor(
-                                        id,
-                                        automatic,
-                                        { renameId = null },
-                                        { renameId = null },
-                                    )
                                 Chart(recording, history = true)
                                 Stats(recording)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
