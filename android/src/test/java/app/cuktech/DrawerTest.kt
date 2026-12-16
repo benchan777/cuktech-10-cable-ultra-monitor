@@ -68,6 +68,56 @@ class DrawerTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h720dp-xhdpi")
+    fun compactEnergyLabelPreservesExpansion() {
+        ui.runOnIdle { ui.activity.m.set("group.Session energy", true) }
+        ui.onNodeWithText("Explore demo").performClick()
+        ui.onAllNodesWithText("Combined session energy")[0].assertIsDisplayed()
+        ui.onNodeWithText("Live · 5 s average").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun savedSyncControls() {
+        val vm = ui.activity.nas
+        val sync = vm.sync
+        ui.runOnIdle {
+            val dest = NasTarget("192.0.2.1", "5001", "alex", "/home/Recordings", "")
+            vm.edit(dest)
+            NasModel::class.java.getDeclaredMethod("setSaved", NasTarget::class.java)
+                .apply { isAccessible = true }.invoke(vm, dest)
+            fun setFlag(key: String, value: Boolean) {
+                SyncController::class.java.getDeclaredMethod(key, Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }.invoke(sync, value)
+            }
+            Assert.assertEquals("Sync off", sync.summaryLabel())
+            setFlag("setEnabled", true)
+            Assert.assertEquals("Sign-in required", sync.summaryLabel())
+            setFlag("setTrusted", true)
+            SyncController::class.java.getDeclaredMethod("setLast", Long::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(sync, now())
+            Assert.assertEquals("Up to date", sync.summaryLabel())
+        }
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Recording sync").performScrollTo().performClick()
+        ui.onNodeWithText("Up to date").assertIsDisplayed()
+        ui.onNodeWithText("Last synced · Today at", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Sync complete").assertDoesNotExist()
+        ui.onNodeWithText("alex").assertDoesNotExist()
+        save("sync-enabled")
+        ui.onNodeWithText("Connection details").performClick()
+        ui.onNodeWithText("alex").assertIsDisplayed()
+        ui.onNodeWithText("/home/Recordings").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Sync intervals").performScrollTo().performClick()
+        ui.onNodeWithText("60 seconds", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("OK").performClick()
+        ui.onNodeWithContentDescription("Connection options").performClick()
+        ui.onNodeWithText("Forget connection…").performClick()
+        ui.onNodeWithText("Forget connection?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle { Assert.assertTrue(vm.hasSaved && sync.enabled) }
+    }
+
+    @Test
     fun nasTestIsOptIn() {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Recording sync").performScrollTo().performClick()

@@ -703,13 +703,19 @@ private fun activitySummary(m: Monitor): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsDetail(page: SettingsPage, back: () -> Unit) {
+fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = back)
     Scaffold(
         modifier = Modifier.fillMaxSize().semantics { paneTitle = page.title },
         topBar = {
             TopAppBar(
-                title = { Text(page.title) },
+                title = { Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                actions = {
+                    if (page == SettingsPage.Sync) {
+                        NasMenu(LocalHost.current.nas)
+                        IconButton(close) { Icon(Icons.Default.Close, "Close settings") }
+                    }
+                },
                 navigationIcon = {
                     IconButton(back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to settings")
@@ -795,17 +801,11 @@ fun Preferences(navigate: (SettingsPage) -> Unit) {
     ) {}
     val nas = host.nas
     val sync = nas.sync
-    val summary =
-        when {
-            sync.busy -> "Syncing…"
-            sync.enabled && !sync.trusted -> "Verification needed"
-            sync.enabled && sync.status.isNotBlank() && sync.status != "Sync complete" ->
-                "Sync needs attention"
-            sync.enabled && sync.pending > 0 -> "${sync.pending} pending"
-            sync.enabled && sync.last > 0 -> "Synced ${date(sync.last,"MMM d · h:mm a")}"
-            nas.hasSaved -> "Saved connection"
-            else -> "Set up Synology NAS"
-        }
+    val summary = when {
+        sync.enabled -> sync.summaryLabel()
+        nas.hasSaved -> "Sync off"
+        else -> "Set up Synology NAS"
+    }
     PreferenceGroup(
         "Recording sync",
         R.drawable.settings_nas,

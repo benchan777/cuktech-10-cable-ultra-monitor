@@ -347,9 +347,9 @@ fun Toggle(
 }
 
 @Composable
-fun Group(label: String, initial: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun Group(label: String, initial: Boolean = false, preference: String = label, content: @Composable ColumnScope.() -> Unit) {
     val m = model()
-    val open = m.pref("group.$label", initial)
+    val open = m.pref("group.$preference", initial)
     Surface(
         shape = RoundedCornerShape(20.dp),
         modifier = full,
@@ -359,7 +359,7 @@ fun Group(label: String, initial: Boolean = false, content: @Composable ColumnSc
             Row(
                 full
                     .heightIn(min = 52.dp)
-                    .clickable { m.set("group.$label", !open) }
+                    .clickable { m.set("group.$preference", !open) }
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -743,7 +743,7 @@ fun Home() {
                 }
             }
         }
-        detail?.let { page -> SettingsDetail(page) { detail = null } }
+        detail?.let { page -> SettingsDetail(page, close = { scope.launch { drawer.close(); detail = null } }) { detail = null } }
     }
 }
 

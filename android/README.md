@@ -19,6 +19,8 @@ DSM **106** means timeout, **107** means another login interrupted the session, 
 
 ## Two-way NAS sync
 
+Recording sync now shows status and the last successful sync together. Expand Connection details to view the server, folder and account. Tap the info icon for sync intervals. Forget connection is in the overflow menu and requires confirmation.
+
 Android sync is opt-in. After a successful File Station test with **Remember connection**, open **☰ → Recording sync**, enter a fresh six-digit authenticator code and tap **Enable two-way sync**. A connection saved in 0.29 works without another test. The first sync exchanges all completed recordings in both directions, including merged and trimmed copies. The current segment waits until it closes. Completed segments can upload and remain protected during recovery. Only use a folder whose writers you trust.
 
 **Delete in Cuktech to delete everywhere.** Deleting a synced recording queues deletion from the NAS and other devices using the same folder. Other devices apply the deletion on their next sync. This includes devices that were offline. Back up important recordings separately before testing. The NAS recycle bin may retain removed files. A missing file alone never tells Cuktech to delete local data. Manually removing a file in File Station can cause it to be uploaded again.
@@ -87,9 +89,9 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Latest** or double-tap to return to live readings. Changing the metric or time range also releases the hold.
 
-The monitor uses cyan for combined power, purple for session energy, blue for input power, green for input voltage and amber for input current.
+The monitor uses cyan for combined power, purple for combined session energy, blue for input power, green for input voltage and amber for input current.
 
-Session energy separates five-second readings, session totals and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
+Combined session energy separates five-second readings, session totals and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
 
 Voltage sits on the left and current on the right in all three electrical rows. All four wattage readings align with their labels. The smaller W matches the port color on OUT1 and OUT2. Live values use tabular digits and reserved columns. The connection button shows Waiting, Connected or Stale. Tap it to check the last reading. Long names are shortened on the dashboard and remain editable by tapping the card. Graph inspection keeps the control row in place.
 
@@ -104,13 +106,13 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 - Tap **Connected** for authentication status, signal, last reading, **Refresh power** and **Disconnect**. A stale label appears after 15 seconds without a fresh output sample.
 - The summary highlights combined watts and session Wh alongside input watts, volts and amps. Tap a recognized device card to rename the USB product.
 - Change the graph type and time range above the plot. Tap **Reset session** on the graph and confirm to save and restart. For CSV export, expand the recording in **Recordings**.
-- Expand **Session energy** to see five-second efficiency and loss alongside the separate session totals. Each section remembers its last state.
+- Expand **Combined session energy** to see five-second efficiency and loss alongside the separate session totals. Each section remembers its last state.
 
 <img src="docs/monitor-demo.png" width="320" alt="Android monitor in demo mode with two outputs, energy and a live power graph">
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta4) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta5) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -142,7 +144,7 @@ The connected-device foreground service keeps the same Bluetooth stream and sign
 
 With **Automatically reconnect** enabled, reconnecting to the same cable continues the totals. Without a saved key, you may need to authenticate again. If Android restarts the service on the same boot, recovery requires a saved key and automatic reconnect. Data since the last checkpoint may be lost. Bluetooth interruptions, Doze and Battery Saver can cause gaps. Force-stop, Android's active-app Stop button and reboot can end monitoring. Open the app again to start recording.
 
-To check a Pixel, compare a foreground run against a steady load for at least 70 minutes with the display locked. Repeat with Battery Saver. Inspect **Session energy** and export each saved segment. Check coverage, interval status, timestamps, reported battery percentages and Wh. The last row of one segment is the first row of the next. Compare the sum of segment Wh to live Wh. Briefly interrupt Bluetooth range and confirm the next interval is excluded.
+To check a Pixel, compare a foreground run against a steady load for at least 70 minutes with the display locked. Repeat with Battery Saver. Inspect **Combined session energy** and export each saved segment. Check coverage, interval status, timestamps, reported battery percentages and Wh. The last row of one segment is the first row of the next. Compare the sum of segment Wh to live Wh. Briefly interrupt Bluetooth range and confirm the next interval is excluded.
 
 ## Build and test
 

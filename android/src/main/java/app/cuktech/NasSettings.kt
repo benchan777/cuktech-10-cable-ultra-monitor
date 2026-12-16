@@ -5,7 +5,20 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties.*
 import android.util.Base64
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import java.time.Instant
+import java.time.ZoneId
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -256,9 +269,9 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
 @Composable
 internal fun NasSettings(vm: NasModel) {
     val target = vm.target
-    var password by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
-    var save by remember { mutableStateOf(false) }
+    var password by remember(vm.hasSaved) { mutableStateOf("") }
+    var otp by remember(vm.hasSaved) { mutableStateOf("") }
+    var save by remember(vm.hasSaved) { mutableStateOf(false) }
     val sync = vm.sync
     val enabled = !vm.busy && !sync.busy
     fun edit(dest: NasTarget) {
@@ -368,18 +381,7 @@ internal fun NasSettings(vm: NasModel) {
     }
     if (vm.busy) LinearProgressIndicator(modifier = full)
     if (vm.message.isNotEmpty()) Text(vm.message, style = MaterialTheme.typography.bodyMedium)
-    if (vm.hasSaved)
-        TextButton(
-            {
-                password = ""
-                otp = ""
-                save = false
-                vm.forget()
-            },
-            enabled = enabled,
-        ) {
-            Text("Forget NAS connection")
-        }
+
 }
 
 @Composable
@@ -404,62 +406,162 @@ internal fun NasField(
     )
 }
 
+internal fun lastSyncLabel(time: Long, current: Long = now()): String {
+    if (time <= 0) return "Never"
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(current).atZone(zone).toLocalDate()
+    val clock = date(time, "h:mm a")
+    return when (Instant.ofEpochMilli(time).atZone(zone).toLocalDate()) {
+        today -> "Today at $clock"
+        today.minusDays(1) -> "Yesterday at $clock"
+        else -> date(time, "MMM d, yyyy · h:mm a")
+    }
+}
+
+internal fun SyncController.summaryLabel(): String = when {
+    busy -> "Syncing…"
+    !enabled -> "Sync off"
+    needsSignIn || !trusted -> "Sign-in required"
+    status.isNotBlank() && status != "Sync complete" -> "Sync failed"
+    pending > 0 -> "$pending pending"
+    last > 0 -> "Up to date"
+    else -> "Awaiting first sync"
+}
+
+@Composable
+internal fun NasMenu(vm: NasModel) {
+    if (!vm.hasSaved) return
+    var open by remember { mutableStateOf(false) }
+    var forget by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }, enabled = !vm.busy && !vm.sync.busy) {
+            Icon(Icons.Default.MoreVert, "Connection options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Forget connection…", color = MaterialTheme.colorScheme.error) },
+                onClick = { open = false; forget = true },
+            )
+        }
+    }
+    if (forget) Confirm(
+        "Forget connection?",
+        "Stop syncing and remove saved NAS credentials from this phone. Recordings are kept on both devices.",
+        "Forget connection", { forget = false },
+    ) {
+        forget = false
+        vm.forget()
+    }
+}
+
+@Composable
+private fun SyncStatus(sync: SyncController) {
+    val label = sync.summaryLabel()
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val tint = when (label) {
+        "Up to date" -> if (dark) Color(0xff82dc96) else Color(0xff17672f)
+        "Sync failed" -> colors.error
+        "Syncing…" -> colors.primary
+        "Sync off" -> colors.onSurfaceVariant
+        else -> if (dark) Color(0xffffc562) else Color(0xff855000)
+    }
+    Line {
+        when (label) {
+            "Syncing…" -> {
+                val rotation = rememberInfiniteTransition(label = "Sync").animateFloat(
+                    0f, 360f, infiniteRepeatable(tween(1200, easing = LinearEasing)), label = "Rotation",
+                )
+                Icon(painterResource(R.drawable.sync_arrows), null,
+                    Modifier.size(22.dp).graphicsLayer { rotationZ = rotation.value }, tint)
+            }
+            "Up to date" -> Icon(Icons.Default.CheckCircle, null, tint = tint)
+            "Sign-in required" -> Icon(painterResource(R.drawable.sync_key), null, tint = tint)
+            "Sync failed" -> Icon(Icons.Default.Warning, null, tint = tint)
+            else -> Icon(painterResource(if (sync.enabled) R.drawable.sync_pending else R.drawable.sync_waiting), null, tint = tint)
+        }
+        Text(label, color = tint, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (sync.enabled || sync.last > 0) Small("Last synced · " + lastSyncLabel(sync.last))
+    if (!sync.busy && sync.status.isNotBlank() && sync.status != "Sync complete")
+        Text(sync.status, color = colors.error)
+}
+
+@Composable
+private fun SyncCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(full, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(full.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
 @Composable
 private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
     var code by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
-    Text(
-        if (sync.enabled) "Two-way recording sync" else "Sync saved recordings",
-        style = MaterialTheme.typography.titleMedium,
-    )
-    Small(vm.target.folder)
-    if (sync.enabled) {
-        if (sync.status.isNotEmpty()) Text(sync.status, style = MaterialTheme.typography.bodyMedium)
-        if (sync.busy) LinearProgressIndicator(modifier = full)
-        Small(
-            "Last successful sync · " +
-                if (sync.last > 0) date(sync.last, "MMM d, yyyy · h:mm a") else "Never"
-        )
-        Small("Pending local changes · ${sync.pending}")
-        Toggle(
-            "Automatic sync",
-            sync.auto && sync.trusted,
-            enabled && sync.trusted,
-            "Check for changes every 5 s in Recordings, 30 s elsewhere and 60 s during background recording. Sync pauses when closed. Deletions sync across devices.",
-        ) {
-            sync.automatic(it)
+    var details by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
+    SyncCard {
+        Text("Synology File Station", style = MaterialTheme.typography.titleLarge)
+        SyncStatus(sync)
+        HorizontalDivider()
+        Row(full.heightIn(min = 48.dp).clickable { details = !details }
+            .semantics { stateDescription = if (details) "Expanded" else "Collapsed" },
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Connection details", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Icon(if (details) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null)
         }
-    } else
-        Small(
-            "Upload completed recordings and download recordings from other devices. Deleting in Cuktech also deletes on the NAS and other synced devices."
-        )
-    if (!sync.trusted) {
-        Small(
-            "Enter a fresh code to request trusted sign-in for this phone. If DSM requires a code each time, use manual sync."
-        )
-        NasField("Sync verification code", code, enabled, KeyboardType.NumberPassword) { code = it }
+        if (details) {
+            Small("Server")
+            Text(vm.target.ip + ":" + vm.target.port)
+            Small("Folder")
+            Text(vm.target.folder)
+            Small("DSM account")
+            Text(vm.target.user)
+        }
     }
-    Button(
-        {
-            sync.manual(code)
-            code = ""
-        },
-        enabled = enabled && (sync.trusted || code.matches(Regex("[0-9]{6}"))),
-        modifier = full,
-    ) {
-        Text(if (sync.enabled) "Sync now" else "Enable two-way sync")
-    }
-    if (sync.enabled) {
-        TextButton({ confirm = true }, enabled = enabled) { Text("Turn off sync") }
-        if (confirm)
-            Confirm(
-                "Turn off sync?",
-                "Keep recordings on both sides and stop all transfers. Pending deletions resume when you enable sync for this destination again.",
-                "Turn off",
-                { confirm = false },
-            ) {
-                sync.disconnect()
-                confirm = false
+    SyncCard {
+        if (sync.enabled) {
+            Toggle("Automatic sync", sync.auto && sync.trusted, enabled && sync.trusted) {
+                sync.automatic(it)
             }
+            Line {
+                Small("Automatically sync recordings, names and deletions.", Modifier.weight(1f))
+                IconButton({ info = true }) { Icon(Icons.Default.Info, "Sync intervals") }
+            }
+        } else {
+            Small("Sync completed recordings, names and deletions. Deleting a recording also removes it from the NAS and other synced devices.")
+        }
+        if (!sync.trusted) {
+            Small("Enter a fresh code to request trusted sign-in for this phone. If DSM requires a code each time, use manual sync.")
+            NasField("Sync verification code", code, enabled, KeyboardType.NumberPassword) {
+                code = it.filter(Char::isDigit).take(6)
+            }
+        }
+        Button(
+            { sync.manual(code); code = "" },
+            enabled = enabled && (sync.trusted || code.matches(Regex("[0-9]{6}"))),
+            modifier = full,
+        ) {
+            Icon(painterResource(R.drawable.sync_arrows), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (sync.enabled) "Sync now" else "Enable two-way sync")
+        }
+        if (sync.enabled) TextButton({ confirm = true }, modifier = full, enabled = enabled) {
+            Text("Turn off sync")
+        }
+    }
+    if (info) AlertDialog(
+        onDismissRequest = { info = false },
+        title = { Text("Sync intervals") },
+        text = { Text("Checks every 5 seconds in Recordings, 30 seconds elsewhere and 60 seconds during background recording. Sync pauses when the app is closed.") },
+        confirmButton = { TextButton({ info = false }) { Text("OK") } },
+    )
+    if (confirm) Confirm(
+        "Turn off sync?",
+        "Keep recordings on both sides and stop all transfers. Pending deletions resume when you enable sync for this destination again.",
+        "Turn off", { confirm = false },
+    ) {
+        sync.disconnect()
+        confirm = false
     }
 }

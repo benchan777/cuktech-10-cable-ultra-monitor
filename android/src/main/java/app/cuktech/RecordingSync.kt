@@ -592,6 +592,7 @@ internal class SyncController(private val app: Monitor) {
                 return@launch
             }
             if (result.isFailure) {
+                report("Could not check the NAS for updates. Sync will retry automatically.")
                 release(client)
                 failedCheck()
                 return@launch

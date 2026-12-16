@@ -195,7 +195,7 @@ fun Dashboard() {
                 Metric(
                     "Combined output",
                     fresh?.w,
-                    "Session energy",
+                    "Combined session energy",
                     {
                         Reading(
                             live.total.f(3) + " Wh",
@@ -217,7 +217,7 @@ fun Dashboard() {
                     inputInk(),
                 )
             }
-            if (maxWidth < scaled(284)) {
+            if (maxWidth < scaled(320)) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     outputMetric()
                     HorizontalDivider()
@@ -266,7 +266,7 @@ fun Dashboard() {
             m.reset()
         }
     if (m.demo || r.active) Controls()
-    Group("Session energy") {
+    Group("Combined session energy", preference = "Session energy") {
         if (r.active || m.demo) {
             EnergyBlock("Live · 5 s average") {
                 Line {

@@ -89,7 +89,7 @@ class UiTest {
         ui.onNodeWithText("Voltage / Current").assertIsDisplayed()
         ui.onNodeWithText("Live · 5 s average").assertDoesNotExist()
         ui.onNodeWithText("Cable settings").assertIsDisplayed()
-        ui.onAllNodesWithText("Session energy").onLast().performScrollTo().performClick()
+        ui.onAllNodesWithText("Combined session energy").onLast().performScrollTo().performClick()
         ui.onNodeWithText("Live · 5 s average").assertExists()
         ui.onNodeWithText("Power loss").assertExists()
         ui.onNodeWithText("Energy by output").assertDoesNotExist()
@@ -106,7 +106,7 @@ class UiTest {
                 "Excluded intervals",
             )
             .forEach { ui.onNodeWithText(it).assertExists() }
-        ui.onAllNodesWithText("Session energy").onLast().performClick()
+        ui.onAllNodesWithText("Combined session energy").onLast().performClick()
         ui.onNodeWithText("5m").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("Power").performScrollTo().performClick()
         ui.onNodeWithText("Accumulated energy").performClick()
