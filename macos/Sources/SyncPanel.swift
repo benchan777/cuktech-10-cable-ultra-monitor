@@ -203,14 +203,10 @@ final class MacSync: ObservableObject {
     pathMonitor.start(queue: .main)
     timer?.cancel()
     timer = Task { @MainActor [weak self] in
-      var fallback = Date().addingTimeInterval(900)
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(1)) } catch { return }
         guard let self else { return }
-        if Date() >= fallback {
-          fallback = Date().addingTimeInterval(900)
-          self.autoRun()
-        } else { self.poll() }
+        self.poll()
       }
     }
     autoRun()
@@ -541,7 +537,7 @@ struct SyncPanel: View {
         Toggle("Automatic sync", isOn: $model.automatic).disabled(!model.trusted)
           .onChange(of: model.automatic) { if model.automatic { model.autoRun() } }
         Text(
-          "Checks every 5 s in Recordings, 30 s elsewhere and 60 s when minimized. Full sync every 15 minutes while open. Deletions sync across devices."
+          "Checks every 5 s in Recordings, 30 s elsewhere and 60 s when minimized. Deletions sync across devices."
         ).font(.caption)
       } else {
         Text(

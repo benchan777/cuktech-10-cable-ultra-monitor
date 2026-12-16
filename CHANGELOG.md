@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.7
+
+Automatic sync no longer runs a full reconciliation every 15 minutes. Lightweight revision checks and local change uploads continue. Use **Sync now** if an older client or interrupted transfer left the revision unchanged. This build includes the removal of arrow-key sample stepping in 0.26.6.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.6. Apple has not notarized this build.
+
 ## 0.26.6
 
 The left and right arrow keys no longer step between samples in the recording and CSV viewer. Hover over the graph to inspect readings. Keyboard shortcuts for zoom, reset, trace visibility and closing the viewer remain available.
