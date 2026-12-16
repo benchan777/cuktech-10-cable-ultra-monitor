@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.16
+
+Recording checkboxes and action buttons now handle clicks independently of double-click expansion. Ordinary checkbox clicks update the selection directly. Shift-click still selects a range of completed recordings. Double-click the title, date, sparkline, combined energy or card background to expand or collapse the recording.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.15. Apple has not notarized this build.
+
 ## 0.26.15
 
 In Recordings, check a recording and Shift-click another checkbox to select the range in either direction. Locked recordings are skipped. Existing selections are preserved.

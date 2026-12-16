@@ -226,11 +226,14 @@ struct SessionsPanel<Notices: View>: View {
         let current = radio.activeArchive
         ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
           HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
-            get:{ checked.contains(entry.id) },
-            set:{ _ in
-              let allowed = eligible
-              let ordered = studio.history.map(\.id).filter(allowed.contains)
-              selection.toggle(entry.id, extending:NSEvent.modifierFlags.contains(.shift), ordered:ordered)
+            get:{ selection.ids.contains(entry.id) },
+            set:{ on in
+              guard allowed.contains(entry.id) else { return }
+              if NSEvent.modifierFlags.contains(.shift) {
+                selection.extend(to:entry.id, ordered:studio.history.map(\.id).filter(allowed.contains))
+              } else {
+                selection.set(entry.id, selected:on)
+              }
             }),remove:{ request([entry.id]) },contextDelete:{ request(checked.contains(entry.id) ? checked : [entry.id]) },
             merge: { mergeIDs = checked; removeGaps = false; confirmMerge = true },
             canMerge: checked.contains(entry.id) && checked.count > 1)
@@ -305,6 +308,13 @@ struct HistoryRow: View {
   @State private var loadedDuration: Double?
   @State private var expanded = false
   @State private var renaming = false
+  // Attach these only to passive surfaces. A double-click recognizer on the
+  // entire row can delay native checkbox and button actions.
+  private var expandClick: some Gesture {
+    TapGesture(count:2).onEnded {
+      if !NSEvent.modifierFlags.contains(.shift) { expanded.toggle() }
+    }
+  }
   private var rangeClick: some Gesture {
     TapGesture().modifiers(.shift).onEnded { if !active { selected.toggle() } }
   }
@@ -334,8 +344,8 @@ struct HistoryRow: View {
               }
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
-                RecordingBadge(sync:studio.sync,entry:entry,active:active)
-                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title).simultaneousGesture(rangeClick)
+                RecordingBadge(sync:studio.sync,entry:entry,active:active).gesture(expandClick)
+                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title).gesture(expandClick).simultaneousGesture(rangeClick)
                 Button { renaming = true } label: {
                   Image(systemName:"pencil")
                     .font(.system(size:12,weight:.medium))
@@ -354,7 +364,7 @@ struct HistoryRow: View {
                 }
               }.font(.callout).foregroundStyle(TileInk.secondary)
                .fixedSize(horizontal:false,vertical:true)
-               .simultaneousGesture(rangeClick)
+               .gesture(expandClick).simultaneousGesture(rangeClick)
                .task(id:entry.revision) {
                   if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
                }
@@ -365,7 +375,7 @@ struct HistoryRow: View {
               Circle().frame(width:7,height:7).accessibilityHidden(true)
               Text("Recording")
             }.foregroundStyle(Ink.efficiency)
-              .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
+              .frame(width:sampleWidth,height:titleHeight,alignment:.leading).gesture(expandClick)
           }
         }
         Button {
@@ -388,12 +398,12 @@ struct HistoryRow: View {
       }.frame(width:sampleStart + sampleWidth,alignment:.leading)
         .frame(maxWidth:.infinity,alignment:.leading)
       Sparkline(samples:entry.preview).frame(width:previewWidth,height:34)
-        .contentShape(Rectangle()).simultaneousGesture(rangeClick)
+        .contentShape(Rectangle()).gesture(expandClick).simultaneousGesture(rangeClick)
       VStack(alignment:.trailing,spacing:2) {
         Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
         Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
       }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
-        .simultaneousGesture(rangeClick)
+        .gesture(expandClick).simultaneousGesture(rangeClick)
       Button {
         studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
       } label: { Image(systemName:"chart.xyaxis.line") }
@@ -447,7 +457,10 @@ struct HistoryRow: View {
     }
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
     .task(id:entry.revision) { await studio.refreshPreview(entry) }
-    .onTapGesture(count:2) { expanded.toggle() }
+    .background {
+      Color.clear.contentShape(RoundedRectangle(cornerRadius:20,style:.continuous))
+        .gesture(expandClick)
+    }
     .contextMenu {
       Button("Rename…") { renaming = true }.disabled(studio.merging)
       if !active {
@@ -555,7 +568,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.15")
+        LabeledContent("Cuktech for macOS",value:"0.26.16")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

@@ -899,15 +899,22 @@ struct RecordingSelection {
   private(set) var ids = Set<UUID>()
   private var anchor: UUID?
 
-  mutating func toggle(_ id: UUID, extending: Bool, ordered: [UUID]) {
-    guard let end = ordered.firstIndex(of: id) else { return }
-    if extending, let anchor, let start = ordered.firstIndex(of: anchor) {
-      ids.formUnion(ordered[min(start,end)...max(start,end)])
-    } else if ids.remove(id) != nil {
-      anchor = nil
-    } else {
+  mutating func set(_ id: UUID, selected: Bool) {
+    if selected {
       ids.insert(id)
       anchor = id
+    } else {
+      ids.remove(id)
+      if anchor == id { anchor = nil }
+    }
+  }
+
+  mutating func extend(to id: UUID, ordered: [UUID]) {
+    guard let end = ordered.firstIndex(of: id) else { return }
+    if let anchor, let start = ordered.firstIndex(of: anchor) {
+      ids.formUnion(ordered[min(start,end)...max(start,end)])
+    } else {
+      set(id, selected: true)
     }
   }
 
