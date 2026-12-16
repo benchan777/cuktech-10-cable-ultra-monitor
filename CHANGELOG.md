@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.5
+
+The green lock and Recording label now sit above the sample count. Active and saved recordings share the same left alignment for names and timestamps. The active recording’s miniature graph narrows when space is tight.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.4. Apple has not notarized this build.
+
 ## 0.26.4
 
 Recordings now scroll below the fixed navigation and action bars. An opaque background keeps text and charts out of the controls. A fine divider and soft shadow mark the top of the list. The compact recording cards and glass controls keep their existing sizes.

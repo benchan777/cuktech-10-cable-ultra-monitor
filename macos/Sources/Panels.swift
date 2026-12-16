@@ -304,47 +304,61 @@ struct HistoryRow: View {
   @State private var loadedDuration: Double?
   @State private var expanded = false
   @State private var renaming = false
+  private let outputWidth: CGFloat = 160
+  private let outputGap: CGFloat = 16
+  private let headerGap: CGFloat = 10
+  // The disclosure chevron precedes both output columns in the summary row.
+  private var sampleStart: CGFloat { 12 + 2 * (outputWidth + outputGap) }
+
   var body: some View {
     let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
     let custom = studio.recordingNames.name(entry.id)
     let title = custom ?? automatic
     VStack(alignment:.leading,spacing:6) {
-      HStack(spacing:10) {
-        if active {
-          Label("Recording",systemImage:"lock.fill").foregroundStyle(Ink.efficiency).fixedSize()
-        } else {
-          Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden().accessibilityLabel("Select " + title)
-        }
-        VStack(alignment:.leading,spacing:2) {
-          HStack(spacing:5) {
-            RecordingBadge(sync:studio.sync,entry:entry,active:active)
-            Text(title).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(title)
-            if !active {
-              Button { renaming = true } label: {
-                Image(systemName:"pencil")
-                  .font(.system(size:12,weight:.medium))
-                  .foregroundStyle(TileInk.secondary)
-                  .frame(width:22,height:22)
-                  .contentShape(Rectangle())
+      HStack(spacing:headerGap) {
+        HStack(spacing:headerGap) {
+          Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden()
+            .accessibilityLabel("Select " + title)
+            .opacity(active ? 0 : 1).disabled(active).accessibilityHidden(active)
+          VStack(alignment:.leading,spacing:2) {
+            HStack(spacing:5) {
+              RecordingBadge(sync:studio.sync,entry:entry,active:active)
+              Text(title).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(title)
+              if !active {
+                Button { renaming = true } label: {
+                  Image(systemName:"pencil")
+                    .font(.system(size:12,weight:.medium))
+                    .foregroundStyle(TileInk.secondary)
+                    .frame(width:22,height:22)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).fixedSize()
+                .help("Rename recording").accessibilityLabel("Rename recording")
+                .disabled(studio.merging)
               }
-              .buttonStyle(.plain).fixedSize()
-              .help("Rename recording").accessibilityLabel("Rename recording")
-              .disabled(studio.merging)
             }
+            HStack(spacing:6) {
+              Text(entry.timestamp)
+              if let length = entry.duration ?? loadedDuration {
+                Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
+              }
+            }.font(.callout).foregroundStyle(TileInk.secondary)
+             .fixedSize(horizontal:false,vertical:true)
+             .task(id:entry.revision) {
+                if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
+             }
           }
-          HStack(spacing:6) {
-            Text(entry.timestamp)
-            if let length = entry.duration ?? loadedDuration {
-              Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
-            }
-          }.font(.callout).foregroundStyle(TileInk.secondary)
-           .fixedSize(horizontal:false,vertical:true)
-           .task(id:entry.revision) {
-              if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
-           }
+        }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
+        if active {
+          Label("Recording",systemImage:"lock.fill")
+            .foregroundStyle(Ink.efficiency).fixedSize()
+          Sparkline(samples:entry.preview)
+            .frame(minWidth:48,maxWidth:120).frame(height:34)
+            .frame(maxWidth:.infinity,alignment:.trailing).layoutPriority(-1)
+        } else {
+          Spacer(minLength:0)
+          Sparkline(samples:entry.preview).frame(width:120,height:34)
         }
-        Spacer(minLength:0)
-        Sparkline(samples:entry.preview).frame(width:120,height:34)
         VStack(alignment:.trailing,spacing:2) {
           Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
           Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
@@ -386,9 +400,9 @@ struct HistoryRow: View {
           }.onDisappear { detail = nil }
         }
       } label: {
-        HStack(spacing:16) {
-          Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(160,alignment:.leading)
-          Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(160,alignment:.leading)
+        HStack(spacing:outputGap) {
+          Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
+          Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
           Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
         }.monospacedDigit()
       }
@@ -494,7 +508,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.4")
+        LabeledContent("Cuktech for macOS",value:"0.26.5")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
