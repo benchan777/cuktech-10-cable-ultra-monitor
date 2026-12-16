@@ -309,31 +309,41 @@ struct HistoryRow: View {
 
   // Center the trailing controls against all three summary lines, even while details are open.
   private func summary(_ title:String, outputWidth:CGFloat, previewWidth:CGFloat) -> some View {
-    let sampleStart = 12 + 2 * (outputWidth + outputGap)
+    let disclosureWidth: CGFloat = 12
+    let sampleWidth: CGFloat = 112
+    let titleHeight: CGFloat = 22
+    // Both lines use the same leading edge, including in the compact layout.
+    let sampleStart = disclosureWidth + 2 * (outputWidth + outputGap)
     return HStack(alignment:.center,spacing:headerGap) {
       VStack(alignment:.leading,spacing:6) {
-        HStack(spacing:headerGap) {
+        HStack(alignment:.top,spacing:headerGap) {
           HStack(spacing:headerGap) {
             Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden()
               .accessibilityLabel("Select " + title)
-              .opacity(active ? 0 : 1).disabled(active).accessibilityHidden(active)
+              .opacity(active ? 0 : 1).disabled(active).allowsHitTesting(!active).accessibilityHidden(active)
+              .overlay {
+                if active {
+                  Image(systemName:"lock.fill").foregroundStyle(Ink.efficiency)
+                    .accessibilityLabel("Recording locked")
+                }
+              }
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
-                Text(title).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(title)
+                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title)
                 if !active {
                   Button { renaming = true } label: {
                     Image(systemName:"pencil")
                       .font(.system(size:12,weight:.medium))
                       .foregroundStyle(TileInk.secondary)
-                      .frame(width:22,height:22)
+                      .frame(width:22,height:titleHeight)
                       .contentShape(Rectangle())
                   }
                   .buttonStyle(.plain).fixedSize()
                   .help("Rename recording").accessibilityLabel("Rename recording")
                   .disabled(studio.merging)
                 }
-              }
+              }.frame(minHeight:titleHeight)
               HStack(spacing:6) {
                 Text(entry.timestamp)
                 if let length = entry.duration ?? loadedDuration {
@@ -347,25 +357,28 @@ struct HistoryRow: View {
             }
           }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
           if active {
-            Label("Recording",systemImage:"lock.fill")
-              .foregroundStyle(Ink.efficiency).fixedSize()
+            HStack(spacing:6) {
+              Circle().frame(width:7,height:7).accessibilityHidden(true)
+              Text("Recording")
+            }.foregroundStyle(Ink.efficiency)
+              .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
           }
         }
         Button { expanded.toggle() } label: {
           HStack(spacing:0) {
             Image(systemName:expanded ? "chevron.down" : "chevron.right")
-              .font(.caption.bold()).frame(width:12,alignment:.leading)
+              .font(.caption.bold()).frame(width:disclosureWidth,alignment:.leading)
             HStack(spacing:outputGap) {
               Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
               Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
               Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
-                .readingColumn(112,alignment:.leading)
+                .readingColumn(sampleWidth,alignment:.leading)
             }.monospacedDigit()
           }.frame(minHeight:22).contentShape(Rectangle())
         }.buttonStyle(.plain)
           .accessibilityAction(named:expanded ? "Collapse recording" : "Expand recording") { expanded.toggle() }
           .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-      }.frame(width:sampleStart + 112,alignment:.leading)
+      }.frame(width:sampleStart + sampleWidth,alignment:.leading)
         .frame(maxWidth:.infinity,alignment:.leading)
       Sparkline(samples:entry.preview).frame(width:previewWidth,height:34)
       VStack(alignment:.trailing,spacing:2) {
@@ -383,7 +396,10 @@ struct HistoryRow: View {
           catch { studio.issue = error.localizedDescription }
         }
       }
-      if !active { Button(role:.destructive,action:remove) { Image(systemName:"trash") }.help("Delete session") }
+      // Keep the native button footprint so ViewThatFits picks the same layout for every row.
+      Button(role:.destructive,action:remove) { Image(systemName:"trash") }
+        .help("Delete session").disabled(active).allowsHitTesting(!active)
+        .accessibilityHidden(active).opacity(active ? 0 : 1)
     }
   }
 
