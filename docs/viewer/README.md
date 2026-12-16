@@ -26,7 +26,7 @@ The viewer starts at the first peak of combined output power. Switch views to in
 | --- | --- | --- |
 | Show or hide a trace | Tap its tile | Click its tile or use 1–6 in tile order |
 | Isolate or restore | Hold a tile | Option-click a tile |
-| Inspect | Touch and drag | Hover or step with the arrow keys |
+| Inspect | Touch and drag | Hover over the plot |
 | Zoom | Pinch or use − and + | Scroll, pinch or use − and + |
 | Pan | Slide two fingers | Drag the plot or scroll horizontally |
 | Choose a time window | Drag the overview | Drag the overview |

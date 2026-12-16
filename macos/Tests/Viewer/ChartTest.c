@@ -134,7 +134,7 @@ int main(int argc,char **argv) {
         for(int k=0;k<6;k++){unsigned n=kmToggle(m,1u<<k);assert(n && n<=KM_ALL);}
     }
     kmSelectRange(&g,.8,.2);assert(fabs(g.span/kmFull(&g)-.6)<1e-8);
-    kmZoom(&g,2,.4);kmStep(&g,1);check(&g,KM_ALL,892,638,0);
+    kmZoom(&g,2,.4);g.selected=kmAt(&g,.65);check(&g,KM_ALL,892,638,0);
     kmSelectRange(&g,0,0);assert(g.span==g.minSpan);check(&g,KM_ALL,892,638,0);kmFree(&g);
     if(argc>2){
         g=readFile(argv[2]);KMChart c=kmChart(&g,KM_DEFAULT,0,892,638);

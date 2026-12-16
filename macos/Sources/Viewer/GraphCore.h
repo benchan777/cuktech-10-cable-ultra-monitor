@@ -162,14 +162,6 @@ static void kmZoom(KMGraph *g,double factor,double anchor) {
     g->span=span;
     kmMove(g,start);
 }
-static void kmStep(KMGraph *g,int direction) {
-    int i=g->selected+direction;
-    if(i<0 || i>=g->count)return;
-    double fraction=kmFraction(g,i);
-    if(fraction<0 || fraction>1)kmMove(g,g->rows[i].ms-g->span*.5);
-    g->selected=i;
-}
-
 // Mirror GraphScale on Android. A small number of isolated readings may
 // dominate the scale. Keep the time range unchanged and flag those points.
 typedef struct { double low,high; int below,above; } KMScale;

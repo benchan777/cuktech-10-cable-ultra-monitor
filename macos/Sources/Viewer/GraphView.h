@@ -379,18 +379,12 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_beforeSolo)[NSUserDefaults.standardUserDefaults setInteger:_shown forKey:@"GraphVisible"];
     [self refresh:YES];[self.window makeFirstResponder:self];
 }
-- (void)step:(int)d {
-    double start=_g.start;kmStep(&_g,d);
-    [self refresh:start!=_g.start];[self.window makeFirstResponder:self];
-}
 - (void)zoomIn:(id)sender {kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)zoomOut:(id)sender {kmZoom(&_g,.5,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)resetZoom:(id)sender {kmReset(&_g);[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)keyDown:(NSEvent *)e {
     NSString *key=e.charactersIgnoringModifiers;
     if(e.keyCode==53)[self.window performClose:nil];
-    else if(e.keyCode==123)[self step:-1];
-    else if(e.keyCode==124)[self step:1];
     else if([key isEqual:@"+"]||[key isEqual:@"="])[self zoomIn:nil];
     else if([key isEqual:@"-"])[self zoomOut:nil];
     else if([key isEqual:@"0"])[self resetZoom:nil];

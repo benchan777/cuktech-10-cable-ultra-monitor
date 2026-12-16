@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.6
+
+The left and right arrow keys no longer step between samples in the recording and CSV viewer. Hover over the graph to inspect readings. Keyboard shortcuts for zoom, reset, trace visibility and closing the viewer remain available.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.5. Apple has not notarized this build.
+
 ## 0.26.5
 
 The green lock and Recording label now sit above the sample count. Active and saved recordings share the same left alignment for names and timestamps. The active recording’s miniature graph narrows when space is tight.

@@ -16,7 +16,7 @@ static void exercise(KMGraph *g) {
         double anchor=rand()/(double)RAND_MAX;
         if(i%3==0)kmZoom(g,exp(anchor*3-1.4),anchor);
         else if(i%3==1)kmMove(g,g->start+g->span*(anchor-.5)*3);
-        else kmStep(g,(i%2?1:-1));
+        else g->selected=kmAt(g,anchor);
         KMVisibleTimes times=kmVisibleTimes(g);
         assert(times.start>=kmSeconds(g->rows[0].ms) && times.end<=kmSeconds(g->rows[g->count-1].ms));
         assert(times.end-times.start==times.width);
@@ -108,5 +108,5 @@ int main(int argc,char **argv) {
     kmZoom(&g,1000000,1);assert(kmAt(&g,0)==65533 && kmAt(&g,1)==65534);
     exercise(&g);kmFree(&g);
     sprintf(p,LINE "9000000000\n");reject(large);free(large);
-    puts("CSV parser, precision, peak, hover, zoom, pan, step, gaps and 65,535 samples passed.");
+    puts("CSV parser, precision, peak, hover, zoom, pan, gaps and 65,535 samples passed.");
 }
