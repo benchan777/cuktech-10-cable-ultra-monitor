@@ -171,6 +171,8 @@ final class MacSync: ObservableObject {
       checking = false
       guard epoch == generation, watching, !busy else { await pair.0.close(); return }
       guard let changed else {
+        testFailed = true
+        status = "Could not check the NAS for updates. Sync will retry automatically."
         delayChecks()
         await pair.0.close()
         return
@@ -419,7 +421,7 @@ final class MacSync: ObservableObject {
       failed = nil
       testFailed = false
       status = "Sync off. Recordings kept."
-    } catch { status = error.localizedDescription }
+    } catch { testFailed = true; status = error.localizedDescription }
   }
 }
 
@@ -443,7 +445,44 @@ struct SyncPanel: View {
   @State private var remember = false
   @State private var confirm = false
   @State private var forget = false
-  @AppStorage("nas.expanded") private var expanded = false
+  @AppStorage("nas.expanded") private var expanded = true
+  private let intervals = "Checks every 5 seconds in Recordings, 30 seconds elsewhere and 60 seconds when minimized."
+
+  private func lastSynced(_ date: Date?) -> String {
+    guard let date else { return "Never" }
+    let clock = date.formatted(date: .omitted, time: .shortened)
+    if Calendar.current.isDateInToday(date) { return "Today at " + clock }
+    if Calendar.current.isDateInYesterday(date) { return "Yesterday at " + clock }
+    return date.formatted(date: .abbreviated, time: .shortened)
+  }
+
+  @ViewBuilder private var syncState: some View {
+    if model.busy {
+      Label(model.enabled ? "Syncing…" : "Connecting…", systemImage: "arrow.triangle.2.circlepath")
+        .symbolEffect(.rotate, options: .repeating).foregroundStyle(Color.accentColor)
+    } else if model.needsSignIn || (model.enabled && !model.trusted) {
+      Label("Sign-in required", systemImage: "key.fill").foregroundStyle(.orange)
+    } else if model.testFailed {
+      Label(model.enabled ? "Sync failed" : "Connection failed", systemImage: "exclamationmark.triangle.fill")
+        .foregroundStyle(.red)
+    } else if !model.enabled {
+      Label("Sync off", systemImage: "icloud.slash").foregroundStyle(.secondary)
+    } else if model.pending > 0 {
+      Label("\(model.pending) pending", systemImage: "clock").foregroundStyle(.orange)
+    } else if model.last != nil {
+      Label("Up to date", systemImage: "checkmark.circle").foregroundStyle(.green)
+    } else {
+      Label("Awaiting first sync", systemImage: "clock").foregroundStyle(.secondary)
+    }
+  }
+
+  private func detail(_ label: String, _ value: String) -> some View {
+    GridRow {
+      Text(label).foregroundStyle(.secondary).fixedSize()
+      Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
   var body: some View {
     DisclosureGroup(isExpanded: $expanded) {
       VStack(alignment: .leading, spacing: 12) {
@@ -451,9 +490,12 @@ struct SyncPanel: View {
           Text("Recording sync paused. Enter a fresh code and choose Sync now. If your password changed, forget the connection and set it up again.").foregroundStyle(.orange)
         }
         if model.saved {
-          LabeledContent("Server", value: model.dest.ip + ":" + model.dest.port)
-          LabeledContent("Folder", value: model.dest.folder)
-          LabeledContent("DSM account", value: model.dest.user)
+          Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
+            detail("Server", model.dest.ip + ":" + model.dest.port)
+            detail("Folder", model.dest.folder)
+            detail("DSM account", model.dest.user)
+            if model.enabled { detail("Last synced", lastSynced(model.last)) }
+          }
         } else {
           setup
         }
@@ -475,7 +517,7 @@ struct SyncPanel: View {
             }
           }.buttonStyle(.glassProminent)
         }
-        if !model.status.isEmpty {
+        if !model.status.isEmpty && model.status != "Sync complete." && (!model.busy || !model.enabled) {
           HStack(alignment: .firstTextBaseline) {
             if model.busy {
               ProgressView().controlSize(.small)
@@ -487,14 +529,12 @@ struct SyncPanel: View {
             Text(model.status).font(.callout).textSelection(.enabled)
           }
         }
-      }.textFieldStyle(.roundedBorder).disabled(model.busy).padding(.top, 10)
+      }.textFieldStyle(.roundedBorder).disabled(model.busy).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
     } label: {
       HStack {
         Text("Synology File Station")
         Spacer()
-        if model.busy { ProgressView().controlSize(.small) }
-        Text(model.enabled ? "\(model.pending) pending" : model.saved ? "Connection saved" : "Off")
-          .foregroundStyle(.secondary)
+        syncState
       }
     }
   }
@@ -533,25 +573,36 @@ struct SyncPanel: View {
   private var controls: some View {
     VStack(alignment: .leading, spacing: 10) {
       if model.enabled {
-        if let last = model.last { LabeledContent("Last successful sync", value: last.formatted()) }
-        Toggle("Automatic sync", isOn: $model.automatic).disabled(!model.trusted)
-          .onChange(of: model.automatic) { if model.automatic { model.autoRun() } }
-        Text(
-          "Checks every 5 s in Recordings, 30 s elsewhere and 60 s when minimized. Deletions sync across devices."
-        ).font(.caption)
+        Divider()
+        HStack {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Automatic sync").font(.headline)
+            HStack(spacing: 5) {
+              Text("Automatically sync recordings, names and deletions.").foregroundStyle(.secondary)
+              Image(systemName: "info.circle").foregroundStyle(.secondary)
+                .help(intervals).accessibilityLabel(intervals)
+            }.font(.callout)
+          }
+          Spacer()
+          Toggle("Automatic sync", isOn: $model.automatic)
+            .labelsHidden().toggleStyle(.switch).disabled(!model.trusted)
+            .onChange(of: model.automatic) { if model.automatic { model.autoRun() } }
+        }
       } else {
         Text(
-          "Sync exchanges completed recordings, names and deletions. Update Android to beta 5 or later and sync it first."
+          "Sync exchanges completed recordings, names and deletions. Sync Android first if it already contains recordings."
         ).font(.callout)
       }
       HStack {
-        Button(model.enabled ? "Sync now" : "Enable two-way sync") {
+        Button {
           if model.enabled {
             model.run(code: code)
             code = ""
           } else {
             confirm = true
           }
+        } label: {
+          Label(model.enabled ? "Sync now" : "Enable two-way sync", systemImage: "arrow.triangle.2.circlepath")
         }.buttonStyle(.glassProminent)
           .confirmationDialog(
             "Sync recordings and deletions with this folder?", isPresented: $confirm,
@@ -567,12 +618,17 @@ struct SyncPanel: View {
             )
           }
         if model.enabled { Button("Turn off sync") { model.stop(forget: false) } }
-        Button("Forget connection", role: .destructive) { forget = true }
+        Spacer()
+        Menu {
+          Button("Forget connection…", role: .destructive) { forget = true }
+        } label: {
+          Image(systemName: "ellipsis").frame(width: 20, height: 16)
+        }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Connection options")
           .confirmationDialog(
             "Remove saved NAS credentials from this Mac?", isPresented: $forget,
             titleVisibility: .visible
           ) {
-            Button("Forget connection", role: .destructive) { model.stop(forget: true) }
+            Button("Forget connection", role: .destructive) { code = ""; model.stop(forget: true) }
           }
       }
     }

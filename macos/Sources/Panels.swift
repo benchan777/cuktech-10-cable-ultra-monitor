@@ -520,7 +520,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.8")
+        LabeledContent("Cuktech for macOS",value:"0.26.9")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -779,7 +779,7 @@ struct EnergySummary: View {
     VStack(alignment:.leading,spacing:12) {
       let names = session.devices(radio.names)
       HStack {
-        Text("Session energy · " + names.joined(separator:" + ")).font(.title3.bold())
+        Text("Combined session energy · " + names.joined(separator:" + ")).font(.title3.bold())
         Spacer()
         if names.count > 1 || (session.oneWh > 0 && session.twoWh > 0) {
           Text("Combined").font(.caption.bold()).foregroundStyle(aqua).padding(.horizontal,9).padding(.vertical,4).background(aqua.opacity(0.13),in:Capsule())

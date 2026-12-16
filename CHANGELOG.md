@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.9
+
+Recording sync now shows a status indicator, aligned connection details and a relative timestamp. Hover over the info icon for sync intervals. Forget connection is in the ellipsis menu.
+
+The Monitor and menu bar label energy across both outputs as Combined session energy (#12). Calculations and per-output readings are unchanged.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.8. Apple has not notarized this build.
+
 ## 0.26.8
 
 Recording cards center the sparkline, Combined energy and actions across all three summary lines. Narrow windows use shorter output columns and a smaller preview to leave room for 99,999 samples.

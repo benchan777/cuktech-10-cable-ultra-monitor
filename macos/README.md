@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.8 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.9 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -41,6 +41,8 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Synology File Station sync
 
+Recording sync now shows a status indicator, aligned connection details and a relative timestamp. Hover over the info icon for sync intervals. Forget connection is in the ellipsis menu.
+
 Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta7 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
 
 1. Open **Settings → Recording sync → Synology File Station**. Use the same NAS IPv4 address, HTTPS port (normally 5001), account and File Station folder as Android. For example, enter `/home/Custom App Storage/Cuktech 10 Ultra Cable`. The account needs read, write, folder creation and delete permissions.
@@ -73,15 +75,15 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Hover over the graph for exact readings.
 
-The monitor uses cyan for combined power, purple for session energy, blue for input power, green for input voltage and amber for input current.
+The monitor uses cyan for combined power, purple for combined session energy, blue for input power, green for input voltage and amber for input current.
 
-Session energy groups live averages, totals for both outputs and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
+Combined session energy groups live averages, totals for both outputs and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
 
 On first launch, Cuktech migrates Sessions.json into individual compressed recordings in Current/Recordings-v1 under Application Support. The original file stays as a backup, including copies of any earlier sessions later deleted from the new history. History reads previews until you expand or export a recording. Periodic checkpoints and exports run in the background. Reset, rollover and disconnect wait for storage.
 
 ## Version 0.15
 
-- Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Session energy shows five-second efficiency and power loss under Live. The session totals use the full recording.
+- Monitor shows combined output watts, combined session Wh, input watts, voltage and current. Combined session energy shows five-second efficiency and power loss under Live. The session totals use the full recording.
 - Scroll vertically over the live chart to zoom the time axis between 10 seconds and 60 minutes. The newest reading remains at the right edge. Select 1, 5 or 15 minutes to return to a preset. Hover to inspect a sample. Click to hold the graph and its readout while recording continues. Select **Latest** or change the range to resume following.
 - With automatic reconnect enabled, temporary Bluetooth loss preserves totals for the same cable. On relaunch after unexpected termination, authenticate the same cable to resume its latest local checkpoint. Automatic login requires a saved key and Connect on launch. A manual disconnect, a normal quit or a reset ends the recording. Unsaved readings after the last checkpoint can be lost. Reconnection gaps are excluded from energy and marked in the CSV.
 - Session files and CSV exports now include each output’s reported battery percentage. A blank CSV field means the reading was unavailable. Earlier sessions still open. Segments in a continuing recording are protected from deletion until it ends.
@@ -110,7 +112,7 @@ Click the pencil to name a recognized device. Names apply to the same USB vendor
 
 Automatic telemetry drives the monitor. Refresh requests one update of power and brightness. The recurring poll has been removed.
 
-Open Sampling under Session energy in Monitor or Recordings. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
+Open Sampling under Combined session energy in Monitor or Recordings. Energy integrates adjacent samples using a continuous clock. Legacy recordings use saved wall times. Coverage is the fraction of time between the first and latest readings in intervals up to two seconds. Intervals above two seconds through five seconds contribute an estimate included in displayed totals. Longer gaps contribute no energy. The app cannot account for charging outside the recording window. Input energy, loss and efficiency use intervals with input readings at both ends. Loss can be negative because the cable samples input and output asynchronously.
 
 Energy stays with the output that delivered it, including when the connected device changes ports. Session files on this Mac include the reported USB product identifiers. Power CSV and copied reports omit those identifiers and custom names.
 

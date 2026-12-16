@@ -18,3 +18,9 @@ Check at the minimum window width of 860 points and at the default width of 1010
 | Hover over graph samples with different digit counts | The tooltip follows the pointer without resizing. |
 
 Also check light and dark appearances, reduced motion, keyboard control and VoiceOver. Confirm the device rename button, graph zoom, automatic scrolling, battery fill and settings read-back still work.
+
+### Recording sync and combined energy
+
+- At 860 and 1010 points, check that Combined session energy fits beside Combined output and each port retains its own Session value.
+- Expand Recording sync. Check alignment with a long folder path. Verify the info tooltip, automatic switch and the Forget connection confirmation in the ellipsis menu.
+- Check that syncing, sign-in, failure and pending states replace Up to date. Successful sync should show one status and the time. Check Today, Yesterday and an older date.

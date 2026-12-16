@@ -437,7 +437,7 @@ struct Monitor: View {
       HStack(spacing: 16) {
         metric("Combined output", number(last?.total), Ink.output, watts:true)
         Divider()
-        metric("Session energy",number(session.wattHours,3) + " Wh",Ink.energy)
+        metric("Combined session energy",number(session.wattHours,3) + " Wh",Ink.energy)
         if studio.demo {
           Button("Save session") { studio.saveSession(); studio.page = .history }.disabled(last == nil)
         } else {
@@ -469,6 +469,7 @@ struct Monitor: View {
   func metric(_ label:String,_ value:String,_ color:Color, watts:Bool = false) -> some View {
     VStack(alignment:.leading,spacing:5) {
       Text(label).font(.headline).foregroundStyle(TileInk.secondary)
+        .lineLimit(1).minimumScaleFactor(0.7)
       HStack(alignment:.firstTextBaseline,spacing:4) {
         Text(value).font(.system(size:26,weight:.semibold,design:.rounded))
         if watts { Text("W").font(.system(size:18,weight:.semibold,design:.rounded)) }
