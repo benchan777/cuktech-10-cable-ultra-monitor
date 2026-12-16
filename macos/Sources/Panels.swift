@@ -147,7 +147,10 @@ private struct RecordingBadge: View {
     }
   }
 }
-struct SessionsPanel: View {
+struct SessionsPanel<Notices: View>: View {
+  @ViewBuilder let notices: () -> Notices
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorSchemeContrast) private var contrast
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
   @State private var selected = Set<UUID>()
@@ -162,9 +165,52 @@ struct SessionsPanel: View {
     pending = ids.intersection(eligible)
     confirming = !pending.isEmpty
   }
-  var body: some View {
-    let allowed = eligible
-    let checked = selected.intersection(allowed)
+  private func actions(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
+    HStack(spacing:12) {
+      Text("\(checked.count) selected").font(.headline).monospacedDigit()
+      Spacer()
+      RecordingSyncButton(sync:studio.sync)
+      Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
+      Button("Select All") { selected = allowed }.disabled(checked == allowed)
+      if checked.count == 1 {
+        Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
+          .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
+      }
+      Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
+      Button {
+        mergeIDs = checked
+        removeGaps = false
+        confirmMerge = true
+      } label: {
+        Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
+      }.disabled(checked.count < 2).keyboardShortcut("m",modifiers:[.command,.shift])
+      .sheet(isPresented:$confirmMerge) {
+        VStack(alignment:.leading,spacing:16) {
+          Text("Merge \(mergeIDs.count) recordings?").font(.title2.bold())
+          Text("Create a new recording in time order. Originals stay saved. Gaps never add energy.")
+          Toggle("Remove gaps",isOn:$removeGaps)
+            .toggleStyle(.checkbox)
+          Text("Skip time between recordings. Keep pauses within each recording.")
+            .font(.callout).foregroundStyle(.secondary)
+          HStack {
+            Spacer()
+            Button("Cancel",role:.cancel) { confirmMerge = false }.keyboardShortcut(.cancelAction)
+            Button("Merge") {
+              let ids = mergeIDs
+              confirmMerge = false
+              guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
+              studio.merge(ids,removeGaps:removeGaps) { selected.subtract(ids) }
+            }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
+          }
+        }.padding(24).frame(width:420)
+      }
+      Button(role:.destructive) { request(checked) } label: {
+        Label("Delete Selected",systemImage:"trash")
+      }.disabled(checked.isEmpty).keyboardShortcut(.delete,modifiers:.command)
+    }.padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
+  }
+
+  @ViewBuilder private func recordings(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
     if studio.history.isEmpty {
       ContentUnavailableView {
         Label("No saved sessions",systemImage:"clock.arrow.circlepath")
@@ -176,78 +222,71 @@ struct SessionsPanel: View {
           }
         }
     } else {
-      LazyVStack(spacing:8,pinnedViews:[.sectionHeaders]) {
-        Section {
-          let current = radio.activeArchive
-          ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
-            HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
-              get:{ checked.contains(entry.id) },
-              set:{ on in
-                if on && eligible.contains(entry.id) { selected.insert(entry.id) }
-                else { selected.remove(entry.id) }
-              }),remove:{ request([entry.id]) },contextDelete:{ request(checked.contains(entry.id) ? checked : [entry.id]) },
-              merge: { mergeIDs = checked; removeGaps = false; confirmMerge = true },
-              canMerge: checked.contains(entry.id) && checked.count > 1)
-          }
-        } header: {
-          HStack(spacing:12) {
-            Text("\(checked.count) selected").font(.headline).monospacedDigit()
-            Spacer()
-            RecordingSyncButton(sync:studio.sync)
-            Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
-            Button("Select All") { selected = allowed }.disabled(checked == allowed)
-            if checked.count == 1 {
-              Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
-                .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
-            }
-            Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
-            Button {
-              mergeIDs = checked
-              removeGaps = false
-              confirmMerge = true
-            } label: {
-              Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
-            }.disabled(checked.count < 2).keyboardShortcut("m",modifiers:[.command,.shift])
-            .sheet(isPresented:$confirmMerge) {
-              VStack(alignment:.leading,spacing:16) {
-                Text("Merge \(mergeIDs.count) recordings?").font(.title2.bold())
-                Text("Create a new recording in time order. Originals stay saved. Gaps never add energy.")
-                Toggle("Remove gaps",isOn:$removeGaps)
-                  .toggleStyle(.checkbox)
-                Text("Skip time between recordings. Keep pauses within each recording.")
-                  .font(.callout).foregroundStyle(.secondary)
-                HStack {
-                  Spacer()
-                  Button("Cancel",role:.cancel) { confirmMerge = false }.keyboardShortcut(.cancelAction)
-                  Button("Merge") {
-                    let ids = mergeIDs
-                    confirmMerge = false
-                    guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
-                    studio.merge(ids,removeGaps:removeGaps) { selected.subtract(ids) }
-                  }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
-                }
-              }.padding(24).frame(width:420)
-            }
-            Button(role:.destructive) { request(checked) } label: {
-              Label("Delete Selected",systemImage:"trash")
-            }.disabled(checked.isEmpty).keyboardShortcut(.delete,modifiers:.command)
-          }.padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
+      LazyVStack(spacing:8) {
+        let current = radio.activeArchive
+        ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
+          HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
+            get:{ checked.contains(entry.id) },
+            set:{ on in
+              if on && eligible.contains(entry.id) { selected.insert(entry.id) }
+              else { selected.remove(entry.id) }
+            }),remove:{ request([entry.id]) },contextDelete:{ request(checked.contains(entry.id) ? checked : [entry.id]) },
+            merge: { mergeIDs = checked; removeGaps = false; confirmMerge = true },
+            canMerge: checked.contains(entry.id) && checked.count > 1)
         }
-      }.disabled(studio.merging || studio.sync.busy).onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
-      .sheet(item:$renameTarget) { entry in
-        RenamePanel(entry:entry,automatic:entry.title(radio.names),active:!allowed.contains(entry.id))
-      }
-      .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
-        Button("Delete",role:.destructive) {
-          let deleting = pending.intersection(eligible)
-          if !deleting.isEmpty {
-            studio.remove(deleting)
-            selected.subtract(deleting)
-          }
-        }
-        Button("Cancel",role:.cancel) {}
-      } message: { Text(studio.sync.enabled ? "Deleting also removes these recordings from the NAS and other synced devices on their next sync." : "This permanently removes the selected recordings from this Mac.") }
+      }.disabled(studio.merging || studio.sync.busy)
     }
+  }
+
+  @ViewBuilder private var headerEdge: some View {
+    if !studio.history.isEmpty {
+      VStack(spacing:0) {
+        Divider().overlay(Color.primary.opacity(contrast == .increased ? 0.32 : 0.06))
+        LinearGradient(colors:[Color.black.opacity(scheme == .dark ? 0.22 : 0.08), .clear],
+                       startPoint:.top,endPoint:.bottom).frame(height:6)
+      }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+  }
+
+  var body: some View {
+    let allowed = eligible
+    let checked = selected.intersection(allowed)
+    let locked = studio.merging || studio.sync.busy
+    let surface = scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)
+    VStack(spacing:0) {
+      // Keep the controls outside the scrolling viewport, including during elastic overscroll.
+      if !studio.history.isEmpty {
+        actions(allowed:allowed, checked:checked)
+          .disabled(locked)
+          .padding(.horizontal,25).padding(.top,10).padding(.bottom,8)
+          .background(surface.ignoresSafeArea(edges:.top))
+      }
+      ScrollView {
+        VStack(alignment:.leading,spacing:18) {
+          notices()
+          recordings(allowed:allowed, checked:checked)
+        }.padding(.horizontal,25).padding(.top,8).padding(.bottom,20)
+      }
+      .scrollEdgeEffectHidden(true,for:.top)
+      .clipped()
+      .overlay(alignment:.top) {
+        headerEdge
+      }
+    }
+    .onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
+    .sheet(item:$renameTarget) { entry in
+      RenamePanel(entry:entry,automatic:entry.title(radio.names),active:!allowed.contains(entry.id))
+    }
+    .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
+      Button("Delete",role:.destructive) {
+        let deleting = pending.intersection(eligible)
+        if !deleting.isEmpty {
+          studio.remove(deleting)
+          selected.subtract(deleting)
+        }
+      }
+      Button("Cancel",role:.cancel) {}
+    } message: { Text(studio.sync.enabled ? "Deleting also removes these recordings from the NAS and other synced devices on their next sync." : "This permanently removes the selected recordings from this Mac.") }
   }
 }
 
@@ -455,7 +494,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.3")
+        LabeledContent("Cuktech for macOS",value:"0.26.4")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

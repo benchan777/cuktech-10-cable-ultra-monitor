@@ -162,63 +162,68 @@ struct Dashboard: View {
       }
     }.padding(.horizontal,2).glassCapsule().fixedSize()
   }
+  @ViewBuilder private var notices: some View {
+    if radio.scanning {
+      if radio.devices.isEmpty {
+        Text("Power the cable and disconnect other Bluetooth clients.").foregroundStyle(TileInk.secondary)
+      }
+      ForEach(radio.devices) { device in
+        HStack {
+          Label(
+            "C2C615U · " + String(device.id.uuidString.prefix(6)),
+            systemImage: "cable.connector")
+          Text(device.beacon == nil ? "Name only" : "Product 30415")
+          Spacer()
+          Text("\(device.signal) dBm")
+            Button("Connect") {
+              radio.connect(device)
+              studio.page = .monitor
+            }
+        }.card()
+      }
+    }
+    if studio.demo {
+      Label(
+        "Demo • Simulated values only. Save samples before exiting.", systemImage: "flask"
+      ).foregroundStyle(gold)
+    } else if studio.page == .monitor {
+      if radio.connected && !radio.authorized {
+        AccessPanel().id(radio.selected?.id)
+      } else if !radio.connected {
+        Label(radio.status == "Ready to scan" || radio.status == "Disconnected" ? "Choose Scan to find your cable." : radio.status,systemImage:"info.circle")
+          .foregroundStyle(TileInk.secondary)
+      }
+    }
+  }
+
   var body: some View {
     VStack(spacing:0) {
       if studio.sync.needsSignIn {
         Button("NAS sync paused · Sign in again") { studio.showSyncSettings() }
           .buttonStyle(.borderless).foregroundStyle(.orange).padding(.vertical, 6)
       }
-      ScrollViewReader { proxy in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          if radio.scanning {
-            if radio.devices.isEmpty {
-              Text("Power the cable and disconnect other Bluetooth clients.").foregroundStyle(TileInk.secondary)
+      if studio.page == .history {
+        SessionsPanel { notices }.onAppear { radio.checkpoint() }
+      } else {
+        ScrollViewReader { proxy in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+              notices
+              if studio.page == .monitor { Monitor() } else { PreferencesPanel() }
+            }.padding(.top,10).padding(.bottom,20).padding(.horizontal,1)
+          }.id(studio.page)
+          .clipped()
+          .padding(.horizontal,24)
+          .scrollEdgeEffectHidden(true,for:.top)
+          .onChange(of: studio.revealSync, initial: true) { _, reveal in
+            if reveal {
+              DispatchQueue.main.async {
+                proxy.scrollTo("nas.settings", anchor: .top)
+                studio.revealSync = false
+              }
             }
-            ForEach(radio.devices) { device in
-              HStack {
-                Label(
-                  "C2C615U · " + String(device.id.uuidString.prefix(6)),
-                  systemImage: "cable.connector")
-                Text(device.beacon == nil ? "Name only" : "Product 30415")
-                Spacer()
-                Text("\(device.signal) dBm")
-                  Button("Connect") {
-                    radio.connect(device)
-                    studio.page = .monitor
-                  }
-              }.card()
-            }
-          }
-          if studio.demo {
-            Label(
-              "Demo • Simulated values only. Save samples before exiting.", systemImage: "flask"
-            ).foregroundStyle(gold)
-          } else if studio.page == .monitor {
-            if radio.connected && !radio.authorized {
-              AccessPanel().id(radio.selected?.id)
-            } else if !radio.connected {
-              Label(radio.status == "Ready to scan" || radio.status == "Disconnected" ? "Choose Scan to find your cable." : radio.status,systemImage:"info.circle")
-                .foregroundStyle(TileInk.secondary)
-            }
-          }
-          switch studio.page {
-          case .monitor: Monitor()
-          case .history: SessionsPanel().onAppear { radio.checkpoint() }
-          case .details: PreferencesPanel()
-          }
-        }.padding(.top,10).padding(.bottom,20).padding(.horizontal,1)
-      }.id(studio.page)
-      .padding(.horizontal,24)
-      .scrollEdgeEffectHidden(true,for:.top)
-      .onChange(of: studio.revealSync, initial: true) { _, reveal in
-        if reveal {
-          DispatchQueue.main.async {
-            proxy.scrollTo("nas.settings", anchor: .top)
-            studio.revealSync = false
           }
         }
-      }
       }
     }
       .foregroundStyle(TileInk.primary)
@@ -232,7 +237,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.3").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.4").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

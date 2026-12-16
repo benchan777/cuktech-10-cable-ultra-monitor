@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.4
+
+Recordings now scroll below the fixed navigation and action bars. An opaque background keeps text and charts out of the controls. A fine divider and soft shadow mark the top of the list. The compact recording cards and glass controls keep their existing sizes.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.3. Apple has not notarized this build.
+
 ## 0.26.3
 
 Recording cards use less vertical space and sit closer together. Long titles still have two lines and a tooltip. The sparkline, combined energy, per-output readings, sample count and action buttons remain visible. Double-click a card to expand or collapse it.
