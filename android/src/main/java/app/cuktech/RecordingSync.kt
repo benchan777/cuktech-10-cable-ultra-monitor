@@ -138,7 +138,7 @@ internal class RecordingSync(
                 .joinToString("\n", "Cuktech deletions v1\n", "\n")
                 .toByteArray()
         val target = "cuktech-deletions-v1-${bytes.digest()}.idx"
-        // Recheck the individual markers before migrating them, even on an old local ledger.
+        // Verify each marker again before consolidating deletion history.
         for (id in eligible) {
             checkActive()
             remote.checked("$PREFIX$id.deleted")
@@ -156,81 +156,25 @@ internal class RecordingSync(
         }
     }
 
-    // Beta 4 alone used readable filenames. Recover the original content key before
-    // normal sync so even a fresh installation can download NAS-only recordings.
-    private fun restoreKeys(remote: SyncFolder, checkActive: () -> Unit): Set<String> {
-        val snapshot = remote.names().toMutableSet()
-        val keys =
-            snapshot
-                .filter { it.endsWith(".ref") }
-                .map { it.removeSuffix(".ref") + ".bin" }
-                .filter { managed.matches(it) }
-        if (keys.isEmpty()) return snapshot
-        val pattern =
-            Regex(
-                "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}-[0-9]{2} UTC · [^/\\\\\\x00-\\x1f]+ · ([0-9a-f]{12})[.]bin"
-            )
-
-        fun tag(key: String) = key.toByteArray().digest().take(12)
-        verify(keys.distinctBy(::tag).size == keys.size)
-        val aliases =
-            snapshot
-                .mapNotNull { name -> pattern.matchEntire(name)?.let { it.groupValues[1] to name } }
-                .groupBy({ it.first }, { it.second })
-        for (key in keys) {
-            checkActive()
-            val ref = key.removeSuffix(".bin") + ".ref"
-            verify(remote.fetch(ref).contentEquals(key.toByteArray()))
-            val copies = aliases[tag(key)].orEmpty()
-            if (key in snapshot) remote.checked(key)
-            for (name in copies) {
-                checkActive()
-                val bytes = remote.fetch(name)
-                verify(bytes.digest() == key.hashPart())
-                if (key !in snapshot) {
-                    remote.publish(key, bytes)
-                    snapshot.add(key)
-                }
-                checkActive()
-                remote.remove(name)
-                snapshot.remove(name)
-            }
-            // A reference alone can remain after an interrupted upload or deletion.
-            checkActive()
-            remote.remove(ref)
-            snapshot.remove(ref)
-            val id = managed.matchEntire(key)!!.groupValues[1]
-            ledger.edit().remove("base.$key").remove("ref.$id").apply()
-        }
-        return snapshot
-    }
-
-    // Present a flat namespace to the reconciliation logic. Only recognized helpers
-    // are routed below the selected directory. Always read both locations on upgrade.
-    private inner class LibraryFolder(val store: SyncFolder, val active: () -> Unit) : SyncFolder {
+    // Keep recordings in the root and route only recognized helpers into metadata.
+    private class LibraryFolder(val store: SyncFolder) : SyncFolder {
         fun helper(n: String) = indexName.matches(n) || (managed.matches(n) && !n.endsWith(".bin"))
 
         fun path(n: String) = if (helper(n)) "$METADATA_DIR/$n" else n
 
         override fun names(): Set<String> {
-            val files = store.names()
             val result = mutableSetOf<String>()
-            for (n in files) {
-                if (n.startsWith("$METADATA_DIR/")) {
-                    val child = n.substringAfter('/')
-                    if (helper(child)) result.add(child)
-                    continue
+            for (name in store.names()) {
+                when {
+                    name.startsWith("$METADATA_DIR/") -> {
+                        val child = name.removePrefix("$METADATA_DIR/")
+                        if (helper(child)) result.add(child)
+                    }
+                    helper(name) || (name.endsWith(".ref") &&
+                        managed.matches(name.removeSuffix(".ref") + ".bin")) ->
+                        throw NasError("Older NAS layout. Sync this folder with Android 0.31.0-beta6 before continuing.")
+                    managed.matches(name) -> result.add(name)
                 }
-                if (helper(n)) {
-                    active()
-                    val bytes = store.checked(n)
-                    val dest = path(n)
-                    if (dest in files) verify(store.fetch(dest).contentEquals(bytes))
-                    else store.publish(dest, bytes)
-                    active()
-                    store.remove(n)
-                }
-                result.add(n)
             }
             return result
         }
@@ -243,8 +187,8 @@ internal class RecordingSync(
     }
 
     fun run(store: SyncFolder, progress: (String?) -> Unit = {}, checkActive: () -> Unit = {}) {
-        val remote = LibraryFolder(store, checkActive)
-        val snapshot = restoreKeys(remote, checkActive)
+        val remote = LibraryFolder(store)
+        val snapshot = remote.names()
         val indexes = snapshot.filter { indexName.matches(it) }
         val archived = mutableSetOf<String>()
         for (name in indexes) {
