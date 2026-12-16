@@ -2,7 +2,7 @@
 
 Native macOS app for the CUKTECH 10 Cable Ultra (2-in-1), featuring live Bluetooth power monitoring, energy tracking, charging controls, and session history. Built for Apple Silicon.
 
-This independent project targets the C2C615U. The native Android client is in beta.
+This independent project targets the C2C615U. Native apps are available for Android and macOS.
 
 ## Session graphs
 
@@ -12,7 +12,7 @@ Both clients open saved measurements directly and stream CSV files on export. An
 
 ## Android
 
-See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android beta](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta9) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.
+See the [Android guide](android/README.md) for installation, testing, and a phone preview. The [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0) runs on Android 12 or newer. Optional [Synology File Station sync](android/README.md#two-way-nas-sync) includes deletions across Android and [macOS](macos/README.md#synology-file-station-sync) devices.
 
 ## macOS
 
