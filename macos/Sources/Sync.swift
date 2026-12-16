@@ -123,6 +123,24 @@ extension SyncFolder {
   func setTitle(_ text: String, _ id: UUID)
 }
 
+struct MetadataCleanup: Identifiable {
+  let id = UUID()
+  var markers = 0, titles = 0, indexes = 0, saved = 0
+  var summary: String {
+    let removed = markers + titles + indexes
+    guard removed > 0 else { return "No redundant metadata found." }
+    let delta = saved < 0 ? "Metadata increased by \(-saved) bytes." : "Metadata reduced by \(saved) bytes."
+    return """
+      Deletion markers consolidated · \(markers)
+      Old name files removed · \(titles)
+      Superseded indexes removed · \(indexes)
+
+      Files removed · \(removed)
+      \(delta)
+      """
+  }
+}
+
 // Per-destination ledger. Only an explicit verified marker or deletion index can remove data.
 struct SyncLedger {
   let prefs: UserDefaults
@@ -161,19 +179,12 @@ struct SyncLedger {
   }
   @MainActor func run(
     _ remote: SyncFolder, _ local: LocalLibrary, now: Int64 = Int64(Date().timeIntervalSince1970),
-    sealed:Set<UUID> = [], progress:(UUID?) -> Void = { _ in }
+    sealed:Set<UUID> = [], deferCompaction:Bool = false, progress:(UUID?) -> Void = { _ in }
   ) async throws {
     let names = try await remote.names()
     let indexes = names.filter(isIndex)
-    var archived = Set<String>()
+    let (archived, _) = try await history(remote, indexes)
     var eligible = Set<String>()
-    for index in indexes {
-      let data = try await remote.verified(index)
-      let ids = Set(
-        String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map(String.init))
-      try checkedSync(!ids.isEmpty && ids.allSatisfy(validID) && data == archive(ids))
-      archived.formUnion(ids)
-    }
     let groups = Dictionary(
       grouping: names.filter { recordingID($0) != nil }, by: { recordingID($0)! })
     let headers = Dictionary(
@@ -284,22 +295,93 @@ struct SyncLedger {
       }
     }
     progress(nil)
-    if !eligible.isEmpty || indexes.count > 1 {
-      let data = archive(archived.union(eligible))
-      let key = indexPrefix + data.fingerprint + ".idx"
-      if indexes.contains(key) {
-        _ = try await remote.verified(key)
-      } else {
-        try await remote.publish(key, data)
-      }
-      for id in eligible {
-        let tomb = prefix + id + ".deleted"
-        _ = try await remote.verified(tomb)
-        try await remote.remove(tomb)
-        save("seen." + id)
-      }
-      for n in indexes where n != key { try await remote.remove(n) }
+    if !deferCompaction {
+      _ = try await compact(remote, indexes, archived, eligible, previousBytes:0)
     }
+  }
+
+  private func history(_ remote: SyncFolder, _ indexes: Set<String>) async throws -> (Set<String>, Int) {
+    var archived = Set<String>()
+    var byteCount = 0
+    for index in indexes {
+      let data = try await remote.verified(index)
+      let ids = Set(
+        String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map(String.init))
+      try checkedSync(!ids.isEmpty && ids.allSatisfy(validID) && data == archive(ids))
+      archived.formUnion(ids)
+      byteCount += data.count
+    }
+    return (archived, byteCount)
+  }
+
+  private func compact(_ remote: SyncFolder, _ indexes: Set<String>, _ archived: Set<String>,
+                       _ eligible: Set<String>, previousBytes: Int) async throws -> MetadataCleanup {
+    var report = MetadataCleanup()
+    guard !eligible.isEmpty || indexes.count > 1 else { return report }
+    let data = archive(archived.union(eligible))
+    let key = indexPrefix + data.fingerprint + ".idx"
+    report.saved = previousBytes - data.count
+    for id in eligible {
+      try Task.checkCancellation()
+      let bytes = try await remote.verified(prefix + id + ".deleted")
+      report.saved += bytes.count
+    }
+    if indexes.contains(key) {
+      let existing = try await remote.verified(key)
+      try checkedSync(existing == data)
+    } else {
+      try await remote.publish(key, data)
+    }
+    for id in eligible {
+      try Task.checkCancellation()
+      try await remote.remove(prefix + id + ".deleted")
+      save("seen." + id)
+      report.markers += 1
+    }
+    for n in indexes where n != key {
+      try Task.checkCancellation()
+      try await remote.remove(n)
+      report.indexes += 1
+    }
+    return report
+  }
+
+  // Re-list after the successful sync so its new markers and titles are included.
+  func cleanup(_ remote: SyncFolder) async throws -> MetadataCleanup {
+    let names = try await remote.names()
+    let indexes = names.filter(isIndex)
+    let (archived, bytes) = try await history(remote, indexes)
+    let groups = Dictionary(grouping: names.filter { recordingID($0) != nil }, by: { recordingID($0)! })
+    var markers = Set<String>(), stale = [String]()
+    var titleBytes = 0
+    for (id, files) in groups {
+      if files.contains(prefix + id + ".deleted") {
+        markers.insert(id)
+        continue
+      }
+      guard !archived.contains(id), files.filter({ $0.hasSuffix(".bin") }).count == 1 else { continue }
+      let titles = files.filter { $0.hasSuffix(".name") }
+      guard titles.count > 1, let winner = titles.max() else { continue }
+      // Keep the same revision/hash winner as sync, even for a cleared title.
+      for name in titles {
+        try Task.checkCancellation()
+        let data = try await remote.verified(name)
+        try checkedSync(data.count <= 4096 && String(data:data,encoding:.utf8)?.hasPrefix("title:") == true,
+                        "Invalid NAS recording title.")
+        if name != winner {
+          stale.append(name)
+          titleBytes += data.count
+        }
+      }
+    }
+    var report = try await compact(remote, indexes, archived, markers, previousBytes:bytes)
+    for name in stale {
+      try Task.checkCancellation()
+      try await remote.remove(name)
+      report.titles += 1
+    }
+    report.saved += titleBytes
+    return report
   }
 }
 

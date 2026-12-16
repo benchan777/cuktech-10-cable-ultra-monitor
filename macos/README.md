@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.17 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.18 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -53,6 +53,10 @@ Sync is optional. **Deletions propagate to all devices using the same folder.** 
 When DSM rejects a previously trusted sign-in, Cuktech pauses automatic sync and displays a sign-in action. Allow notifications to receive a system alert as well. Open the alert to go to Recording sync. Enter a fresh authenticator code and choose **Sync now**. If your password changed, turn off sync and set up the saved connection again. Temporary session timeouts do not trigger this alert.
 
 Completed recordings remain compressed locally. The NAS uses Android-compatible binary files with millisecond timing and SHA-256 verification. The maximum size is 16 MiB per recording. Unchanged verified recordings skip conversion. The current segment waits until it closes. Completed segments can upload and remain protected during recovery. Keep **Cuktech Metadata** with the recordings. It contains titles, temporary deletion markers and consolidated deletion history. After seven days, sync can consolidate markers into the history index so offline devices still see prior deletions. A missing file alone never deletes a recording. Use the app to rename or delete. Concurrent title changes use the newest revision. Conflicting recording data stops sync and preserves both copies.
+
+In **Settings → Recording sync**, choose **Clean up NAS metadata** and confirm **Sync and clean up**. A normal sync applies pending changes, including deletions. Cleanup then consolidates deletion markers immediately, verifies the replacement index, and removes superseded indexes and old name revisions. The current name and deletion history stay available to devices that sync later. Only one device needs to run cleanup. Automatic seven-day consolidation continues.
+
+The completion summary counts removed files and the net change in metadata content bytes, including the replacement index. Actual disk usage depends on the NAS filesystem, recycle bin and snapshots. A single marker can be smaller than a new index. If a connection drops or two devices clean up at once, retry after syncing. Cleanup only targets recognized metadata files. Keep the consolidated index so old recordings cannot return from offline devices.
 
 For a first check, sync a disposable recording from each platform, compare both outputs and the graph, rename one, then delete only the test recording. Verify the other device reflects each change after sync.
 

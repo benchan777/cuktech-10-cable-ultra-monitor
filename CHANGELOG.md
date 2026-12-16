@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.18
+
+In **Settings → Recording sync**, choose **Clean up NAS metadata** and confirm **Sync and clean up**. A normal sync applies pending changes, including deletions. Cleanup then consolidates deletion markers immediately, verifies the replacement index, and removes superseded indexes and old name revisions. The current name and deletion history stay available to devices that sync later. Only one device needs to run cleanup. Automatic seven-day consolidation continues.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.17. Apple has not notarized this build.
+
 ## 0.26.17
 
 Double-click anywhere outside a recording card’s controls to expand or collapse it, including the output readings, sample count, empty space and chart. The chevron still works with one click. Checkboxes, Shift-click range selection and action buttons work independently.

@@ -102,6 +102,7 @@ final class MacSync: ObservableObject {
   @Published var dest: Destination
   @Published var busy = false
   @Published var status = ""
+  @Published var cleanupResult: MetadataCleanup?
   @Published var testFailed = false
   @Published var saved: Bool
   @Published var enabled: Bool { didSet { prefs.set(enabled, forKey: "nas.enabled") } }
@@ -338,8 +339,9 @@ final class MacSync: ObservableObject {
   }
 
   @MainActor func run(
-    password: String = "", code: String = "", test: Bool = false, remember: Bool = false
+    password: String = "", code: String = "", test: Bool = false, remember: Bool = false, cleanup: Bool = false
   ) {
+    guard !cleanup || enabled else { return }
     guard let studio, !studio.merging else {
       status = "Wait for the recording operation to finish."
       return
@@ -388,7 +390,15 @@ final class MacSync: ObservableObject {
           studio.objectWillChange.send()
           status = "Syncing completed recordings…"
           try await folder.exchange { remote in
-            try await ledger.run(remote, studio, sealed: studio.sealedSegments) { self.transferring = $0 }
+            try await ledger.run(remote, studio, sealed: studio.sealedSegments, deferCompaction: cleanup) { self.transferring = $0 }
+          }
+          if cleanup {
+            status = "Cleaning up NAS metadata…"
+            var result: MetadataCleanup?
+            try await folder.exchange { remote in
+              result = try await ledger.cleanup(remote)
+            }
+            cleanupResult = result
           }
           retryAt = .distantPast
           backoff = 5
@@ -401,7 +411,7 @@ final class MacSync: ObservableObject {
         await client.close()
         throw error
       }
-      if watching && !test {
+      if watching && !test && !cleanup {
         cached = (client,folder)
       } else { await client.close() }
     }
@@ -453,6 +463,7 @@ struct SyncPanel: View {
   @State private var code = ""
   @State private var remember = false
   @State private var confirm = false
+  @State private var clean = false
   @State private var forget = false
   @AppStorage("nas.expanded") private var expanded = true
   private let intervals = "Checks every 5 seconds in Recordings, 30 seconds elsewhere and 60 seconds when minimized."
@@ -626,7 +637,22 @@ struct SyncPanel: View {
               "Deletions on one device apply to every connected device. DSM may register this Mac as a trusted device."
             )
           }
-        if model.enabled { Button("Turn off sync") { model.stop(forget: false) } }
+        if model.enabled {
+          Button("Clean up NAS metadata") { clean = true }
+            .disabled(!model.trusted && code.count != 6)
+            .confirmationDialog("Clean up NAS metadata?", isPresented:$clean, titleVisibility:.visible) {
+              Button("Sync and clean up") {
+                model.run(code:code, cleanup:true)
+                code = ""
+              }
+            } message: {
+              Text("Sync first, including pending deletions. Then consolidate deletion markers and remove older name revisions. Current names and deletion history are kept. The other device can be offline.")
+            }
+            .alert(item:$model.cleanupResult) { report in
+              Alert(title:Text("NAS cleanup complete"), message:Text(report.summary), dismissButton:.default(Text("Done")))
+            }
+          Button("Turn off sync") { model.stop(forget: false) }
+        }
         Spacer()
         Menu {
           Button("Forget connection…", role: .destructive) { forget = true }

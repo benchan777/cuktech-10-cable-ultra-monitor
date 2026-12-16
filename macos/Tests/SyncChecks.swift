@@ -4,10 +4,11 @@ final class FolderMock: SyncFolder {
   var files = [String: Data]()
   var writes = 0
   var corrupt = false
+  var corruptIndexes = false
   func names() async throws -> Set<String> { Set(files.keys) }
   func fetch(_ n: String) async throws -> Data {
     guard let d = files[n] else { throw SyncFailure("Missing file") }
-    return corrupt ? Data() : d
+    return corrupt || (corruptIndexes && n.hasSuffix(".idx")) ? Data() : d
   }
   func put(_ n: String, _ d: Data) async throws {
     precondition(n == revisionName || files[n] == nil)
@@ -255,10 +256,51 @@ final class FolderMock: SyncFolder {
     try await y.run(remote, b)
     try await x.run(remote, a)
     precondition(a.title(s.id) == "New" && remote.writes == 3)
+    do {
+      let folder = FolderMock()
+      folder.files = remote.files
+      let versions = folder.files.keys.filter { $0.hasSuffix(".name") }.sorted()
+      precondition(versions.count == 2)
+      let newest = folder.files[versions[1]]!
+      folder.files[versions[1]] = Data()
+      do {
+        _ = try await x.cleanup(folder)
+        fatalError("Corrupt winner must stop cleanup")
+      } catch { precondition(folder.files[versions[0]] != nil) }
+      folder.files[versions[1]] = newest
+      folder.files["unrelated.name"] = Data()
+      let report = try await x.cleanup(folder)
+      precondition(report.titles == 1 && report.saved == remote.files[versions[0]]!.count)
+      precondition(folder.files[versions[1]] == newest && folder.files[versions[0]] == nil)
+      precondition(folder.files["unrelated.name"] != nil && folder.files.count == 3)
+      let again = try await x.cleanup(folder)
+      precondition(again.saved == 0 && again.titles == 0)
+    }
     x.save("delete." + id, "pending")
     try await a.erase(s.id)
     try await x.run(remote, a, now: 100)
     precondition(remote.files.keys.first?.hasSuffix(".deleted") == true && remote.files.count == 1)
+    do {
+      let folder = FolderMock(), offline = LocalMock()
+      let manual = SyncLedger("manual",prefs:prefs)
+      try await offline.install(s)
+      folder.files = remote.files
+      folder.corruptIndexes = true
+      do {
+        _ = try await manual.cleanup(folder)
+        fatalError("Failed readback must preserve the marker")
+      } catch { precondition(folder.files.keys.contains { $0.hasSuffix(".deleted") }) }
+      folder.corruptIndexes = false
+      let extra = Data(("Cuktech deletions v1\n" + UUID().uuidString.lowercased() + "\n").utf8)
+      folder.files["cuktech-deletions-v1-" + extra.fingerprint + ".idx"] = extra
+      let before = folder.files.values.reduce(0) { $0 + $1.count }
+      let report = try await manual.cleanup(folder)
+      precondition(report.markers == 1 && report.indexes == 2 && folder.files.count == 1)
+      precondition(report.saved == before - folder.files.values.first!.count)
+      try await SyncLedger("offline",prefs:prefs).run(folder,offline)
+      precondition(offline.history.isEmpty && folder.files.count == 1)
+      print("PASS • manual cleanup, name integrity, index retry, counts and offline recovery")
+    }
     try await x.run(remote, a, now: 604900)
     precondition(remote.files.keys.first?.hasSuffix(".idx") == true && remote.files.count == 1)
     try await y.run(remote, b)
