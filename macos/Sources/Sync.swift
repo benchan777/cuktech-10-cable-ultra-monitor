@@ -239,20 +239,34 @@ struct Destination: Codable, Equatable {
   var ip = "", port = "5001", folder = "", user = "", pin = ""
   var identity: String { Data([ip, port, user, folder].joined(separator: "\n").utf8).fingerprint }
   func endpoint() throws -> URL {
-    let parts = ip.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count == 4, parts.allSatisfy({ UInt8($0).map(String.init) == String($0) }),
-      let number = UInt16(port), number > 0, String(number) == port,
-      let url = URL(string: "https://\(ip):\(port)/webapi/")
-    else { throw SyncFailure("Enter an IPv4 address and HTTPS port.") }
+    let target = cleanedEndpoint()
+    let parts = target.ip.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4, parts.allSatisfy({ UInt8($0).map(String.init) == String($0) })
+    else {
+      throw SyncFailure(
+        "Enter an IPv4 address only, such as 192.0.2.1. Put the port in the next field.")
+    }
+    guard let number = UInt16(target.port), number > 0, String(number) == target.port
+    else { throw SyncFailure("Enter an HTTPS port from 1 to 65535, such as 5001.") }
+    guard let url = URL(string: "https://\(target.ip):\(number)/webapi/") else {
+      throw SyncFailure("Could not form the DSM address.")
+    }
     return url
   }
 
-  func cleaned() -> Self {
+  func cleanedEndpoint() -> Self {
     var d = self
     let edges = CharacterSet.whitespacesAndNewlines.union(
-      CharacterSet(charactersIn: "\u{FEFF}\u{200B}"))
+      CharacterSet(charactersIn: "\u{FEFF}\u{200B}\u{200E}\u{200F}\u{2060}"))
     d.ip = ip.trimmingCharacters(in: edges)
     d.port = port.trimmingCharacters(in: edges)
+    return d
+  }
+
+  func cleaned() -> Self {
+    var d = cleanedEndpoint()
+    let edges = CharacterSet.whitespacesAndNewlines.union(
+      CharacterSet(charactersIn: "\u{FEFF}\u{200B}"))
     d.user = user.trimmingCharacters(in: edges)
     d.folder = folder.trimmingCharacters(in: edges)
     while d.folder.count > 1 && d.folder.hasSuffix("/") { d.folder.removeLast() }

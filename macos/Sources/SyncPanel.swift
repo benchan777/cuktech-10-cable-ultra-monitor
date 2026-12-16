@@ -175,8 +175,23 @@ final class MacSync: ObservableObject {
     }
   }
   @MainActor func retrieve() {
+    guard !busy else { return }
+    preview = ""
+    let target = dest.cleanedEndpoint()
+    do { _ = try target.endpoint() } catch {
+      testFailed = true
+      status = "Certificate request did not start. " + error.localizedDescription
+      return
+    }
+    dest = target
     perform {
-      self.preview = try await Station(self.dest, preview: true).certificate()
+      self.status = "Retrieving the NAS certificate…"
+      let hash = try await Station(target, preview: true).certificate()
+      let current = self.dest.cleanedEndpoint()
+      guard target.ip == current.ip, target.port == current.port else {
+        throw SyncFailure("Address changed. Retrieve the certificate again.")
+      }
+      self.preview = hash
       self.status = "Compare with the certificate in DSM before trusting it."
     }
   }
@@ -341,7 +356,7 @@ struct SyncPanel: View {
         TextField("NAS IPv4 address", text: $model.dest.ip)
         TextField("HTTPS port", text: $model.dest.port).frame(width: 96)
       }
-      .onChange(of: model.dest.cleaned().ip + ":" + model.dest.cleaned().port) {
+      .onChange(of: model.dest.cleanedEndpoint().ip + ":" + model.dest.cleanedEndpoint().port) {
         model.dest.pin = ""
         model.preview = ""
       }

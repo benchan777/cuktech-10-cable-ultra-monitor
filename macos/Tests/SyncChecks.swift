@@ -49,6 +49,23 @@ final class FolderMock: SyncFolder {
       precondition((try? parsed(malformed)) == nil)
     }
     print("PASS • NAS response framing, redirects, ambiguous and incomplete downloads")
+    // Certificate preview only needs a host and port. No connection is made here.
+    let cleanEndpoint = Destination(ip:"192.0.2.1",port:"5001")
+    for edge in [" ", "\r\n", "\t", "\u{200B}", "\u{FEFF}", "\u{00A0}", "\u{200E}"] {
+      let pasted = Destination(ip:edge+"192.0.2.1"+edge,port:edge+"5001"+edge)
+      let url = try pasted.endpoint()
+      precondition(url.absoluteString == "https://192.0.2.1:5001/webapi/")
+      precondition(pasted.cleanedEndpoint() == cleanEndpoint && pasted.cleaned() == cleanEndpoint)
+    }
+    for ip in ["", "192.0.2.256", "192.0.2.1:5001", "192.0.2.1/","192.0.2. 1","192.0.2.01"] {
+      do { _ = try Destination(ip:ip).endpoint(); fatalError() }
+      catch { precondition(error.localizedDescription.contains("IPv4")) }
+    }
+    for port in ["","0","65536","5 001","-1"] {
+      do { _ = try Destination(ip:"192.0.2.1",port:port).endpoint(); fatalError() }
+      catch { precondition(error.localizedDescription.contains("HTTPS port")) }
+    }
+    print("PASS • credential-free certificate endpoint validation and pasted address cleanup")
     let folder = "/home/Custom App Storage/Cuktech 10 Ultra Cable"
     let input = Destination(ip:"192.0.2.1",folder:folder,user:"demo")
     try input.validateTest(password:"test",code:"123456")

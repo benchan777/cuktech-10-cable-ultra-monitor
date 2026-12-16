@@ -149,8 +149,8 @@ final class Station: SyncFolder {
     upload = "SYNO.FileStation.Upload", download = "SYNO.FileStation.Download",
     delete = "SYNO.FileStation.Delete"
   init(_ target: Destination, preview: Bool = false) throws {
-    dest = target
-    base = try target.endpoint()
+    dest = target.cleanedEndpoint()
+    base = try dest.endpoint()
     guardTLS = TLSGuard(preview: preview)
     let config = URLSessionConfiguration.ephemeral
     config.urlCredentialStorage = nil
@@ -163,7 +163,16 @@ final class Station: SyncFolder {
   }
   func certificate() async throws -> String {
     defer { session.invalidateAndCancel() }
-    _ = try? await session.data(from: base)
+    do {
+      _ = try await session.data(from: base)
+    } catch {
+      // Preview intentionally cancels the handshake after observing the leaf.
+      if guardTLS.fingerprint.isEmpty {
+        let failure = error as NSError
+        throw SyncFailure(
+          "Certificate retrieval failed (\(failure.code)). \(failure.localizedDescription)")
+      }
+    }
     let hash = guardTLS.fingerprint
     try checkedSync(
       !hash.isEmpty, "Could not retrieve the certificate. Check the address and port.")

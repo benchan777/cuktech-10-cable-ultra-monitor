@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.24.4
+
+- Retrieve certificate now uses the same address and port cleanup as Test connection, including invisible characters at the edges of pasted values.
+- The form distinguishes an invalid IP address, an invalid HTTPS port and an actual connection failure. A new retrieval clears the old preview.
+- Certificate retrieval needs only the address and port. Compare the fingerprint with DSM before approving it.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build. Live testing on Mac with a Synology NAS remains pending.
+
 ## 0.24.3
 
 File Station connections with an approved SHA-256 fingerprint now use Apple's Network framework. The app checks the exact server certificate before sending a request. Leaving the fingerprint blank retains standard macOS HTTPS checks.
