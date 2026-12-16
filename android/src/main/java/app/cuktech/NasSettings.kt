@@ -425,7 +425,7 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
             "Automatic sync",
             sync.auto && sync.trusted,
             enabled && sync.trusted,
-            "Sync after saving and roughly every 15 minutes when online. Deletions sync across devices.",
+            "Check for changes every 5 s in Recordings, 30 s elsewhere and 60 s during background recording. Sync pauses when closed. Deletions sync across devices.",
         ) {
             sync.automatic(it)
         }

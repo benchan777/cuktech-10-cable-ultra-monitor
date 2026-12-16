@@ -234,7 +234,7 @@ internal class NasHttps(private val target: NasTarget) : NasTransport {
 
 internal class NasResult(val success: Boolean, val message: String)
 
-internal class FileStation(private val target: NasTarget, private val http: NasTransport) :
+internal class FileStation(val target: NasTarget, private val http: NasTransport) :
     SyncFolder {
     private val auth = "SYNO.API.Auth"
     private val list = "SYNO.FileStation.List"
@@ -289,7 +289,7 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
             file,
         )
 
-    private fun open(
+    fun open(
         password: String,
         otp: String,
         device: String?,
@@ -371,20 +371,54 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
             enrolled(did)
             run(this)
         } finally {
-            if (session.isNotEmpty()) {
-                try {
-                    parse(request(auth, "logout", mapOf("session" to "FileStation")))
-                } finally {
-                    session = emptyMap()
-                }
-            }
+            close()
         }
+    }
+
+    fun close() {
+        if (session.isEmpty()) return
+        try {
+            parse(request(auth, "logout", mapOf("session" to "FileStation")))
+        } finally {
+            session = emptyMap()
+        }
+    }
+
+    // Only this app-owned hint may be overwritten. Data and deletion records
+    // still go through the immutable, verified sync protocol.
+    private val marker = "$METADATA_DIR/cuktech-revision-v1.rev"
+    private var baseline: String? = null
+    private var changed = false
+    private var listedMarker = false
+
+    fun revision(): String {
+        val text = fetch(marker).decodeToString()
+        if (text.length != 36 || runCatching { UUID.fromString(text).toString() }.getOrNull() != text)
+            throw NasError("Invalid recording revision marker.")
+        return text
+    }
+
+    fun needsSync() = baseline == null || revision() != baseline
+
+    fun exchange(block: (SyncFolder) -> Unit) {
+        // Consume only a revision observed before listing. A concurrent writer
+        // can publish while we transfer, so never acknowledge an unseen snapshot.
+        val before = try { revision() } catch (_: NasError) { null }
+        changed = false
+        listedMarker = false
+        block(this)
+        if (changed || !listedMarker) {
+            val token = UUID.randomUUID().toString()
+            put(marker, token.toByteArray())
+        }
+        baseline = before
     }
 
     override fun names(): Set<String> {
         val result = mutableSetOf<String>()
         if (listFiles(target.folder, "", result))
             listFiles(target.folder + "/" + METADATA_DIR, METADATA_DIR + "/", result)
+        listedMarker = result.remove(marker)
         return result
     }
 
@@ -449,14 +483,17 @@ internal class FileStation(private val target: NasTarget, private val http: NasT
             request(
                 upload,
                 "upload",
-                mapOf("path" to folder, "create_parents" to helper.toString()),
+                mapOf("path" to folder, "create_parents" to helper.toString()) +
+                    if (name == marker) mapOf("overwrite" to "true") else emptyMap(),
                 leaf to bytes,
             )
         )
+        if (name != marker) changed = true
     }
 
     override fun remove(name: String) {
         parse(request(delete, "delete", mapOf("path" to remotePath(name), "recursive" to "false")))
+        changed = true
     }
 
     fun test(password: String, otp: String, progress: (String) -> Unit): NasResult {

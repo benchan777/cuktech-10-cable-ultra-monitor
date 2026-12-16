@@ -246,4 +246,63 @@ class FileStationTest {
             it.remove("$METADATA_DIR/test.idx")
         }
     }
+    @Test
+    fun revisionChecksReuseSessionAndOnlyPublishAfterWrites() {
+        val sub = target.folder + "/" + METADATA_DIR
+        val key = "cuktech-revision-v1.rev"
+        var token: ByteArray? = null
+        var writes = 0
+        val transport = NasTransport { _, fields, file ->
+            val data = JSONObject()
+            val method = fields.getValue("method")
+            calls.add(method)
+            when (method) {
+                "query" -> for (api in fields.getValue("query").split(",")) data.put(
+                    api, JSONObject("""{"minVersion":1,"maxVersion":7,"path":"entry.cgi"}"""))
+                "login" -> data.put("sid","sid")
+                "download" -> {
+                    assertEquals("sid", fields["_sid"])
+                    assertEquals(JSONArray().put("$sub/$key").toString(), fields["path"])
+                    return@NasTransport token ?: """{"success":false,"error":{"code":408}}""".toByteArray()
+                }
+                "list" -> {
+                    val root = fields["folder_path"] == JSONObject.quote(target.folder)
+                    val items = JSONArray()
+                    if (root || token != null) items.put(JSONObject().put("name",if (root) METADATA_DIR else key).put("isdir",root))
+                    data.put("total",items.length()).put("files",items)
+                }
+                "upload" -> if (file!!.first == key) {
+                    assertEquals(sub, fields["path"])
+                    assertEquals("true", fields["overwrite"])
+                    token = file.second
+                    writes++
+                } else assertFalse("overwrite" in fields)
+                "logout" -> Unit
+                else -> error(method)
+            }
+            JSONObject().put("success",true).put("data",data).toString().toByteArray()
+        }
+        val client = FileStation(target,transport)
+        client.open(password,"","device",false) {}
+        client.exchange { it.names() }
+        assertEquals(1,writes)
+        client.exchange { it.names() }
+        val count = calls.size
+        assertFalse(client.needsSync())
+        assertEquals(count+1,calls.size)
+        token = java.util.UUID.randomUUID().toString().toByteArray()
+        assertTrue(client.needsSync())
+        client.exchange { it.names() }
+        assertEquals(1,writes)
+        assertFalse(client.needsSync())
+        client.exchange { it.names(); it.put("test.bin",byteArrayOf(1)) }
+        assertEquals(2,writes)
+        assertTrue(client.needsSync())
+        client.exchange { it.names() }
+        assertFalse(client.needsSync())
+        assertEquals(2,writes)
+        assertEquals(1,calls.count { it == "login" })
+        client.close()
+        assertEquals("logout",calls.last())
+    }
 }

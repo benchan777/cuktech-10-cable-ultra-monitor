@@ -6,7 +6,7 @@ import Foundation
 
 let metadata = "Cuktech Metadata"
 func helper(_ s: String) -> Bool {
-  s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
+  s == revisionName || s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
 }
 private let prefix = "cuktech-v1-"
 private let indexPrefix = "cuktech-deletions-v1-"
@@ -41,6 +41,57 @@ protocol SyncFolder {
   func put(_ name: String, _ data: Data) async throws
   func remove(_ name: String) async throws
 }
+let revisionName = "cuktech-revision-v1.rev"
+
+// A revision is a hint only. It can never authorize an upload or deletion.
+final class RevisionFolder: SyncFolder {
+  private let remote: SyncFolder
+  private var listed = false
+  private var changed = false
+  private var baseline: Data?
+  init(_ remote: SyncFolder) { self.remote = remote }
+
+  func names() async throws -> Set<String> {
+    var names = try await remote.names()
+    listed = names.remove(revisionName) != nil
+    return names
+  }
+  func fetch(_ name: String) async throws -> Data { try await remote.fetch(name) }
+  func put(_ name: String, _ bytes: Data) async throws {
+    try await remote.put(name,bytes)
+    changed = true
+  }
+  func remove(_ name: String) async throws {
+    try await remote.remove(name)
+    changed = true
+  }
+  private func revision() async throws -> Data {
+    let bytes = try await remote.fetch(revisionName)
+    try checkedSync(bytes.count == 36 && validID(String(decoding:bytes,as:UTF8.self)),
+      "Invalid recording revision marker.")
+    return bytes
+  }
+  func needsSync() async throws -> Bool {
+    guard let baseline else { return true }
+    return try await revision() != baseline
+  }
+  @MainActor func exchange(_ work: (SyncFolder) async throws -> Void) async throws {
+    // Never acknowledge another writer's revision that arrived during the listing.
+    let before = try? await revision()
+    changed = false
+    listed = false
+    try await work(self)
+    if changed || !listed {
+      try await remote.put(revisionName,Data(UUID().uuidString.lowercased().utf8))
+    }
+    baseline = before
+  }
+}
+
+func revisionInterval(recordings:Bool, minimized:Bool) -> Double {
+  minimized ? 60 : recordings ? 5 : 30
+}
+
 extension SyncFolder {
   func verified(_ name: String) async throws -> Data {
     let data = try await fetch(name)

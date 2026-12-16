@@ -228,6 +228,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         m.foreground = true
+        m.sync.wake()
         if (!m.loaded) {
             m.loaded = true
             val addr = m.text("last")
@@ -552,6 +553,7 @@ fun Home() {
     var detail by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val showing = drawer.isOpen || drawer.targetValue == DrawerValue.Open
+    LaunchedEffect(pager.settledPage, showing, detail) { m.sync.page(pager.settledPage == 1 && !showing && detail == null) }
     var handled by rememberSaveable { mutableIntStateOf(m.monitorRequest) }
     LaunchedEffect(m.monitorRequest) {
         if (handled != m.monitorRequest) {

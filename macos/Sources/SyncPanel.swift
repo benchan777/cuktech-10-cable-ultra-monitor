@@ -1,4 +1,5 @@
 import Security
+import Network
 import SwiftUI
 
 extension Studio: LocalLibrary {
@@ -104,6 +105,59 @@ final class MacSync: ObservableObject {
   let prefs = UserDefaults.standard
   var ledger: SyncLedger { SyncLedger(dest.identity) }
   private var timer: Task<Void, Never>?
+  private let pathMonitor = NWPathMonitor()
+  private var cached: (Station,RevisionFolder)?
+  private var checking = false
+  private var generation = 0
+  private var nextCheck = Date.distantPast
+  private var retryAt = Date.distantPast
+  private var backoff = 5.0
+  private var watching: Bool { automatic && enabled && trusted }
+
+  @MainActor func restartChecks() {
+    retryAt = .distantPast
+    nextCheck = .distantPast
+    poll()
+  }
+
+  private func retire() {
+    generation += 1
+    if let client = cached?.0 { Task { await client.close() } }
+    cached = nil
+  }
+
+  private func delayChecks() {
+    retryAt = Date().addingTimeInterval(backoff)
+    backoff = min(300,backoff * 2)
+  }
+
+  @MainActor private func poll() {
+    guard watching else {
+      if cached != nil { retire() }
+      return
+    }
+    guard let studio, !busy, !checking, !studio.merging,
+          Date() >= retryAt, Date() >= nextCheck else { return }
+    let minimized = !NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized && $0.title == "Cuktech" }
+    nextCheck = Date().addingTimeInterval(revisionInterval(recordings:studio.page == .history,minimized:minimized))
+    guard let pair = cached else { autoRun(); return }
+    cached = nil
+    checking = true
+    let epoch = generation
+    Task { @MainActor in
+      let changed = try? await pair.1.needsSync()
+      checking = false
+      guard epoch == generation, watching, !busy else { await pair.0.close(); return }
+      guard let changed else {
+        delayChecks()
+        await pair.0.close()
+        return
+      }
+      cached = pair
+      backoff = 5
+      if changed || pending > 0 { autoRun() }
+    }
+  }
   private var scheduled: DispatchWorkItem?
   init() {
     let p = UserDefaults.standard
@@ -118,20 +172,29 @@ final class MacSync: ObservableObject {
     last = p.object(forKey: "nas.last") as? Date
   }
   @MainActor func start(_ studio: Studio) {
+    guard self.studio == nil else { return }
     self.studio = studio
+    pathMonitor.pathUpdateHandler = { [weak self] path in
+      if path.status == .satisfied { Task { @MainActor in self?.restartChecks() } }
+    }
+    pathMonitor.start(queue: .main)
     timer?.cancel()
     timer = Task { @MainActor [weak self] in
+      var fallback = Date().addingTimeInterval(900)
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(900)) } catch { return }
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
         guard let self else { return }
-        self.autoRun()
+        if Date() >= fallback {
+          fallback = Date().addingTimeInterval(900)
+          self.autoRun()
+        } else { self.poll() }
       }
     }
     autoRun()
     changed()
   }
   @MainActor func autoRun() {
-    guard automatic, enabled, trusted else { return }
+    guard watching, Date() >= retryAt else { return }
     if busy { queued = true; return }
     if studio?.merging == true { changed(); return }
     run()
@@ -263,9 +326,14 @@ final class MacSync: ObservableObject {
         "Enter your DSM password and a fresh six-digit code.")
       let progress: @MainActor (String) -> Void = { [weak self] step in self?.status = step + "…" }
       status = "Connecting to DSM and checking File Station support…"
-      let client = try Station(dest)
+      generation += 1
+      let retained = !test && code.isEmpty && watching ? cached : nil
+      if retained == nil { retire() }
+      cached = nil
+      let client = try retained?.0 ?? Station(dest)
+      let folder = retained?.1 ?? RevisionFolder(client)
       do {
-        let did = try await client.open(
+        let did = retained != nil ? "" : try await client.open(
           secret.password, otp: code, device: secret.device, enroll: !test && secret.device.isEmpty,
           progress: progress)
         if test {
@@ -289,16 +357,23 @@ final class MacSync: ObservableObject {
           enabled = true
           studio.objectWillChange.send()
           status = "Syncing completed recordings…"
-          try await ledger.run(client, studio, sealed: studio.sealedSegments) { self.transferring = $0 }
+          try await folder.exchange { remote in
+            try await ledger.run(remote, studio, sealed: studio.sealedSegments) { self.transferring = $0 }
+          }
+          retryAt = .distantPast
+          backoff = 5
           last = Date()
           status =
             trusted ? "Sync complete." : "Sync complete. DSM requires a new code for each sync."
         }
       } catch {
+        if !test { delayChecks() }
         await client.close()
         throw error
       }
-      await client.close()
+      if watching && !test {
+        cached = (client,folder)
+      } else { await client.close() }
     }
   }
   func stop(forget: Bool) {
@@ -317,6 +392,7 @@ final class MacSync: ObservableObject {
       trusted = false
       automatic = false
       enabled = false
+      retire()
       pending = 0
       failed = nil
       testFailed = false
@@ -436,7 +512,7 @@ struct SyncPanel: View {
         Toggle("Automatic sync", isOn: $model.automatic).disabled(!model.trusted)
           .onChange(of: model.automatic) { if model.automatic { model.autoRun() } }
         Text(
-          "Checks after changes and every 15 minutes while Cuktech runs. Deletions sync across devices."
+          "Checks every 5 s in Recordings, 30 s elsewhere and 60 s when minimized. Full sync every 15 minutes while open. Deletions sync across devices."
         ).font(.caption)
       } else {
         Text(

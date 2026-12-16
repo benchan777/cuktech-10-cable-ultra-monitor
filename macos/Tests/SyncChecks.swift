@@ -10,7 +10,7 @@ final class FolderMock: SyncFolder {
     return corrupt ? Data() : d
   }
   func put(_ n: String, _ d: Data) async throws {
-    precondition(files[n] == nil)
+    precondition(n == revisionName || files[n] == nil)
     files[n] = d
     writes += 1
   }
@@ -182,6 +182,25 @@ final class FolderMock: SyncFolder {
       precondition(roundtrip == android)
       print("PASS • Android writer → Swift reader → byte-identical Android binary")
     }
+    let shared = FolderMock()
+    let firstClient = RevisionFolder(shared), secondClient = RevisionFolder(shared)
+    try await firstClient.exchange { _ = try await $0.names() }
+    try await firstClient.exchange { _ = try await $0.names() }
+    let quiet = try await firstClient.needsSync()
+    precondition(!quiet && shared.writes == 1)
+    try await secondClient.exchange {
+      _ = try await $0.names()
+      try await $0.put("example", Data([1]))
+    }
+    let detected = try await firstClient.needsSync()
+    precondition(detected && shared.writes == 3)
+    try await firstClient.exchange { _ = try await $0.names() }
+    try await secondClient.exchange { try await $0.remove("example") }
+    let removed = try await firstClient.needsSync()
+    precondition(removed && shared.writes == 4)
+    precondition(revisionInterval(recordings: true, minimized: false) == 5)
+    precondition(revisionInterval(recordings: false, minimized: false) == 30)
+    precondition(revisionInterval(recordings: true, minimized: true) == 60)
     let remote = FolderMock()
     let a = LocalMock()
     let b = LocalMock()

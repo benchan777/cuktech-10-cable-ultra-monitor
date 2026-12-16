@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.0
+
+Update both apps (macOS 0.26.0 and Android 0.31.0-beta1 or later) and enable automatic sync with a trusted DSM connection. The apps check a small revision file in Cuktech Metadata using the existing File Station connection. The target interval is 5 seconds in Recordings and 30 seconds elsewhere in the foreground. Checks back off after failures. Local changes still trigger sync and **Sync now** remains available.
+
+The Mac checks about once a minute while minimized. A full check every 15 minutes while running catches missed updates, including changes from older clients.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build.
+
 ## 0.25.1
 
 - The rename pencil sits beside the recording title with a compact, borderless button.

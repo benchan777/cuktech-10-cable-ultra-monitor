@@ -179,23 +179,22 @@ class RecordingSyncTest {
     }
 
     @Test
-    fun backgroundJobsRequireTrustAndCanBeDisabled() {
-        val scheduler = app.getSystemService(android.app.job.JobScheduler::class.java)
+    fun pollingRequiresActivityAndCreatesNoJobs() {
+        assertEquals(5000L, revisionInterval(true, true, false))
+        assertEquals(30000L, revisionInterval(true, false, true))
+        assertEquals(60000L, revisionInterval(false, true, true))
+        assertEquals(0L, revisionInterval(false, true, false))
         val prefs = app.getSharedPreferences("fileStation", 0)
-        val fake =
-            org.json.JSONArray(listOf("192.0.2.4", "5001", "tester", "/shared", "")).toString()
-        prefs.edit().putBoolean("sync", true).putString("target", fake).apply()
-        record()
-        SyncController(app).ensureSchedule()
-        assertTrue(scheduler.allPendingJobs.isEmpty())
-        prefs.edit().putString("device", "fake-encrypted-data").apply()
+        val fake = org.json.JSONArray(listOf("192.0.2.4", "5001", "tester", "/shared", "")).toString()
+        prefs.edit().putBoolean("sync",true).putString("target",fake).putString("device","fake").apply()
         val controller = SyncController(app)
-        controller.ensureSchedule()
-        assertEquals(2, scheduler.allPendingJobs.size)
-        assertTrue(scheduler.allPendingJobs.all { it.isPersisted && it.requiredNetwork != null })
-        assertTrue(scheduler.allPendingJobs.any { it.isPeriodic && it.intervalMillis == 900000L })
+        record()
+        controller.changed()
+        controller.wake()
+        controller.pulse()
+        assertFalse(controller.busy)
+        assertTrue(app.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.isEmpty())
         controller.automatic(false)
-        assertTrue(scheduler.allPendingJobs.isEmpty())
         controller.disconnect()
         assertFalse(prefs.contains("device"))
     }

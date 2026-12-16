@@ -197,6 +197,7 @@ class Monitor : Application() {
         if (changingConfiguration) return
         if (!backgroundEnabled && canStop) radio.stop() else if (radio.active) save()
         foreground = false
+        sync.pulse()
     }
 
     fun recordingStatus(): String =
@@ -540,7 +541,11 @@ class Monitor : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        handler.post { sync.ensureSchedule() }
+        // Retire the two persisted jobs from beta 7 and older installations.
+        getSystemService(android.app.job.JobScheduler::class.java)?.let {
+            it.cancel(3030)
+            it.cancel(3031)
+        }
         notices.createNotificationChannel(
             NotificationChannel("live", "Power monitor", NotificationManager.IMPORTANCE_LOW)
         )
@@ -558,6 +563,7 @@ class Monitor : Application() {
                         service?.refreshNotification()
                         changed()
                     }
+                    sync.pulse()
                     handler.postDelayed(this, 1000)
                 }
             }

@@ -1,6 +1,7 @@
 package app.cuktech
 
-import android.app.job.*
+import android.net.ConnectivityManager
+import android.net.Network
 import android.content.*
 import android.util.AtomicFile
 import androidx.compose.runtime.*
@@ -416,13 +417,17 @@ internal class RecordingSync(
     }
 }
 
-private const val REGULAR = 3030
-private const val SOON = 3031
+internal fun revisionInterval(foreground: Boolean, recordings: Boolean, recording: Boolean): Long =
+    when {
+        foreground && recordings -> 5_000L
+        foreground -> 30_000L
+        recording -> 60_000L
+        else -> 0L
+    }
 
 internal class SyncController(private val app: Monitor) {
     private val prefs = app.getSharedPreferences("fileStation", 0)
     private val store = NasStore(prefs)
-    private val scheduler by lazy { app.getSystemService(JobScheduler::class.java) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var enabled by mutableStateOf(prefs.getBoolean("sync", false))
         private set
@@ -473,20 +478,93 @@ internal class SyncController(private val app: Monitor) {
         if (enabled) runCatching { store.target()?.let(::libraryFor) }.getOrNull() else null
         private set
 
-    private val scheduled
-        get() = enabled && auto && trusted
+    private val interval get() = revisionInterval(app.foreground, recordings,
+        app.service != null && app.backgroundEnabled && app.radio.running)
+    private val watching get() = enabled && auto && trusted && interval > 0
+    private var recordings = false
+    private var next = 0L
+    private var retryAt = 0L
+    private var backoff = 5000L
+    private var localDue = 0L
+    private var checking = false
+    private var cached: FileStation? = null
+    private var generation = 0
+    private var listening = false
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            app.handler.post { if (watching) wake() }
+        }
+    }
 
-    private fun schedule(id: Int) {
-        val job =
-            JobInfo.Builder(id, ComponentName(app, RecordingSyncJob::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPersisted(true)
-        if (id == REGULAR) job.setPeriodic(15 * 60_000L)
-        else
-            job.setMinimumLatency(3000L)
-                .setBackoffCriteria(30000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-        if (scheduler.schedule(job.build()) != JobScheduler.RESULT_SUCCESS)
-            report("Could not schedule background sync. Use Sync now.")
+    private fun release(client: FileStation?) {
+        if (client != null) scope.launch(Dispatchers.IO) { runCatching { client.close() } }
+    }
+
+    private fun pause() {
+        if (listening) {
+            listening = false
+            runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+        }
+        if (next != 0L || cached != null) generation++
+        release(cached)
+        cached = null
+        next = 0
+    }
+
+    fun page(visible: Boolean) {
+        if (recordings == visible) return
+        recordings = visible
+        if (visible) wake() else next = tick() + interval
+    }
+
+    fun wake() {
+        if (!watching) { pause(); return }
+        retryAt = 0
+        next = 0
+        pulse()
+    }
+
+    private fun failedCheck() {
+        retryAt = tick() + backoff
+        backoff = minOf(300_000L, backoff * 2)
+    }
+
+    // Called by the existing monitor pulse. No job or wake lock is started for sync.
+    fun pulse() {
+        if (!watching) { pause(); return }
+        if (!listening) listening = runCatching {
+            app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        }.isSuccess
+        if (busy || checking || app.merging || tick() < retryAt) return
+        if (localDue != 0L && tick() < localDue) return
+        if (tick() < next && localDue == 0L) return
+        val full = localDue != 0L || cached == null
+        localDue = 0
+        next = tick() + interval
+        if (full) {
+            scope.launch { perform("") }
+            return
+        }
+        val client = cached ?: return
+        cached = null
+        checking = true
+        val epoch = generation
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { client.needsSync() } }
+            checking = false
+            if (!watching || generation != epoch || busy) {
+                release(client)
+                return@launch
+            }
+            if (result.isFailure) {
+                release(client)
+                failedCheck()
+                return@launch
+            }
+            cached = client
+            backoff = 5000
+            if (result.getOrThrow() || pending > 0) perform("")
+        }
     }
 
     private fun report(text: String) {
@@ -494,30 +572,18 @@ internal class SyncController(private val app: Monitor) {
         prefs.edit().putString("status", text).apply()
     }
 
-    fun ensureSchedule() {
-        pending = library?.pending() ?: 0
-        if (scheduled) {
-            if (scheduler.getPendingJob(REGULAR) == null) schedule(REGULAR)
-            if (pending > 0 && scheduler.getPendingJob(SOON) == null) schedule(SOON)
-        } else if (enabled || prefs.contains("auto")) {
-            scheduler.cancel(REGULAR)
-            scheduler.cancel(SOON)
-        }
-    }
-
     fun changed() {
         if (!enabled) return
         statusVersion++
         if (busy) queued = true
         pending = library?.pending() ?: 0
-        if (scheduled && pending > 0 && !busy && scheduler.getPendingJob(SOON) == null)
-            schedule(SOON)
+        if (pending > 0) localDue = tick() + 3000
     }
 
     fun automatic(value: Boolean) {
         auto = value
         prefs.edit().putBoolean("auto", value).apply()
-        ensureSchedule()
+        if (value) wake() else pause()
     }
 
     fun disconnect() {
@@ -529,8 +595,8 @@ internal class SyncController(private val app: Monitor) {
         trusted = false
         last = 0
         pending = 0
-        scheduler.cancel(SOON)
-        scheduler.cancel(REGULAR)
+        pause()
+        localDue = 0
         prefs
             .edit()
             .remove("device")
@@ -557,43 +623,40 @@ internal class SyncController(private val app: Monitor) {
         scope.launch { perform(otp) }
     }
 
-    suspend fun background(): Boolean {
-        if (!scheduled) return false
-        if (busy) return true
-        return perform("")
-    }
-
-    private suspend fun perform(otp: String): Boolean {
-        val lib = library ?: return false
+    private suspend fun perform(otp: String) {
+        val lib = library ?: return
+        generation++
         pending = lib.pending()
+        localDue = 0
         busy = true
         queued = false
         failed = null
         interrupted = false
         status = "Connecting to DSM…"
-        var retry = false
+        var connection = cached
+        cached = null
+        var success = false
         try {
             withContext(Dispatchers.IO) {
                 val dest = store.target() ?: throw NasError("Save the NAS connection again.", true)
-                val device =
-                    if (otp.isBlank())
-                        store.device(dest)
-                            ?: throw NasError("A new verification code is needed.", true)
-                    else null
+                val client = connection?.takeIf { it.target == dest && otp.isEmpty() } ?: run {
+                    release(connection)
+                    val device = if (otp.isBlank()) store.device(dest)
+                        ?: throw NasError("A new verification code is needed.", true) else null
+                    val fresh = FileStation(dest, NasHttps(dest))
+                    connection = fresh
+                    val did = fresh.open(store.password(dest), otp, device, device == null) {}
+                    if (device == null || did != null) store.rememberDevice(dest, did)
+                    prefs.edit().remove("blocked").apply()
+                    fresh
+                }
                 val context = currentCoroutineContext()
-                FileStation(dest, NasHttps(dest)).synchronize(
-                    store.password(dest),
-                    otp,
-                    device,
-                    { did ->
-                        if (device == null || did != null) store.rememberDevice(dest, did)
-                        prefs.edit().remove("blocked").apply()
-                        app.handler.post { status = "Syncing recordings…" }
-                    },
-                ) { folder ->
+                app.handler.post { status = "Syncing recordings…" }
+                client.exchange { folder ->
                     lib.run(folder, progress = { transferring = it }) { context.ensureActive() }
                 }
             }
+            success = true
             last = now()
             prefs.edit().putLong("lastSync", last).apply()
             report("Sync complete")
@@ -607,7 +670,6 @@ internal class SyncController(private val app: Monitor) {
                 prefs.edit().putBoolean("blocked", true).apply()
                 report(e.detail + " Automatic sign-in paused.")
             } else {
-                retry = e is IOException && e !is javax.net.ssl.SSLException
                 report(
                     when (e) {
                         is NasError -> e.detail
@@ -624,44 +686,13 @@ internal class SyncController(private val app: Monitor) {
             busy = false
             statusVersion++
             pending = lib.pending()
-            if (queued && pending > 0) retry = true
-            if (scheduled) {
-                if (scheduler.getPendingJob(REGULAR) == null) schedule(REGULAR)
-                if (
-                    retry &&
-                        scheduler.getPendingJob(SOON) == null
-                )
-                    schedule(SOON)
-            } else {
-                scheduler.cancel(REGULAR)
-                scheduler.cancel(SOON)
-            }
+            if (success) {
+                retryAt = 0
+                backoff = 5000
+                next = tick() + interval
+            } else failedCheck()
+            if (success && watching) cached = connection else release(connection)
+            if (queued && pending > 0) localDue = tick() + 3000
         }
-        return retry && scheduled
-    }
-}
-
-class RecordingSyncJob : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val jobs = mutableMapOf<Int, Job>()
-
-    override fun onStartJob(params: JobParameters): Boolean {
-        jobs[params.jobId] =
-            scope.launch {
-                val retry = (application as Monitor).sync.background()
-                jobs.remove(params.jobId)
-                jobFinished(params, retry)
-            }
-        return true
-    }
-
-    override fun onStopJob(params: JobParameters): Boolean {
-        jobs.remove(params.jobId)?.cancel()
-        return true
-    }
-
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
     }
 }

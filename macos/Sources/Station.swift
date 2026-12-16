@@ -151,6 +151,7 @@ final class Station: SyncFolder {
     config.urlCredentialStorage = nil
     config.httpCookieStorage = nil
     config.urlCache = nil
+    config.requestCachePolicy = .reloadIgnoringLocalCacheData
     config.timeoutIntervalForRequest = 30
     config.timeoutIntervalForResource = 120
     config.tlsMinimumSupportedProtocolVersion = .TLSv12
@@ -314,9 +315,9 @@ final class Station: SyncFolder {
     try await raw(download, "download", ["path": try path(name), "mode": "download"])
   }
   func put(_ name: String, _ data: Data) async throws {
-    try await call(
-      upload, "upload", ["path": folder(name), "create_parents": helper(name) ? "true" : "false"],
-      (name, data))
+    var params = ["path":folder(name), "create_parents":helper(name) ? "true" : "false"]
+    if name == revisionName { params["overwrite"] = "true" }
+    try await call(upload, "upload", params, (name, data))
   }
   func remove(_ name: String) async throws {
     try await call(delete, "delete", ["path": try path(name), "recursive": "false"])
