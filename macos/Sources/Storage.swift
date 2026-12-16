@@ -26,6 +26,53 @@ extension SessionHeader {
   var timestamp:String { start.map { Self.recordingDate.string(from:$0) } ?? "—" }
 }
 
+extension Session {
+  // Like Android, retain both ports' extrema and the endpoints in 96 elapsed-time bins.
+  // Track the segment at each candidate so even a discarded interruption breaks the line.
+  func powerPreview() -> [Sample] {
+    guard samples.count > 1, duration.isFinite, duration > 0 else { return [] }
+    typealias Candidate = (index:Int, elapsed:Double, segment:Int)
+    var candidates = [Candidate]()
+    var points = [Sample]()
+    var bin = -1, segment = 0, lastSegment = 0
+    var elapsed = 0.0
+    func flush() {
+      candidates.sort { $0.index < $1.index }
+      var previous = -1
+      for item in candidates where item.index != previous {
+        let sample = samples[item.index]
+        points.append(Sample(time:sample.time, one:sample.one, two:sample.two,
+                             elapsed:item.elapsed, interrupted:item.segment != lastSegment))
+        previous = item.index
+        lastSegment = item.segment
+      }
+    }
+    for i in samples.indices {
+      let row = samples[i]
+      if i > 0 {
+        let delta = row.interval(after:samples[i-1])
+        elapsed += delta
+        if row.interrupted == true || delta > 5 { segment += 1 }
+      }
+      let next = Int(elapsed / duration * 96)
+      let current: Candidate = (i,elapsed,segment)
+      if next != bin {
+        flush()
+        candidates = Array(repeating:current,count:6)
+        bin = next
+      } else {
+        if row.one.watts < samples[candidates[1].index].one.watts { candidates[1] = current }
+        if row.one.watts > samples[candidates[2].index].one.watts { candidates[2] = current }
+        if row.two.watts < samples[candidates[3].index].two.watts { candidates[3] = current }
+        if row.two.watts > samples[candidates[4].index].two.watts { candidates[4] = current }
+        candidates[5] = current
+      }
+    }
+    flush()
+    return points
+  }
+}
+
 // A compact preview lets the history list read just the header, even on cold launch.
 struct SessionHeader: Codable, Identifiable {
   let id: UUID
@@ -38,7 +85,8 @@ struct SessionHeader: Codable, Identifiable {
   let count: Int
   let oneWh, twoWh: Double
   let devices: [String]
-  let preview: [Sample]
+  private(set) var preview: [Sample]
+  private(set) var previewVersion: Int?
   let bytes: Int
   var wattHours: Double { oneWh + twoWh }
 
@@ -64,26 +112,17 @@ struct SessionHeader: Codable, Identifiable {
     twoWh = session.twoWh
     self.bytes = bytes
     devices = session.productLabels.sorted()
-    let n = min(120,session.samples.count)
-    var points = [Sample]()
-    var prior = -1
-    for i in 0..<n {
-      let index = i * (session.samples.count-1) / max(1,n-1)
-      var point = session.samples[index]
-      if prior >= 0 {
-        for j in (prior+1)...index {
-          let row = session.samples[j]
-          if row.interrupted == true || row.interval(after:session.samples[j-1]) > 5 {
-            point.interrupted = true
-            break
-          }
-        }
-      }
-      points.append(point)
-      prior = index
-    }
-    preview = points
+    preview = session.powerPreview()
+    previewVersion = 2
   }
+
+  // Legacy headers are refreshed only in memory. Preserve the revision used by NAS sync.
+  mutating func refreshPreview(from session: Session) {
+    guard previewVersion == nil, session.id == id, session.samples.count == count else { return }
+    preview = session.powerPreview()
+    previewVersion = 2
+  }
+
   func title(_ names:[String:String]) -> String {
     if isLive != true { return "Demo" }
     return devices.isEmpty ? "Unidentified device" : devices.map {
@@ -102,28 +141,18 @@ struct SessionStore: Sendable {
   private var fm: FileManager { .default }
   enum Failure: Error { case corrupt, compression, unavailable }
 
+  private struct UnsupportedLibrary: LocalizedError {
+    var errorDescription: String? {
+      "Open this library once in Cuktech 0.26.9 to convert Sessions.json before continuing."
+    }
+  }
+
   func prepare() throws -> [SessionHeader] {
     if !fm.fileExists(atPath:directory.path) {
-      try fm.createDirectory(at:root,withIntermediateDirectories:true)
-      let staging = root.appendingPathComponent("Migration-" + UUID().uuidString)
-      try fm.createDirectory(at:staging,withIntermediateDirectories:false)
-      defer { try? fm.removeItem(at:staging) }
-      let legacy = root.appendingPathComponent("Sessions.json")
-      if fm.fileExists(atPath:legacy.path) {
-        let sessions = try JSONDecoder().decode([Session].self,from:Data(contentsOf:legacy))
-        var seen = Set<UUID>()
-        for session in sessions {
-          guard seen.insert(session.id).inserted else { throw Failure.corrupt }
-          let file = staging.appendingPathComponent(path(session.id).lastPathComponent)
-          _ = try write(session,to:file)
-          let verified = try read(file)
-          guard verified.id == session.id, verified.samples.count == session.samples.count,
-                verified.signals.count == session.signals.count, verified.wattHours == session.wattHours
-          else { throw Failure.corrupt }
-        }
-      }
-      // The original Sessions.json remains untouched. Only publish a complete migration.
-      try fm.moveItem(at:staging,to:directory)
+      // Never create an empty library over an unconverted archive.
+      guard !fm.fileExists(atPath:root.appendingPathComponent("Sessions.json").path)
+      else { throw UnsupportedLibrary() }
+      try fm.createDirectory(at:directory,withIntermediateDirectories:true)
     }
     return try fm.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil)
       .filter { $0.pathExtension == "ctz" }.map { file in

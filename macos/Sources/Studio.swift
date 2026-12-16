@@ -184,6 +184,22 @@ final class Studio: ObservableObject {
       DispatchQueue.main.async { self.merging=false; self.sync.changed() }
     }
   }
+  @MainActor func refreshPreview(_ entry: SessionHeader) async {
+    guard entry.previewVersion == nil, !Task.isCancelled else { return }
+    let updated: SessionHeader? = await withCheckedContinuation { continuation in
+      io.async { [store] in
+        guard let session = try? store.load(entry.id) else { return continuation.resume(returning:nil) }
+        var header = entry
+        header.refreshPreview(from:session)
+        continuation.resume(returning:header)
+      }
+    }
+    guard let updated, updated.previewVersion != nil,
+          let index = history.firstIndex(where:{ $0.id == entry.id && $0.revision == entry.revision })
+    else { return }
+    history[index] = updated
+  }
+
   func load(_ id:UUID) async throws -> Session {
     try await withCheckedThrowingContinuation { continuation in
       io.async { [store] in continuation.resume(with:Result { try store.load(id) }) }

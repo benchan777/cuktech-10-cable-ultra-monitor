@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.9 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.10 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -43,7 +43,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 Recording sync now shows a status indicator, aligned connection details and a relative timestamp. Hover over the info icon for sync intervals. Forget connection is in the ellipsis menu.
 
-Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta7 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
+Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. If the app reports an older NAS layout, leave the files in place and sync once with [Android 0.31.0-beta6](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta6) before retrying. Current folders need no conversion.
 
 1. Open **Settings → Recording sync → Synology File Station**. Use the same NAS IPv4 address, HTTPS port (normally 5001), account and File Station folder as Android. For example, enter `/home/Custom App Storage/Cuktech 10 Ultra Cable`. The account needs read, write, folder creation and delete permissions.
 2. Leave the fingerprint blank for normal macOS certificate validation. For a certificate that does not match the IP, choose **Retrieve certificate**, compare the complete SHA-256 fingerprint against DSM through a trusted connection, and approve only a match. The approved fingerprint pins that certificate. If it changes, forget the connection and verify the new certificate before signing in again.
@@ -79,7 +79,9 @@ The monitor uses cyan for combined power, purple for combined session energy, bl
 
 Combined session energy groups live averages, totals for both outputs and expandable sampling details. USB ID `05AC:7122` defaults to iPad Mini A20 Pro. Any custom name takes priority.
 
-On first launch, Cuktech migrates Sessions.json into individual compressed recordings in Current/Recordings-v1 under Application Support. The original file stays as a backup, including copies of any earlier sessions later deleted from the new history. History reads previews until you expand or export a recording. Periodic checkpoints and exports run in the background. Reset, rollover and disconnect wait for storage.
+If your Mac has only a Sessions.json archive, open [macOS 0.26.9](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/v0.26.9) once before upgrading. Existing Recordings-v1 libraries and any archived backup remain in place.
+
+Cuktech stores each recording under Current/Recordings-v1 in Application Support. New recordings include a time-based power preview. Older previews are refreshed in memory on demand, preserving recording revisions and the original files. Periodic checkpoints and exports run in the background. Reset, rollover and disconnect wait for storage.
 
 ## Version 0.15
 
@@ -106,7 +108,7 @@ Monitor combines input, total and per-port energy with the controls. Settings re
 Only verified frames can advance the 64-counter receive window. A late frame cannot replace a newer reading for the same field. USB vendor/product codes and battery percentages are experimental, based on the ESPHome layout for properties 2.9 and 2.5. They expire after 4 seconds without a fresh report in version 0.8 and are excluded from the copied report. Power CSV omits USB identifiers.
 
 ## Version 0.8
-Click the pencil to name a recognized device. Names apply to the same USB vendor and product on either port. Battery graphics include the reported percentage and disappear when unavailable. Efficiency and loss average paired power samples over five seconds. Live watts and energy still use unrounded individual readings. Protocol switches indicate allowed charging modes. The active contract is unknown.
+For unrecognized devices the default label includes the USB vendor and product IDs, such as USB 291A:110A. Click the pencil to assign a custom name. Names apply to the same USB vendor and product on either port. Battery graphics include the reported percentage and disappear when unavailable. Efficiency and loss average paired power samples over five seconds. Live watts and energy still use unrounded individual readings. Protocol switches indicate allowed charging modes. The active contract is unknown.
 
 ## Version 0.9
 

@@ -1,5 +1,15 @@
 # macOS release archive
 
+## 0.26.10
+
+Recording previews use elapsed time and keep short peaks and dips from both ports. Older previews refresh in memory as cards appear. Unrecognized USB devices show the vendor and product IDs, matching Android. Custom names take precedence.
+
+Removed the one-time Sessions.json importer. If your Mac has only a Sessions.json archive, open [macOS 0.26.9](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/v0.26.9) once before upgrading. Existing Recordings-v1 libraries and any archived backup remain in place.
+
+If the app reports an older NAS layout, leave the files in place and sync once with [Android 0.31.0-beta6](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.0-beta6) before retrying. Current folders need no conversion.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.9. Apple has not notarized this build.
+
 ## 0.26.9
 
 Recording sync now shows a status indicator, aligned connection details and a relative timestamp. Hover over the info icon for sync intervals. Forget connection is in the ellipsis menu.

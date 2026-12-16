@@ -291,7 +291,7 @@ final class Station: SyncFolder {
           }
           if !dir && suffix.isEmpty && legacyHelper(name) {
             throw SyncFailure(
-              "Sync this folder with Android beta 5 first to migrate older recordings and deletion history."
+              "Older NAS layout. Sync this folder with Android 0.31.0-beta6 before continuing."
             )
           }
           if dir {

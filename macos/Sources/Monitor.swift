@@ -155,13 +155,15 @@ struct Sparkline:View {
   let samples:[Sample]
   var body: some View {
     Canvas { context,size in
-      guard samples.count > 1 else { return }
-      let peak = PlotScale.ceiling(samples.map { max($0.one.watts,$0.two.watts) }.max() ?? 0)
+      guard let start = samples.first, let end = samples.last else { return }
+      let span = end.interval(after:start)
+      guard span.isFinite, span > 0 else { return }
+      let peak = samples.reduce(0.01) { max($0, $1.one.watts, $1.two.watts) }
       for first in [true,false] {
         var line = Path()
         for (i,s) in samples.enumerated() {
           let watts = first ? s.one.watts : s.two.watts
-          let p = CGPoint(x:Double(i)*size.width/Double(samples.count-1),y:(1-watts/peak)*(size.height-2))
+          let p = CGPoint(x:s.interval(after:start)/span*size.width,y:(1-watts/peak)*(size.height-2))
           if i == 0 || s.interrupted == true { line.move(to:p) }
           else { line.addLine(to:p) }
         }

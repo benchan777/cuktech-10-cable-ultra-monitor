@@ -406,17 +406,21 @@ struct Accessory {
   let raw: String
   var code: String { String(raw.split(separator: " ").last ?? "") }
   var name: String {
-    switch code {
+    switch code.uppercased() {
     case "05AC:7522": return "iPhone Duo"
     case "05AC:7122": return "iPad Mini A20 Pro"
     case "18D1:4EE1": return "Google Pixel"
     default:
-      let brand = raw.split(separator: " ").first.map(String.init) ?? "USB"
-      return brand + " device"
+      let id = code.uppercased()
+      guard id.utf8.count == 9, id.utf8.dropFirst(4).first == 58,
+            UInt16(id.prefix(4), radix:16) != nil, UInt16(id.suffix(4), radix:16) != nil
+      else { return "Unidentified device" }
+      let brand = ["05AC":"Apple", "18D1":"Google", "04E8":"Samsung", "045E":"Microsoft"][String(id.prefix(4))] ?? "USB"
+      return brand + " " + id
     }
   }
   var symbol: String {
-    switch code {
+    switch code.uppercased() {
     case "05AC:7522": return "iphone"
     case "05AC:7122": return "ipad"
     case "18D1:4EE1": return "rectangle.portrait"

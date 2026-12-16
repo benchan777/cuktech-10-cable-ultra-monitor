@@ -299,9 +299,17 @@ do {
   try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
   defer { try? FileManager.default.removeItem(at:root) }
   let store = SessionStore(root:root)
-  let legacy = root.appendingPathComponent("Sessions.json")
-  try Data("bad".utf8).write(to:legacy)
-  do { _ = try store.prepare(); preconditionFailure() } catch {}
+  let archive = root.appendingPathComponent("Sessions.json")
+  let backupData = Data("[]".utf8)
+  try backupData.write(to:archive)
+  do { _ = try store.prepare(); preconditionFailure() }
+  catch { precondition(error.localizedDescription.contains("0.26.9")) }
+  precondition(!FileManager.default.fileExists(atPath:root.appendingPathComponent("Recordings-v1").path))
+  let untouched = try Data(contentsOf:archive)
+  precondition(untouched == backupData)
+  try FileManager.default.removeItem(at:archive)
+  let empty = try store.prepare()
+  precondition(empty.isEmpty)
   var recording = Session()
   recording.isLive = true
   let port = Port(volts:10,amps:1)
@@ -313,11 +321,27 @@ do {
   }
   precondition(Array(ring) == Array(1135..<1200))
   let original = try JSONEncoder().encode([recording])
-  try original.write(to:legacy)
+  _ = try store.save(recording)
+  try backupData.write(to:archive)
   let headers = try store.prepare()
-  let backup = try Data(contentsOf:legacy)
-  precondition(backup == original && headers.count == 1 && headers[0].preview.count == 120)
+  let backup = try Data(contentsOf:archive)
+  precondition(backup == backupData && headers.count == 1 && headers[0].previewVersion == 2 && headers[0].preview.count <= 577)
   precondition(headers[0].title([:]) == "iPad Mini A20 Pro" && headers[0].title(["05AC:7122":"Tablet"]) == "Tablet")
+  precondition(headers[0].preview.contains { $0.one.watts == 60 })
+  precondition(headers[0].preview.filter { $0.interrupted == true }.count == 1)
+  // Simulate a v1 header whose uniform selection missed the spike.
+  let encoded = try PropertyListEncoder().encode(headers[0])
+  var old = try PropertyListSerialization.propertyList(from:encoded,format:nil) as! [String:Any]
+  old.removeValue(forKey:"previewVersion")
+  old["preview"] = []
+  let data = try PropertyListSerialization.data(fromPropertyList:old,format:.binary,options:0)
+  var cached = try PropertyListDecoder().decode(SessionHeader.self,from:data)
+  precondition(cached.previewVersion == nil)
+  cached.refreshPreview(from:Session())
+  precondition(cached.previewVersion == nil)
+  cached.refreshPreview(from:recording)
+  precondition(cached.previewVersion == 2 && cached.revision == headers[0].revision)
+  precondition(cached.preview.contains { $0.one.watts == 60 })
   let saved = try store.load(recording.id)
   precondition(saved.exportCSV(live:true) == recording.exportCSV(live:true))
   let plot = PlotCache().get(saved,.power,3600)
@@ -336,7 +360,7 @@ do {
   try store.delete(recording.id)
   let remaining = try store.prepare()
   precondition(remaining.count == 1)
-  print("PASS • migration, recovery protection, preview, compressed CSV parity, aliases, chart and ring •",original.count,packed.count)
+  print("PASS • clean install, archive protection, preview, compressed CSV parity, aliases, chart and ring •",original.count,packed.count)
 }
 
 do {
@@ -500,4 +524,34 @@ do {
   precondition([d,c,b,a].sorted(by:SessionHeader.before).map(\.id) == expected)
   precondition(recordingTime(4296.7) == "1:11:36")
   print("PASS • chronological ties, duration and bounded 30,000-reading overview with gaps")
+}
+
+do {
+  let examples = [
+    "USB 291A:110A":"USB 291A:110A", "05AC:7122":"iPad Mini A20 Pro",
+    "Apple 05AC:abcd":"Apple 05AC:ABCD", "04E8:5555":"Samsung 04E8:5555",
+    "045E:1234":"Microsoft 045E:1234", "18D1:4444":"Google 18D1:4444",
+    "":"Unidentified device"
+  ]
+  for (raw,label) in examples { precondition(Accessory(raw:raw).name == label) }
+  var rec = Session()
+  rec.isLive = true
+  precondition(rec.powerPreview().isEmpty)
+  for i in 0..<10000 {
+    let one = Port(volts:10,amps:i == 22 ? 3 : i == 23 ? 0 : 1)
+    let two = Port(volts:5,amps:i == 27 ? 4 : i == 28 ? 0 : 1)
+    rec.add(Sample(time:Date(timeIntervalSince1970:Double(i)),one:one,two:two,
+                   elapsed:Double(i + (i >= 7000 ? 600 : 0)),device2:"USB 291A:110A",interrupted:i == 4500))
+    if i == 0 { precondition(rec.powerPreview().isEmpty) }
+  }
+  let header = SessionHeader(rec,bytes:0)
+  precondition(header.title([:]) == "USB 291A:110A")
+  precondition(header.title(["291A:110A":"Charger"]) == "Charger")
+  let p = header.preview
+  precondition(p.count <= 577 && p.first?.elapsed == 0 && p.last?.elapsed == 10599)
+  precondition(p.contains { $0.one.watts == 30 } && p.contains { $0.two.watts == 20 })
+  precondition(p.contains { $0.one.watts == 0 } && p.contains { $0.two.watts == 0 })
+  precondition(p.filter { $0.interrupted == true }.count == 2)
+  precondition(zip(p,p.dropFirst()).allSatisfy { $1.interval(after:$0) > 0 })
+  print("PASS • USB fallback IDs, aliases, two-port peaks, minima, elapsed time, gaps and legacy previews")
 }
