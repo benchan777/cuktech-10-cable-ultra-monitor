@@ -757,6 +757,11 @@ func historyRanges(_ duration: Double) -> [Int] {
   [60,300,900].filter { Double($0) < duration } + [0]
 }
 
+func recordingCountLabel(total: Int, selected: Int) -> String {
+  if selected > 0 { return "\(selected) of \(total) selected" }
+  return total == 1 ? "1 recording" : "\(total) recordings"
+}
+
 func recordingDuration(_ duration: Double) -> String {
   let t = max(0,Int(duration))
   if t >= 3600 { return String(format:"%dh%02dm%02ds",t/3600,t/60%60,t%60) }

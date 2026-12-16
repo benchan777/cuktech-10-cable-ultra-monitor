@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.19
+
+Recordings now shows the total count and changes to “3 of 13 selected” as you select recordings. Select All becomes Deselect All once every eligible recording is checked. Locked recordings count toward the total and stay out of bulk actions.
+
+The toolbar shows Rename for one selection, Merge for two or more, and Delete Selected only with a selection. Sync now and Open CSV remain available during selection when configured.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.18. Apple has not notarized this build.
+
 ## 0.26.18
 
 In **Settings → Recording sync**, choose **Clean up NAS metadata** and confirm **Sync and clean up**. A normal sync applies pending changes, including deletions. Cleanup then consolidates deletion markers immediately, verifies the replacement index, and removes superseded indexes and old name revisions. The current name and deletion history stay available to devices that sync later. Only one device needs to run cleanup. Automatic seven-day consolidation continues.

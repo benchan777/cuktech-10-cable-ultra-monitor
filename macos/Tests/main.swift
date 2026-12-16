@@ -610,3 +610,9 @@ do {
   for control in controls { precondition(!accepts(control.midX,control.midY)) }
   print("PASS • recording double-click routing, control exclusions and Shift-click isolation")
 }
+
+precondition(recordingCountLabel(total:1, selected:0) == "1 recording")
+precondition(recordingCountLabel(total:13, selected:0) == "13 recordings")
+precondition(recordingCountLabel(total:13, selected:3) == "3 of 13 selected")
+precondition(recordingCountLabel(total:13, selected:13) == "13 of 13 selected")
+print("PASS • recording count and selection labels")

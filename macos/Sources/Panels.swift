@@ -167,23 +167,34 @@ struct SessionsPanel<Notices: View>: View {
   }
   private func actions(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
     HStack(spacing:12) {
-      Text("\(checked.count) selected").font(.headline).monospacedDigit()
+      Text(recordingCountLabel(total:studio.history.count, selected:checked.count))
+        .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
       Spacer()
       RecordingSyncButton(sync:studio.sync)
       Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
-      Button("Select All") { selection.replace(with:allowed) }.disabled(checked == allowed)
-      if checked.count == 1 {
-        Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
-          .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
+      let allSelected = !allowed.isEmpty && checked == allowed
+      Button(allSelected ? "Deselect All" : "Select All") {
+        selection.replace(with:allSelected ? [] : allowed)
+      }.disabled(allowed.isEmpty)
+      if !checked.isEmpty {
+        if checked.count == 1 {
+          Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
+            .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
+            .accessibilityLabel("Rename selected recording")
+        } else {
+          Button {
+            mergeIDs = checked
+            removeGaps = false
+            confirmMerge = true
+          } label: {
+            Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
+          }.keyboardShortcut("m",modifiers:[.command,.shift])
+        }
+        Button(role:.destructive) { request(checked) } label: {
+          Label("Delete Selected",systemImage:"trash")
+        }.keyboardShortcut(.delete,modifiers:.command)
       }
-      Button("Deselect All") { selection.replace(with:[]) }.disabled(checked.isEmpty)
-      Button {
-        mergeIDs = checked
-        removeGaps = false
-        confirmMerge = true
-      } label: {
-        Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
-      }.disabled(checked.count < 2).keyboardShortcut("m",modifiers:[.command,.shift])
+    }.frame(minHeight:25).padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
       .sheet(isPresented:$confirmMerge) {
         VStack(alignment:.leading,spacing:16) {
           Text("Merge \(mergeIDs.count) recordings?").font(.title2.bold())
@@ -204,10 +215,6 @@ struct SessionsPanel<Notices: View>: View {
           }
         }.padding(24).frame(width:420)
       }
-      Button(role:.destructive) { request(checked) } label: {
-        Label("Delete Selected",systemImage:"trash")
-      }.disabled(checked.isEmpty).keyboardShortcut(.delete,modifiers:.command)
-    }.padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
   }
 
   @ViewBuilder private func recordings(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
@@ -635,7 +642,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.18")
+        LabeledContent("Cuktech for macOS",value:"0.26.19")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

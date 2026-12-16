@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.18 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.19 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -68,7 +68,7 @@ Each row shows its duration beside the date. Double-click anywhere on a recordin
 
 Choose **Save** to apply your title. Names appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
-Click a checkbox in **Recordings**, then Shift-click another checkbox to add all completed recordings between them to your selection. Locked rows are skipped. Use **Deselect All** to start a new selection.
+Click a checkbox in **Recordings**, then Shift-click another checkbox to add all completed recordings between them to your selection. Locked rows are skipped. The toolbar shows the selected count out of all recordings. **Select All** changes to **Deselect All** when every eligible recording is selected. Select one recording to rename it or several to merge them.
 
 In **Recordings**, select two or more completed recordings and choose **Merge**. Confirm to save a separate recording labeled **Merged**. The originals stay available. Each output keeps its own energy total, even if a device changes ports. You can delete them independently after checking the merged result.
 
