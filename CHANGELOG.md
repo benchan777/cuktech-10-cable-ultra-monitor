@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.12
+
+Active and saved cards in Recordings now use the same columns for sample counts, sparklines, combined energy, graph controls and CSV export. The green Recording indicator sits directly above the sample count, and a lock replaces the checkbox while recording.
+
+The hidden delete button keeps its space so the controls stay in place when recording ends. Long titles fit on one line. Hover to see the full name.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.11. Apple has not notarized this build.
+
 ## 0.26.11
 
 Saved graphs open directly from decoded measurements (#11). CSV export streams to disk, and Open CSV continues to support external files.
