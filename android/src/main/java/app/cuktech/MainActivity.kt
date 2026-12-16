@@ -2,6 +2,8 @@
 
 package app.cuktech
 
+import androidx.compose.animation.animateContentSize
+
 import android.Manifest.permission.*
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -269,7 +271,7 @@ fun model(): Monitor {
 
 @Composable
 fun ink(i: Int) =
-    if (LocalDark.current) Color(if (i == 0) 0xff67dfdc else 0xffffc562)
+    if (LocalDark.current) Color(if (i == 0) 0xff38dce6 else 0xffffc043)
     else Color(if (i == 0) 0xff006965 else 0xff835000)
 
 val full = Modifier.fillMaxWidth()
@@ -354,7 +356,7 @@ fun Group(label: String, initial: Boolean = false, preference: String = label,
         modifier = full,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column {
+        Column(Modifier.animateContentSize()) {
             Row(
                 full
                     .heightIn(min = 52.dp)
@@ -455,7 +457,7 @@ fun ConnectionMenu() {
                 Modifier.size(9.dp)
                     .background(
                         if (!fresh) MaterialTheme.colorScheme.tertiary
-                        else if (LocalDark.current) Color(0xff65df94) else Color(0xff197344),
+                        else if (LocalDark.current) Color(0xff51e6ad) else Color(0xff197344),
                         CircleShape,
                     )
             )
@@ -652,7 +654,9 @@ fun Home() {
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                     )
-                                    if (!r.active)
+                                    if (!r.active) Row(verticalAlignment=Alignment.CenterVertically) {
+                                        Box(Modifier.size(9.dp).background(if(r.running || m.demo) colors.tertiary else colors.outline,CircleShape))
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             if (m.demo) "Demo · simulated" else r.state,
                                             style = MaterialTheme.typography.bodySmall,
@@ -660,6 +664,7 @@ fun Home() {
                                             overflow =
                                                 androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         )
+                                    }
                                 }
                             },
                             actions = {
@@ -737,7 +742,7 @@ fun Home() {
                                     .padding(14.dp, 4.dp, 14.dp, 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Dashboard()
+                                Dashboard(pager.settledPage == 0)
                             }
                     }
                 }
@@ -758,10 +763,12 @@ fun Connect() {
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            Column(full.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(full.padding(horizontal = 16.dp, vertical = 20.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(androidx.compose.ui.res.painterResource(R.drawable.settings_cable),null,Modifier.size(52.dp),tint=MaterialTheme.colorScheme.primary)
                 Text("10 Cable Ultra · C2C615U · 2-in-1", style = MaterialTheme.typography.labelLarge)
-                Small("Power the cable and disconnect Xiaomi Home or the Mac app, then tap Scan.")
+                Text("Power the cable and disconnect Xiaomi Home or the Mac app, then tap Scan.",style=MaterialTheme.typography.bodySmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                 DemoButton(m)
             }
         }

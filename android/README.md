@@ -90,9 +90,9 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 ## Monitor
 
-The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Latest** or double-tap to return to live readings. Changing the metric or time range also releases the hold.
+The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Latest** or double-tap to return to live readings. Changing the metric, time range or tab also releases the hold. **Viewing history** indicates an inspected reading.
 
-The monitor uses cyan for combined power, purple for combined session energy, blue for input power, green for input voltage and amber for input current.
+The monitor uses cyan for combined power, purple for combined session energy, blue for input power, green for input voltage and orange for input current.
 
 Combined session energy separates five-second readings, session totals and sampling. Saved sessions omit live readings. USB ID `05AC:7122` defaults to iPad Mini A20 Pro unless renamed.
 
@@ -115,7 +115,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.32.1) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.0) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -124,8 +124,8 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## Using the app
 
-- **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. On each output card, read watts and watt-hours on the left, with voltage in green and current in amber on the right. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
-- **Cable settings** compares Safe charging and UFCS across OUT1 and OUT2. SCP is available only on OUT2. Tap the refresh icon to read the cable settings again. Drag between the sun icons to adjust brightness from 10% to 100%, then tap **Apply**. Choose the rotation interval from the dropdown or select a locked page when interface lock is enabled. Changing modes can briefly interrupt power.
+- **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. On each output card, read watts and watt-hours on the left, with voltage in green and current in orange on the right. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
+- **Cable settings** compares Safe charging and UFCS across OUT1 and OUT2. SCP is available only on OUT2. Tap the refresh icon to read the cable settings again. Drag between the sun icons to adjust brightness from 10% to 100%, then tap **Apply**. Choose the rotation interval using the segmented buttons or select a locked page when interface lock is enabled. Changing modes can briefly interrupt power.
 - **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
 - Tap a session row to expand the chart, statistics and CSV export. Tap **Select** to show checkboxes, select all, merge or delete. When space is limited, the folder icon opens a CSV and the checkbox icon enters selection mode. Back exits selection mode. A lock marks protected recordings.
 - **Recordings** records locally, saving the first confirmed batch, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from a saved recording. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
@@ -174,6 +174,15 @@ The debug APK is in `build/outputs/apk/debug/`. For distribution, run `./gradlew
 Tests cover Standard BLE proof and CCM compatibility with the Mac client, altered and duplicate messages, field decoding, request encoding, energy accounting, saved recordings, USB battery expiry, report privacy, Recents behavior and simulated Compose interactions. They cannot confirm physical Bluetooth timing, phone-specific background restrictions or cable firmware behavior.
 
 The power field interpretation follows the macOS implementation, informed by [tsunglung/esphome-cuktech-ble](https://github.com/tsunglung/esphome-cuktech-ble) revision 00c0d8f.
+
+## Session graphs
+
+Expand a recording and tap **View graph** above its chart. During recording this opens a snapshot while new samples continue to be saved. Tap **Sampling** for the detailed timing breakdown.
+
+- **Both** starts with power and energy for a single active port, or OUT1, OUT2 and Combined power when both were active. Each view remembers its own choices. Both also keeps separate choices per active port combination. Old shared cable trace choices reset once.
+- Tap a tile to toggle its trace. Hold to isolate or restore. Identical output and Combined traces share a line. Wattage uses one scale. Cyan identifies OUT1, gold OUT2 and blue input power.
+- **Auto** focuses on typical readings with at least 0.5 V of voltage range. Choose **Fit all** to include extremes or **Zero-based** to include zero as well. For a clipping breakdown, tap the amber count and choose **Off-scale details**. Edit limits for precise ranges.
+- **Smooth** uses up to five samples without crossing gaps. Inspection values, the timeline and exported CSV keep the original data. Use **Graph options** (⋮) for CSV actions and for smoothing on compact displays.
 
 ## Recording order, graph range and sync indicators
 

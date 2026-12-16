@@ -28,7 +28,7 @@ private val labels =
         5 to "Voltage",
         6 to "Current",
         7 to "OUT2",
-        8 to "Total",
+        8 to "Combined",
         9 to "Voltage",
         10 to "Current",
         11 to "Input",
@@ -64,6 +64,7 @@ private fun metrics(map: IntArray) =
             },
             unit,
             slot.column,
+            source = i,
         )
     }
 

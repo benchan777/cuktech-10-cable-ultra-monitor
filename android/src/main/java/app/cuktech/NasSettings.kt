@@ -502,7 +502,10 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
     var details by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     SyncCard {
-        Text("Synology File Station", style = MaterialTheme.typography.titleLarge)
+        Line {
+            Icon(painterResource(R.drawable.sync_arrows),null,Modifier.size(22.dp),tint=MaterialTheme.colorScheme.primary)
+            Text("Synology File Station", style = MaterialTheme.typography.titleLarge)
+        }
         SyncStatus(sync)
         HorizontalDivider()
         Row(full.heightIn(min = 48.dp).clickable { details = !details }
@@ -522,11 +525,11 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
     }
     SyncCard {
         if (sync.enabled) {
-            Toggle("Automatic sync", sync.auto && sync.trusted, enabled && sync.trusted) {
-                sync.automatic(it)
-            }
-            Line {
-                Small("Automatically sync recordings, names and deletions.", Modifier.weight(1f))
+            Row(full,verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    Toggle("Automatic sync", sync.auto && sync.trusted, enabled && sync.trusted,
+                        detail="Automatically sync recordings, names and deletions.") { sync.automatic(it) }
+                }
                 IconButton({ info = true }) { Icon(Icons.Default.Info, "Sync intervals") }
             }
         } else {
@@ -550,7 +553,7 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
         if (sync.enabled) OutlinedButton(
             { clean = true }, modifier = full,
             enabled = enabled && (sync.trusted || code.length == 6),
-        ) { Text("Clean up NAS metadata") }
+        ) { Icon(Icons.Default.Build,null,Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Clean up NAS metadata") }
         if (sync.enabled) TextButton({ confirm = true }, modifier = full, enabled = enabled) {
             Text("Turn off sync")
         }

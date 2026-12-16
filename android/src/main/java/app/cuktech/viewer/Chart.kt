@@ -150,10 +150,18 @@ class TraceAxis(
 }
 
 // Match the Mac chart's independent scales on a common time grid.
-fun Band.axis(mask: Int, full: Boolean, divisions: Int): TraceAxis {
+fun Band.axis(mask: Int, full: Boolean, divisions: Int, zero: Boolean = false): TraceAxis {
     if (fixed && !full) return TraceAxis(this, focus.low, focus.high, divisions, false)
     var lo = if (full) low else focus.low
     var hi = if (full) high else focus.high
+    if (zero) {
+        lo = min(0.0, lo)
+        hi = max(0.0, hi)
+    }
+    if (!full && metric.unit == "V" && hi - lo < .5) {
+        lo = max(if (lo >= 0) 0.0 else Double.NEGATIVE_INFINITY, (lo + hi) / 2 - .25)
+        hi = lo + .5
+    }
     val nonnegative = lo >= 0
     if (hi - lo < max(1e-18, abs(lo) * 1e-13)) {
         val pad = max(.001, abs(lo) * .05)
@@ -163,9 +171,8 @@ fun Band.axis(mask: Int, full: Boolean, divisions: Int): TraceAxis {
     val span = hi - lo
     var lower = lo - span * .05
     var upper = hi + span * .05
-    if (metric == Metric.POWER && mask.shows(Metric.CURRENT)) upper += span * .18
-    if (metric == Metric.CURRENT && mask.shows(Metric.POWER)) lower -= span * .10
-    if (metric == Metric.CAPACITY && mask.shows(Metric.ENERGY)) upper += span * .22
+    if (metric.unit == "A" && mask.shows(Metric.POWER)) lower -= span * .10
+    if (metric.unit == "Ah" && mask.shows(Metric.ENERGY)) upper += span * .22
     if (nonnegative) lower = max(0.0, lower)
     val unit = 10.0.pow(floor(log10((upper - lower) / divisions)))
     for (option in steps) {
@@ -213,4 +220,93 @@ inline fun GraphData.traceIndices(
         if (end > first) emit(end)
         first = end + 1
     }
+}
+
+internal enum class ScaleMode(val label: String) {
+    AUTO("Auto"),
+    FIT("Fit all"),
+    ZERO("Zero-based"),
+}
+
+internal fun GraphData.activePorts(): Int {
+    var ports = 0
+    for (row in rows) {
+        for (j in 0..1) if (abs(row.values[j]) >= .0005 || abs(row.values[j + 4]) >= .0005)
+            ports = ports or (1 shl j)
+        if (ports == 3) break
+    }
+    return ports
+}
+
+internal fun initialMask(page: Int, ports: Int) =
+    when (page) {
+        0 ->
+            when (ports) {
+                1 -> 17
+                2 -> 34
+                else -> 7
+            }
+        3 -> 37
+        else -> DEFAULT_TRACES
+    }
+
+internal fun GraphData.plotMask(mask: Int): Int {
+    val combined = metrics.firstOrNull { it.source == 8 && mask.shows(it) } ?: return mask
+    for (m in metrics) if (
+        (m.source == 4 || m.source == 7) &&
+            mask.shows(m) &&
+            rows.all { it.values[m.column].compareTo(it.values[combined.column]) == 0 }
+    )
+        return mask xor combined.bit
+    return mask
+}
+
+internal fun GraphData.hasSignal(mask: Int) =
+    rows.any { r -> metrics.any { mask.shows(it) && abs(r.values[it.column]) >= .0005 } }
+
+internal fun GraphData.smoothed(i: Int, col: Int): Double {
+    var sum = rows[i].values[col]
+    var n = 1
+    for (step in -1..1 step 2) for (offset in 1..2) {
+        val j = i + step * offset
+        if (j !in rows.indices || rows[if (step < 0) j + 1 else j].gap) break
+        val v = rows[j].values[col]
+        if (!v.isFinite()) break
+        sum += v
+        n++
+    }
+    return sum / n
+}
+
+// Use the union of wattage ranges. Recount clipped timestamps once across all channels.
+internal fun GraphData.sharedPower(source: Bands, visible: IntRange): Bands {
+    val watts = source.items.filter { it.metric.unit == "W" }
+    if (watts.size < 2) return source
+    val valid = watts.filter { b -> visible.any { rows[it].values[b.metric.column].isFinite() } }
+    if (valid.isEmpty()) return source
+    val low = valid.minOf { it.low }
+    val high = valid.maxOf { it.high }
+    val lo = valid.minOf { it.focus.low }
+    val hi = valid.maxOf { it.focus.high }
+    val clipped = BooleanArray(visible.count())
+    val items =
+        source.items.map { b ->
+            val power = b.metric.unit == "W"
+            val l = if (power) lo else b.focus.low
+            val h = if (power) hi else b.focus.high
+            var above = 0
+            var below = 0
+            if (b.low < l || b.high > h)
+                for (i in visible) {
+                    val v = rows[i].values[b.metric.column]
+                    if (v < l) below++ else if (v > h) above++ else continue
+                    clipped[i - visible.first] = true
+                }
+            if (power) b.copy(low = low, high = high, focus = GraphScale(l, h, below, above)) else b
+        }
+    return Bands(items, clipped.count { it })
+}
+
+internal fun List<TraceAxis>.labelAxes() = distinctBy {
+    if (it.metric.unit == "W") -1 else it.metric.column
 }

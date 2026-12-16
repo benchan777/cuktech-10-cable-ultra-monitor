@@ -454,7 +454,7 @@ class RecordingTest {
     fun customRecordingValues() {
         val timeout = ActivitySetting.Timeout
         assertEquals("95", timeout.parse("1:35"))
-        assertEquals("1 min 35 s", timeout.display("95"))
+        assertEquals("1m35s", timeout.display("95"))
         for (bad in listOf("0", "1:60", "-2", "3.5", "3601", "1:3", "", "999999999999")) assertNull(
             timeout.parse(bad)
         )

@@ -4,7 +4,7 @@ import java.io.Reader
 import java.util.Locale
 import kotlin.math.*
 
-data class Metric(val title: String, val unit: String, val column: Int) {
+data class Metric(val title: String, val unit: String, val column: Int, val source: Int = -1) {
     companion object {
         val POWER = Metric("Power", "W", 2)
         val CURRENT = Metric("Current", "A", 1)

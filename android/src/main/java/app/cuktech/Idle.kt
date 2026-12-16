@@ -166,11 +166,6 @@ internal enum class ActivitySetting(
 
     fun display(v: String): String {
         if (this == Threshold) return "$v W"
-        val t = v.toInt()
-        return when {
-            t < 60 -> "$t s"
-            t % 60 == 0 -> "${t/60} min"
-            else -> "${t/60} min ${t%60} s"
-        }
+        return recordingDuration(v.toDouble())
     }
 }

@@ -1,5 +1,6 @@
 package app.cuktech
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -7,6 +8,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,18 +31,18 @@ import androidx.compose.ui.unit.*
 import kotlin.math.*
 
 @Composable
-private fun outputInk() = if (LocalDark.current) Color(0xff40D9E0) else Color(0xff006270)
+private fun outputInk() = if (LocalDark.current) Color(0xff38DCE6) else Color(0xff006270)
 
 @Composable
-private fun energyInk() = if (LocalDark.current) Color(0xffBE9AFF) else Color(0xff6735A2)
+private fun energyInk() = if (LocalDark.current) Color(0xffD5B4FF) else Color(0xff6735A2)
 
-@Composable private fun inputInk() = if (LocalDark.current) Color(0xff85B4FF) else Color(0xff244EB0)
-
-@Composable
-private fun voltageInk() = if (LocalDark.current) Color(0xff52E5AA) else Color(0xff00653B)
+@Composable private fun inputInk() = if (LocalDark.current) Color(0xff81AFFF) else Color(0xff244EB0)
 
 @Composable
-private fun currentInk() = if (LocalDark.current) Color(0xffFFBD59) else Color(0xff854900)
+private fun voltageInk() = if (LocalDark.current) Color(0xff76ED91) else Color(0xff00653B)
+
+@Composable
+private fun currentInk() = if (LocalDark.current) Color(0xffFF974A) else Color(0xff854900)
 
 // Size numeric slots from scaled text units. Changing the sample never changes the slot.
 @Composable
@@ -170,7 +172,7 @@ private fun Metric(
 }
 
 @Composable
-fun Dashboard() {
+fun Dashboard(visible: Boolean = true) {
     val m = model()
     val r = m.radio
     val live = m.live
@@ -259,7 +261,7 @@ fun Dashboard() {
     if (live.rows.isNotEmpty()) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(full.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Chart(live, onReset = { reset = true })
+                Chart(live, visible=visible, onReset = { reset = true })
             }
         }
     }
@@ -466,22 +468,13 @@ private fun ChargingModes() {
 
 @Composable
 private fun RotationMenu(interval: Int, enabled: Boolean, change: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Line {
-        Text("Rotation interval", Modifier.weight(1f))
-        Box {
-            OutlinedButton({ open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Text(if (interval == 0) "Off" else "$interval s")
-                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
-            }
-            DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
-                for (seconds in listOf(2, 5, 8, 10)) {
-                    DropdownMenuItem(
-                        text = { Text("$seconds s") },
-                        trailingIcon = { if (interval == seconds) Icon(Icons.Default.Check, "Selected") },
-                        onClick = { open = false; change(seconds) },
-                    )
-                }
+    Text(if(interval==0) "Rotation interval · Off" else "Rotation interval")
+    SingleChoiceSegmentedButtonRow(full) {
+        listOf(2,5,8,10).forEachIndexed { i,seconds ->
+            SegmentedButton(selected=interval==seconds,enabled=enabled,
+                onClick={ if(interval!=seconds) change(seconds) },
+                shape=SegmentedButtonDefaults.itemShape(i,4),icon={}) {
+                Text("${seconds}s",maxLines=1)
             }
         }
     }
@@ -537,26 +530,28 @@ private fun BrightnessSlider(value: Float, enabled: Boolean, change: (Float) -> 
 fun Controls() {
     val m = model()
     val r = m.radio
+    val inline = with(LocalDensity.current) {
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() >= 390.dp && fontScale <= 1.1f
+    }
+    val count = "${settings.keys.count { r.values[it]!=null }} settings available"
     Group("Cable settings", headerAction = {
+        if(inline && !m.demo) Small(count)
         if (!m.demo) IconButton({ r.loadSettings() }, enabled = !r.busy) {
             Icon(Icons.Default.Refresh, "Refresh cable settings", Modifier.size(20.dp),
                 tint = if (r.busy) LocalContentColor.current else MaterialTheme.colorScheme.primary)
         }
     }) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val ready = !r.busy && r.note in listOf("Available", "Confirmed", "Retained")
-                if (!m.demo) {
-                    Box(Modifier.size(8.dp).background(
-                        if (ready) voltageInk() else MaterialTheme.colorScheme.outline, CircleShape))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Small(if (m.demo) "Simulated controls" else r.note.ifBlank { "${r.values.size} of 10 available" })
+            if(m.demo) Small("Simulated controls")
+            else {
+                if(!inline) Small(count)
+                if(r.note.isNotBlank() && r.note!="Available") Small(r.note)
             }
             Small("Changing charging modes can briefly interrupt power.")
         }
         ChargingModes()
-        HorizontalDivider()
+        Column(full.clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
+            verticalArrangement=Arrangement.spacedBy(6.dp)) {
         for (k in listOf(201, 202, 203, 213, 214)) {
             if (k == 214 && r.values[213] != 1 || k == 203 && r.values[213] == 1) continue
             val v = r.values[k]
@@ -583,7 +578,7 @@ fun Controls() {
                                 append("${draft.roundToInt()}%")
                             }
                         }, Modifier.weight(1f))
-                        TextButton(
+                        FilledTonalButton(
                             { r.change(k, draft.roundToInt()) },
                             enabled = enabled && draft.roundToInt() != v,
                         ) {
@@ -605,6 +600,7 @@ fun Controls() {
                 }
                 else -> Toggle(label, v == 1, enabled) { r.change(k, if (it) 1 else 0) }
             }
+        }
         }
         if (m.demo)
             Line {
@@ -694,10 +690,16 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
             }
         }
     if (rec.samples > 1) {
-        EnergyBlock("Sampling") {
+        var expanded by remember(rec.id) { mutableStateOf(false) }
+        Column(full.animateContentSize()) {
+            Row(full.heightIn(min=48.dp).clickable { expanded=!expanded },verticalAlignment=Alignment.CenterVertically) {
+                Title("Sampling",Modifier.weight(1f))
+                Icon(if(expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,if(expanded) "Collapse sampling" else "Expand sampling")
+            }
+            if(expanded) Column(full.padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             StatLine("Samples", rec.samples.toString())
-            StatLine("Duration", rec.seconds.f() + " s")
-            StatLine("Paired time", rec.pairedTime.f() + " s")
+            StatLine("Duration", recordingDuration(rec.seconds))
+            StatLine("Paired time", recordingDuration(rec.pairedTime))
             HorizontalDivider()
             StatLine(
                 "Average interval",
@@ -713,6 +715,7 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
             Small(
                 "Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded."
             )
+            }
         }
     }
 }
@@ -839,7 +842,7 @@ private fun RecordingBadge(rec: Recording) {
             else -> "Stopped"
         }
     val tint =
-        if (label == "Recording") voltageInk() else MaterialTheme.colorScheme.onSurfaceVariant
+        if (label == "Recording") (if(LocalDark.current) Color(0xff51e6ad) else Color(0xff197344)) else MaterialTheme.colorScheme.onSurfaceVariant
     val t = rec.seconds.toLong().coerceAtLeast(0)
     val elapsed = remember(t) { recordingDuration(rec.seconds) }
     Row(
@@ -867,7 +870,7 @@ private fun SeriesKey(tint: Color, label: String) {
 }
 
 @Composable
-fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = null) {
+fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onReset: (() -> Unit)? = null) {
     val m = model()
     val kind = plots.indexOf(m.text("chart")).coerceAtLeast(0)
     val unit = listOf("W", "Wh", "V", "A", "dBm")[kind]
@@ -899,7 +902,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
         if (all) "All" else if (seconds % 60 == 0) "${seconds/60} min"
         else if (seconds < 60) "$seconds s" else "${seconds/60}m ${seconds%60}s"
     // Only retain the plotted window. Incoming samples still update the recorder and dashboard.
-    var held by remember(rec.id, kind, range, history) { mutableStateOf<ChartFrame?>(null) }
+    var held by remember(rec.id, kind, range, history, visible) { mutableStateOf<ChartFrame?>(null) }
     val frame = held ?: run {
         val (powerRows, signalRows) =
             remember(rec, history, all, rec.samples, rec.signals.lastOrNull()) {
@@ -948,7 +951,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
     val zoomBase by rememberUpdatedState(maxOf(10.0, ((last ?: beginning)-beginning)/1000.0))
     val a = ink(0)
     val b = ink(1)
-    var cursor by remember(rec.id, kind, range, history) { mutableStateOf<Float?>(null) }
+    var cursor by remember(rec.id, kind, range, history, visible) { mutableStateOf<Float?>(null) }
     // Gesture handlers outlive individual frames. Capture the latest display on first inspection.
     val display by rememberUpdatedState(frame)
     fun inspectAt(position: Float?) {
@@ -1046,20 +1049,7 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                     Icon(Icons.Default.KeyboardArrowUp, "Collapse live graph")
                 }
             }
-        } else BoxWithConstraints(full) {
-            if (narrow || maxWidth < 380.dp) {
-                Column { selector(); presets() }
-            } else {
-                Row(
-                    full,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    selector()
-                    presets()
-                }
-            }
-        }
+        } else LiveGraphHeader(selector, presets) { Spacer(Modifier.size(0.dp)) }
         Row(full, verticalAlignment = Alignment.CenterVertically) {
             if (!history) {
                 FlowRow(
@@ -1102,13 +1092,13 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
                     Modifier.weight(1f),
                 )
             if (onReset != null)
-                TextButton(
+                IconButton(
                     onClick = onReset,
                     enabled =
                         (m.radio.active || m.demo) &&
                             (rec.rows.isNotEmpty() || rec.signals.isNotEmpty()),
                 ) {
-                    Text("Reset session")
+                    Icon(Icons.Default.Refresh,"Reset session", tint=LocalContentColor.current)
                 }
         }
     }
@@ -1281,8 +1271,14 @@ fun Chart(rec: Recording, history: Boolean = false, onReset: (() -> Unit)? = nul
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (cursor != null) {
-                Small(date(selected.time, "HH:mm:ss"))
-                TextButton({ inspectAt(null) }) { Text("Latest") }
+                Column(Modifier.weight(1f)) {
+                    if(!history) Small("Viewing history")
+                    Small(date(selected.time, "HH:mm:ss"))
+                }
+                FilledTonalButton({ inspectAt(null) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(18.dp))
+                    Text("Latest")
+                }
             } else {
                 Small(date(first, "HH:mm:ss"))
                 if (!history) Small(scale)

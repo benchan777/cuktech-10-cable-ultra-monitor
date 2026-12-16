@@ -118,6 +118,7 @@ class UiTest {
         ui.onNodeWithText("Live · 5 s average").assertExists()
         ui.onNodeWithText("Power loss").assertExists()
         ui.onNodeWithText("Energy by output").assertDoesNotExist()
+        ui.onNodeWithText("Sampling").performScrollTo().performClick()
         listOf(
                 "Demo session · both outputs",
                 "Energy estimated during gaps",
@@ -137,7 +138,7 @@ class UiTest {
         ui.onNodeWithText("Accumulated energy").performClick()
         ui.onNodeWithContentDescription("Graph actions").assertDoesNotExist()
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
-        ui.onNodeWithText("Reset session").performClick()
+        ui.onNodeWithContentDescription("Reset session").performClick()
         ui.onNodeWithText("Save and reset").performClick()
         ui.onNodeWithText("Recordings").performClick()
         ui.waitUntil(5000) {
@@ -157,7 +158,7 @@ class UiTest {
         ui.onNode(hasSetTextAction() and hasText("Recording name"))
             .performTextReplacement("  Overnight test  ")
         ui.onNodeWithText("Save").performScrollTo().performClick()
-        ui.onAllNodesWithText("Overnight test").assertCountEquals(2)
+        ui.onAllNodesWithText("Overnight test").assertCountEquals(1)
         ui.onNodeWithContentDescription("Collapse session").performScrollTo().performClick()
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         Assert.assertEquals(collapsed, expand.fetchSemanticsNode().boundsInRoot.height, 1f)
@@ -166,8 +167,8 @@ class UiTest {
         ui.onNodeWithContentDescription("Delete").performClick()
         ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
         // The recording index refresh reads headers off the UI thread.
-        ui.waitUntil(5000) { ui.onAllNodesWithText("Recordings · 0").fetchSemanticsNodes().size == 1 }
-        ui.onNodeWithText("Recordings · 0").assertExists()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("0 recordings").fetchSemanticsNodes().size == 1 }
+        ui.onNodeWithText("0 recordings").assertExists()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Appearance").performScrollTo().performClick()
         ui.onNodeWithText("Dark").performScrollTo().performClick()
@@ -190,8 +191,8 @@ class UiTest {
         ui.onNodeWithContentDescription("OUT1 SCP unavailable").assertHasNoClickAction()
         ui.onNodeWithContentDescription("OUT2 SCP").performScrollTo().performClick()
         ui.onNodeWithContentDescription("OUT2 SCP").assertIsOn()
-        ui.onNodeWithText("5 s").performScrollTo().performClick()
-        ui.onNodeWithText("8 s").performClick()
+        ui.onNodeWithText("5s").performScrollTo().performClick()
+        ui.onNodeWithText("8s").performClick()
         ui.runOnIdle { Assert.assertEquals(8, ui.activity.m.radio.values[203]) }
         ui.onNodeWithText("Interface lock").performScrollTo().performClick()
         ui.onNodeWithText("Rotation interval").assertDoesNotExist()
@@ -344,6 +345,13 @@ class UiTest {
         Assert.assertEquals(held, reading())
         ui.onNodeWithText("Latest").performClick()
         Assert.assertNotEquals(held, reading())
+        graph.performTouchInput { swipeLeft() }
+        ui.onNodeWithText("Viewing history").assertExists()
+        ui.onNodeWithText("Recordings").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Monitor").performClick()
+        ui.onNodeWithText("Viewing history").assertDoesNotExist()
+        ui.onNodeWithText("Latest").assertDoesNotExist()
     }
 
     @Test
@@ -463,10 +471,10 @@ class UiTest {
                 androidx.compose.ui.geometry.Offset(width * 0.1f, height * 0.20f),
             )
         }
-        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        ui.onNodeWithText("0 recordings").assertIsDisplayed()
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithContentDescription("Close settings").performClick()
-        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        ui.onNodeWithText("0 recordings").assertIsDisplayed()
         ui.onNodeWithText("Monitor").performClick()
         ui.onNodeWithText("Cable settings").performClick()
         ui.onNode(
@@ -598,7 +606,7 @@ class UiTest {
                 .isNotEmpty()
         }
         ui.onNodeWithText("OK").performClick()
-        ui.onNodeWithText("Recordings · 3").assertExists()
+        ui.onNodeWithText("3 recordings").assertExists()
         val m = ui.activity.m
         Assert.assertEquals(2.0, m.history().map { m.load(it) }.single { it.merged }.seconds, 0.0)
     }
@@ -606,7 +614,7 @@ class UiTest {
     @Test
     fun customTimeoutEditor() {
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("0.1 W · 2 min idle").assertExists()
+        ui.onNodeWithText("0.1 W · 2m00s idle").assertExists()
         ui.onNodeWithText("Recording activity").performScrollTo().performClick()
         val option = ui.onNodeWithContentDescription("Idle timeout options")
         option.performScrollTo().performClick()
@@ -618,9 +626,9 @@ class UiTest {
             .performTextReplacement("95")
         ui.onNodeWithText("Save").performScrollTo().performClick()
         ui.runOnIdle { Assert.assertEquals(95000L, ui.activity.m.policy().timeout) }
-        ui.onNodeWithText("0.1 W · 1 min 35 s idle").assertExists()
+        ui.onNodeWithText("0.1 W · 1m35s idle").assertExists()
         option.performScrollTo().performClick()
-        ui.onNodeWithText("2 min").performClick()
+        ui.onNodeWithText("2m00s").performClick()
         ui.runOnIdle { Assert.assertEquals(120000L, ui.activity.m.policy().timeout) }
     }
 
@@ -633,12 +641,12 @@ class UiTest {
         }
         open()
         ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
-        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        ui.onNodeWithText("0 recordings").assertIsDisplayed()
         open()
         ui.onRoot().performTouchInput { click(center.copy(x = width - 5f)) }
-        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        ui.onNodeWithText("0 recordings").assertIsDisplayed()
         open()
         ui.onRoot().performTouchInput { swipe(center.copy(x = width * 0.75f), center.copy(x = 5f)) }
-        ui.onNodeWithText("Recordings · 0").assertIsDisplayed()
+        ui.onNodeWithText("0 recordings").assertIsDisplayed()
     }
 }

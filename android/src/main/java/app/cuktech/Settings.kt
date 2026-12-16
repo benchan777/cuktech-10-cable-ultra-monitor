@@ -2,6 +2,7 @@ package app.cuktech
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -33,6 +34,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 private fun RecordingLock(active: Boolean) {
+    Box {
+
     Icon(
         Icons.Default.Lock,
         if (active) "Active · locked" else "Earlier segment · locked",
@@ -41,6 +44,10 @@ private fun RecordingLock(active: Boolean) {
             if (active) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+        if(active) Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(
+            if(LocalDark.current) androidx.compose.ui.graphics.Color(0xff51e6ad) else androidx.compose.ui.graphics.Color(0xff197344),
+            androidx.compose.foundation.shape.CircleShape))
+    }
 }
 
 @Composable
@@ -113,7 +120,7 @@ fun History(scroll: LazyListState) {
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
         if (!selecting) {
             BoxWithConstraints(full) {
-                val title = "Recordings · ${files.size}"
+                val title = if(files.size==1) "1 recording" else "${files.size} recordings"
                 val scheme = MaterialTheme.colorScheme
                 val select = { prompt = false; renameId = null; selecting = true }
                 val canSelect = eligible.isNotEmpty()
@@ -328,9 +335,9 @@ fun History(scroll: LazyListState) {
                 val surface = MaterialTheme.colorScheme.surfaceContainer
                 val teal = ink(0)
                 Surface(
-                    modifier = Modifier.padding(bottom = if (expanded) 12.dp else 0.dp),
+                    modifier = Modifier.padding(bottom = if (expanded) 12.dp else 0.dp).animateContentSize(),
                     shape = RoundedCornerShape(16.dp),
-                    color = if (expanded) teal.copy(alpha = 0.07f).compositeOver(surface) else surface,
+                    color = if(selecting && id in selected) MaterialTheme.colorScheme.secondaryContainer else if (expanded) teal.copy(alpha = 0.07f).compositeOver(surface) else surface,
                     border = if (expanded) BorderStroke(1.5.dp, teal.copy(alpha = 0.55f)) else null,
                 ) {
                     Column {
@@ -558,19 +565,6 @@ fun History(scroll: LazyListState) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 HorizontalDivider()
-                                Line {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(name)
-                                        if (custom.isNotBlank()) Small(automatic)
-                                        Small(recordingTimeLabel(time, seconds = true))
-                                    }
-                                    if (renameId != id)
-                                        TextButton({ renameId = id }, enabled = !m.merging) {
-                                            Text("Rename")
-                                        }
-                                }
-                                Chart(recording, history = true)
-                                Stats(recording)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = {
@@ -581,7 +575,10 @@ fun History(scroll: LazyListState) {
                                     FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }) {
                                         Text("Export CSV")
                                     }
+                                    if(renameId!=id) TextButton({renameId=id},enabled=!m.merging) { Text("Rename") }
                                 }
+                                Chart(recording, history = true)
+                                Stats(recording)
                             }
                         }
                     }
@@ -725,7 +722,7 @@ private fun BackgroundRecording() {
                 Small("Leaving the app saves the recording and disconnects Bluetooth.")
             }
             if (m.canStop) {
-                FilledTonalButton(onClick = { m.radio.stop() }, modifier = full) {
+                FilledTonalButton(onClick = { m.radio.stop() }, modifier = full,colors=ButtonDefaults.filledTonalButtonColors(containerColor=colors.errorContainer,contentColor=colors.onErrorContainer)) {
                     Text("Stop recording")
                 }
                 Small("Saves and disconnects. Charging continues.")
@@ -791,6 +788,8 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                     val m = model()
                     val enabled = m.pref("idleEnabled", true)
                     Small(activitySummary(m))
+                    Panel {
+                    SettingsHeading("Automatic recording")
                     Toggle(
                         "Automatic idle detection",
                         enabled,
@@ -800,12 +799,15 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                     ) {
                         m.set("idleEnabled", it)
                     }
+                    if(enabled) IdleOption(ActivitySetting.Threshold)
+                    }
                     if (enabled) {
-                        HorizontalDivider()
-                        IdleOption(ActivitySetting.Threshold)
+                        Panel {
+                        SettingsHeading("Timing")
                         IdleOption(ActivitySetting.Confirmation)
                         IdleOption(ActivitySetting.Timeout)
-                        HorizontalDivider()
+                        }
+                        Panel {
                         Text(
                             "Recording buffers",
                             style = MaterialTheme.typography.labelLarge,
@@ -824,6 +826,7 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                             detail = "Skip recordings that never reach confirmed activity.",
                         ) {
                             m.set("idleDiscard", it)
+                        }
                         }
                     }
                 }
