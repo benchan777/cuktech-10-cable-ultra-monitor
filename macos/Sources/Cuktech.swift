@@ -190,7 +190,7 @@ struct Dashboard: View {
             Image(systemName:"bolt.fill").font(.system(size:12)).foregroundStyle(.black).frame(width:22,height:22)
               .background(Color(red:0.30,green:0.87,blue:0.90).gradient,in:RoundedRectangle(cornerRadius:6))
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.25.0").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.25.1").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

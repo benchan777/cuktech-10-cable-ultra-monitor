@@ -1,5 +1,10 @@
 import Foundation
 
+precondition(recordingDuration(0) == "0s")
+precondition(recordingDuration(45.9) == "45s")
+precondition(recordingDuration(187) == "3m07s")
+precondition(recordingDuration(3601) == "1h00m01s")
+precondition(recordingDuration(5450) == "1h30m50s")
 precondition(recordingTime(0) == "00:00")
 precondition(recordingTime(3599.99) == "59:59")
 precondition(recordingTime(3601) == "1:00:01")

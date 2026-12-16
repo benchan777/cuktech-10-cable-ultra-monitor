@@ -91,6 +91,16 @@ fun History(scroll: LazyListState) {
     var mergeRequest by remember { mutableStateOf(setOf<String>()) }
     val scope = rememberCoroutineScope()
     var selecting by remember { mutableStateOf(false) }
+    val sync = m.sync
+    var requested by remember(sync.enabled) { mutableStateOf(false) }
+    var prompt by remember(sync.enabled) { mutableStateOf(false) }
+    val available = !sync.busy && !m.merging
+    LaunchedEffect(requested, sync.busy, sync.status) {
+        if (requested && !sync.busy && sync.status == "Sync complete") {
+            kotlinx.coroutines.delay(3000)
+            requested = false
+        }
+    }
     fun cancelSelection() {
         renameId = null
         chosen = emptySet()
@@ -101,8 +111,19 @@ fun History(scroll: LazyListState) {
         if (!selecting) {
             Line {
                 Title("Recordings · ${files.size}", Modifier.weight(1f))
+                if (sync.enabled) {
+                    IconButton({
+                        if (sync.trusted) {
+                            requested = true
+                            sync.manual("")
+                        } else prompt = !prompt
+                    }, enabled = available) {
+                        if (sync.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Icon(painterResource(R.drawable.sync_arrows), "Sync now")
+                    }
+                }
                 TextButton({ host.openCsv() }) { Text("Open CSV") }
-                if (eligible.isNotEmpty()) TextButton({ selecting = true }) { Text("Select") }
+                if (eligible.isNotEmpty()) TextButton({ prompt = false; selecting = true }) { Text("Select") }
             }
         } else {
             val editing = renameId != null && selected.singleOrNull() == renameId
@@ -197,6 +218,26 @@ fun History(scroll: LazyListState) {
                     { renameId = null },
                     { cancelSelection() },
                 )
+        }
+        if (prompt && sync.enabled && !sync.trusted) {
+            var code by remember { mutableStateOf("") }
+            androidx.activity.compose.BackHandler { prompt = false }
+            NasField("Six-digit verification code", code, available, KeyboardType.NumberPassword) {
+                code = it.filter { digit -> digit in '0'..'9' }.take(6)
+            }
+            Line {
+                Spacer(Modifier.weight(1f))
+                TextButton({ prompt = false }) { Text("Cancel") }
+                FilledTonalButton({
+                    requested = true
+                    sync.manual(code)
+                    prompt = false
+                }, enabled = available && code.length == 6) { Text("Sync now") }
+            }
+        }
+        if (requested && sync.status.isNotBlank()) {
+            Text(sync.status, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (files.isEmpty()) Small("Cable sessions save automatically.")
         LazyColumn(
@@ -315,24 +356,27 @@ fun History(scroll: LazyListState) {
                                     BoxWithConstraints(full) {
                                         val narrow = maxWidth < scaled(260)
                                         val stackOutputs = maxWidth < scaled(216)
+                                        val stackedTime = maxWidth < scaled(310)
+                                        val combinedWidth = minOf(scaled(94), maxWidth * 0.46f)
                                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Line {
+                                            val heading: @Composable () -> Unit = {
                                                 Row(
-                                                    Modifier.weight(1f),
+                                                    full,
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement =
                                                         Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     if (m.sync.enabled) {
                                                         val state = m.sync.badge(id, protected)
-                                                        Icon(when (state) {
-                                                            "Synced" -> Icons.Default.CheckCircle
-                                                            "Syncing" -> Icons.Default.Refresh
-                                                            "Sync failed" -> Icons.Default.Warning
-                                                            "Pending sync" -> Icons.Default.KeyboardArrowUp
-                                                            else -> Icons.Default.Lock
-                                                        }, state, Modifier.size(16.dp),
-                                                        tint = if (state == "Sync failed") MaterialTheme.colorScheme.error else muted)
+                                                        val drawable = when (state) {
+                                                            "Synced" -> R.drawable.sync_verified
+                                                            "Syncing" -> R.drawable.sync_arrows
+                                                            "Sync failed" -> R.drawable.sync_error
+                                                            "Pending sync" -> R.drawable.sync_pending
+                                                            else -> R.drawable.sync_waiting
+                                                        }
+                                                        Icon(painterResource(drawable), state, Modifier.size(18.dp),
+                                                            tint = if (state == "Sync failed") MaterialTheme.colorScheme.error else muted)
                                                     }
                                                     Text(
                                                         name,
@@ -353,31 +397,25 @@ fun History(scroll: LazyListState) {
                                                         )
                                                     }
                                                 }
-                                                if (!narrow)
-                                                    Reading(
-                                                        total,
-                                                        Modifier.width(scaled(94)),
-                                                        title,
-                                                    )
                                             }
-                                            if (narrow) Small(timestamp)
-                                            Line {
-                                                if (narrow)
-                                                    Reading(
-                                                        total,
-                                                        Modifier.weight(1f),
-                                                        title,
-                                                        align = TextAlign.Start,
-                                                    )
-                                                else
-                                                    Reading(
-                                                        timestamp,
-                                                        Modifier.weight(1.6f),
-                                                        small,
-                                                        muted,
-                                                        TextAlign.Start,
-                                                    )
-                                                Reading(duration, Modifier.weight(1f), small, muted)
+                                            if (narrow) heading()
+                                            Row(full, verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Column(Modifier.weight(1f)) {
+                                                    if (!narrow) heading()
+                                                    if (stackedTime) {
+                                                        Reading(timestamp, full, small, muted, TextAlign.Start)
+                                                        Reading(duration, full, small, muted, TextAlign.Start)
+                                                    } else Line {
+                                                        Reading(timestamp, Modifier.weight(1f), small, muted, TextAlign.Start)
+                                                        Reading(duration, Modifier.width(scaled(76)), small, muted)
+                                                    }
+                                                }
+                                                Column(Modifier.width(combinedWidth),
+                                                    horizontalAlignment = Alignment.End) {
+                                                    Reading("Combined", full, small, muted)
+                                                    Reading(total, full, title)
+                                                }
                                             }
                                             if (stackOutputs) {
                                                 Reading(first, full, small, ink(0), TextAlign.Start)

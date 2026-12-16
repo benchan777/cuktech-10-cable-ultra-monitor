@@ -1,5 +1,14 @@
 # macOS release archive
 
+## 0.25.1
+
+- The rename pencil sits beside the recording title with a compact, borderless button.
+- A Combined label identifies the Wh total for OUT1 and OUT2 on each recording.
+- Live and saved recordings use compact durations such as 1h30m50s, 3m07s and 45s.
+- Choose **Sync now** beside Open CSV in Recordings to sync with your configured NAS, even when the list is empty. The app requests a fresh verification code if needed. This runs normal two-way sync, including deletions.
+
+Apple silicon, macOS 27.2.1 or later. Cross-compiled and ad hoc signed. Apple has not notarized this build.
+
 ## 0.25.0
 
 - Recordings follow start time, newest first, with the active recording pinned and merged copies above originals at equal times. Mac duration labels show the time format.

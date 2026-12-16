@@ -56,8 +56,12 @@ class RecordingSyncTest {
         File(app.files,"$first.bin").setLastModified(1)
         assertEquals(expected, ids())
         assertEquals(first,ids(first).first())
-        assertEquals("1:11:36",recordingDuration(4296.7))
-        assertEquals("03:27",recordingDuration(207.0))
+        assertEquals("1h11m36s",recordingDuration(4296.7))
+        assertEquals("3m27s",recordingDuration(207.0))
+        assertEquals("1h30m50s",recordingDuration(5450.0))
+        assertEquals("1h00m01s",recordingDuration(3601.0))
+        assertEquals("3m07s",recordingDuration(187.0))
+        assertEquals("0s",recordingDuration(0.0))
         val live = Recording()
         repeat(30000) { i ->
             val t = i*1000L

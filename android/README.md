@@ -108,7 +108,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta6) on Android 12 or later.
+1. Install the APK from the [Android beta release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.30.0-beta7) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan for cable**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -169,8 +169,10 @@ The power field interpretation follows the macOS implementation, informed by [ts
 
 ## Recording order, graph range and sync indicators
 
-The active recording stays at the top. Other recordings sort by start time, newest first. Ties put merged copies first and use the recording ID for stable ordering across devices. Durations use mm:ss below an hour and h:mm:ss thereafter.
+The active recording stays at the top. Other recordings sort by start time, newest first. Ties put merged copies first and use the recording ID for stable ordering across devices. Live and saved recording durations use compact units such as 45s, 3m07s and 1h30m50s.
 
 Select **All** in Monitor to follow the full current session on any graph. Select All again after zooming to restore the full range. Older points are progressively thinned above the 3,600-reading window. The overview preserves the start and flags interruptions, but can omit short peaks. Use saved recordings for detailed inspection. Reset starts a fresh graph.
 
-With NAS sync enabled, the icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.
+With NAS sync enabled, tap the circular arrows beside **Open CSV** in Recordings to run two-way sync, including deletions. The app asks for a fresh verification code when needed.
+
+The icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.

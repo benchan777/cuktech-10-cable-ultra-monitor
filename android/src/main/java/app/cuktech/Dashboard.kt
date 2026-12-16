@@ -603,11 +603,7 @@ private fun RecordingBadge(rec: Recording) {
     val tint =
         if (label == "Recording") voltageInk() else MaterialTheme.colorScheme.onSurfaceVariant
     val t = rec.seconds.toLong().coerceAtLeast(0)
-    val elapsed =
-        remember(t) {
-            if (t < 3600) String.format(java.util.Locale.ROOT, "%02d:%02d", t / 60, t % 60)
-            else String.format(java.util.Locale.ROOT, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60)
-        }
+    val elapsed = remember(t) { recordingDuration(rec.seconds) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),

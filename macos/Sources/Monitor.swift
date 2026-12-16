@@ -244,7 +244,7 @@ struct Curve:View {
     return HStack(spacing:5) {
       Circle().fill(live && radio.recordingActive ? Ink.voltage : Color.secondary).frame(width:7,height:7)
       Text(status).foregroundStyle(live && radio.recordingActive ? Ink.voltage : Color.secondary)
-      if studio.demo || radio.recordingActive { Text(recordingTime(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary) }
+      if studio.demo || radio.recordingActive { Text(recordingDuration(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary) }
     }.font(.caption.weight(.medium)).fixedSize()
   }
   private var disclosure:some View {

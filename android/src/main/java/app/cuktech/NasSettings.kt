@@ -383,7 +383,7 @@ internal fun NasSettings(vm: NasModel) {
 }
 
 @Composable
-private fun NasField(
+internal fun NasField(
     label: String,
     value: String,
     enabled: Boolean,

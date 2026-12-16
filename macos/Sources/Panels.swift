@@ -79,6 +79,61 @@ struct ControlsPanel: View {
       }
   }
 }
+private struct RecordingSyncButton: View {
+  @ObservedObject var sync: MacSync
+  @EnvironmentObject private var studio: Studio
+  @State private var asking = false
+  @State private var code = ""
+  @State private var requested = false
+  @State private var error = false
+
+  private func start() {
+    guard sync.enabled, !sync.busy, !studio.merging else { return }
+    requested = true
+    sync.run(code:code)
+    code = ""
+    asking = false
+  }
+
+  var body: some View {
+    if sync.enabled {
+      Button {
+        if sync.trusted { start() } else { asking = true }
+      } label: {
+        HStack(spacing:5) {
+          if sync.busy { ProgressView().controlSize(.mini) }
+          else { Image(systemName: requested ? "checkmark.icloud" : "arrow.triangle.2.circlepath") }
+          Text(sync.busy ? "Syncing" : requested ? "Synced" : "Sync now")
+        }.frame(minWidth:78)
+      }
+      .buttonStyle(.glass)
+      .disabled(sync.busy || studio.merging)
+      .help(sync.busy ? sync.status : "Sync recordings with your NAS")
+      .popover(isPresented:$asking) {
+        VStack(alignment:.leading,spacing:12) {
+          Text("Sync recordings").font(.headline)
+          SecureField("Six-digit verification code",text:$code).textFieldStyle(.roundedBorder)
+          HStack {
+            Button("Cancel") { asking = false }.keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Sync now") { start() }.keyboardShortcut(.defaultAction)
+              .disabled(code.range(of:"^[0-9]{6}$",options:.regularExpression) == nil)
+          }
+        }.padding().frame(width:260).onDisappear { code = "" }
+      }
+      .task(id:sync.busy) {
+        guard requested, !sync.busy else { return }
+        if sync.testFailed { requested = false; error = true; return }
+        do { try await Task.sleep(for:.seconds(3)) } catch { return }
+        requested = false
+      }
+      .alert("Recording sync failed",isPresented:$error) {
+        Button("OK") {}
+      } message: { Text(sync.status) }
+    }
+  }
+}
+
 private struct RecordingBadge: View {
   @ObservedObject var sync: MacSync
   let entry: SessionHeader
@@ -114,7 +169,12 @@ struct SessionsPanel: View {
       ContentUnavailableView {
         Label("No saved sessions",systemImage:"clock.arrow.circlepath")
       } description: { Text("Cable recordings save automatically.") }
-        actions: { Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass) }
+        actions: {
+          HStack {
+            RecordingSyncButton(sync:studio.sync)
+            Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
+          }
+        }
     } else {
       LazyVStack(spacing:12,pinnedViews:[.sectionHeaders]) {
         Section {
@@ -133,6 +193,7 @@ struct SessionsPanel: View {
           HStack(spacing:12) {
             Text("\(checked.count) selected").font(.headline).monospacedDigit()
             Spacer()
+            RecordingSyncButton(sync:studio.sync)
             Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
             Button("Select All") { selected = allowed }.disabled(checked == allowed)
             if checked.count == 1 {
@@ -219,26 +280,35 @@ struct HistoryRow: View {
           HStack(spacing:5) {
             RecordingBadge(sync:studio.sync,entry:entry,active:active)
             Text(title).font(.headline).lineLimit(2).help(title)
+            if !active {
+              Button { renaming = true } label: {
+                Image(systemName:"pencil")
+                  .font(.system(size:12,weight:.medium))
+                  .foregroundStyle(TileInk.secondary)
+                  .frame(width:22,height:22)
+                  .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain).fixedSize()
+              .help("Rename recording").accessibilityLabel("Rename recording")
+              .disabled(studio.merging)
+            }
           }
           HStack(spacing:6) {
             Text(entry.timestamp)
-            if let length = entry.duration ?? loadedDuration { Text("· " + recordingTime(length)).monospacedDigit()
-              Text(length >= 3600 ? "h:mm:ss" : "mm:ss").font(.caption2).help("Duration in hours, minutes and seconds") }
+            if let length = entry.duration ?? loadedDuration {
+              Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
+            }
           }.font(.callout).foregroundStyle(TileInk.secondary)
            .task(id:entry.revision) {
               if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
            }
         }
         Spacer()
-        if !active {
-          Button {
-            renaming = true
-          } label: { Image(systemName:"pencil") }
-            .buttonStyle(.glass).help("Rename recording").accessibilityLabel("Rename recording")
-            .disabled(studio.merging)
-        }
         Sparkline(samples:entry.preview).frame(width:120,height:34)
-        Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output).readingColumn(104)
+        VStack(alignment:.trailing,spacing:2) {
+          Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
+          Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
+        }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
         Button {
           studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
         } label: { Image(systemName:"chart.xyaxis.line") }
@@ -384,7 +454,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.25.0")
+        LabeledContent("Cuktech for macOS",value:"0.25.1")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

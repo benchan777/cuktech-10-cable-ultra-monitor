@@ -697,6 +697,13 @@ func historyRanges(_ duration: Double) -> [Int] {
   [60,300,900].filter { Double($0) < duration } + [0]
 }
 
+func recordingDuration(_ duration: Double) -> String {
+  let t = max(0,Int(duration))
+  if t >= 3600 { return String(format:"%dh%02dm%02ds",t/3600,t/60%60,t%60) }
+  if t >= 60 { return String(format:"%dm%02ds",t/60,t%60) }
+  return "\(t)s"
+}
+
 func recordingTime(_ duration: Double) -> String {
   let t = max(0,Int(duration))
   return t < 3600 ? String(format:"%02d:%02d",t/60,t%60)

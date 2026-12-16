@@ -19,6 +19,27 @@ class UiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun recordingsManualSync() {
+        ui.onNodeWithText("Recordings").performClick()
+        ui.onNodeWithContentDescription("Sync now").assertDoesNotExist()
+        // Simulate an enabled, untrusted connection without storing credentials.
+        ui.runOnIdle {
+            val sync = ui.activity.m.sync
+            SyncController::class.java.getDeclaredMethod("setEnabled", Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(sync, true)
+        }
+        ui.onNodeWithContentDescription("Sync now").assertIsDisplayed().performClick()
+        val submit = ui.onNodeWithText("Sync now")
+        submit.assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextInput("001234")
+        submit.assertIsEnabled()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithContentDescription("Sync now").performClick()
+        submit.assertIsNotEnabled()
+        ui.onNodeWithText("Cancel").performClick()
+    }
+
+    @Test
     fun recordingSettings() {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Background recording").assertIsDisplayed()
@@ -100,6 +121,7 @@ class UiTest {
                 .isNotEmpty()
         }
         val expand = ui.onNodeWithContentDescription("Expand session")
+        ui.onNodeWithText("Combined").assertIsDisplayed()
         val collapsed = expand.fetchSemanticsNode().boundsInRoot.height
         ui.onNodeWithText("Export CSV").assertDoesNotExist()
         expand.performClick()

@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.25.0 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.25.1 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Run on your Mac
 
@@ -37,7 +37,7 @@ When both outputs are at or below the threshold, the idle countdown starts. With
 
 ## Synology File Station sync
 
-Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta6 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
+Sync is optional. **Deletions propagate to all devices using the same folder.** Back up important recordings separately. Update all Android installations to 0.30.0-beta7 or later and run **Sync now** there first. If you used beta 4, leave its files in place for Android to migrate.
 
 1. Open **Settings → Recording sync → Synology File Station**. Use the same NAS IPv4 address, HTTPS port (normally 5001), account and File Station folder as Android. For example, enter `/home/Custom App Storage/Cuktech 10 Ultra Cable`. The account needs read, write, folder creation and delete permissions.
 2. Leave the fingerprint blank for normal macOS certificate validation. For a certificate that does not match the IP, choose **Retrieve certificate**, compare the complete SHA-256 fingerprint against DSM through a trusted connection, and approve only a match. The approved fingerprint pins that certificate. If it changes, forget the connection and verify the new certificate before signing in again.
@@ -136,8 +136,10 @@ To export CSV, open Recordings and choose CSV beside a recording. On Monitor, ch
 
 ## Recording order, graph range and sync indicators
 
-The active recording stays at the top. Other recordings sort by start time, newest first. Ties put merged copies first and use the recording ID for stable ordering across devices. Durations use mm:ss below an hour and h:mm:ss thereafter.
+The active recording stays at the top. Other recordings sort by start time, newest first. Ties put merged copies first and use the recording ID for stable ordering across devices. Live and saved recording durations use compact units such as 45s, 3m07s and 1h30m50s.
 
 Select **All** in Monitor to follow the full current session on any graph. Select All again after zooming to restore the full range. Older points are progressively thinned above the 3,600-reading window. The overview preserves the start and flags interruptions, but can omit short peaks. Use saved recordings for detailed inspection. Reset starts a fresh graph.
 
-With NAS sync enabled, the icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.
+With NAS sync enabled, click **Sync now** beside **Open CSV** in Recordings to run two-way sync, including deletions. The app asks for a fresh verification code when needed.
+
+The icon beside a recording shows whether it is waiting for recording to finish, pending sync, syncing, synced or failed. Synced reflects the last verified transfer for this destination. A new title or clearing a title queues a change. Automatic sync also checks after completion, rollover, reset, disconnect, idle timeout, merges, trims and deletions. Changes made offline remain pending for retry. Check Recording sync for errors.

@@ -63,8 +63,11 @@ data class Signal(val time: Long, val dbm: Int, val interrupted: Boolean = false
 
 internal fun recordingDuration(seconds: Double): String {
     val t = seconds.toLong().coerceAtLeast(0)
-    return if (t < 3600) String.format(Locale.ROOT, "%02d:%02d", t/60, t%60)
-    else String.format(Locale.ROOT, "%d:%02d:%02d", t/3600, t/60%60, t%60)
+    return when {
+        t >= 3600 -> String.format(Locale.ROOT, "%dh%02dm%02ds", t/3600, t/60%60, t%60)
+        t >= 60 -> String.format(Locale.ROOT, "%dm%02ds", t/60, t%60)
+        else -> t.toString() + "s"
+    }
 }
 
 // Only the fixed header is needed to order the library, even for large merges.
