@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.20
+
+In Recordings, click **×** beside the selection count or press **Escape** to clear the selection. This works with individual checkboxes, Shift-click ranges and Select All. **Select All** stays available until every eligible recording is checked.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.19. Apple has not notarized this build.
+
 ## 0.26.19
 
 Recordings now shows the total count and changes to “3 of 13 selected” as you select recordings. Select All becomes Deselect All once every eligible recording is checked. Locked recordings count toward the total and stay out of bulk actions.

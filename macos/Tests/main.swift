@@ -573,6 +573,22 @@ do {
   let (a,b,c,d,locked) = (UUID(),UUID(),UUID(),UUID(),UUID())
   let order = [a,b,c,d]
   var selection = RecordingSelection()
+  func actions() -> (Bool,Bool) {
+    RecordingSelection.bulkActions(selected:selection.ids.count, eligible:order.count)
+  }
+  precondition(RecordingSelection.bulkActions(selected:0, eligible:0) == (false,false))
+  precondition(actions() == (true,false))
+  selection.set(a, selected:true)
+  precondition(actions() == (true,true))
+  selection.extend(to:c, ordered:order)
+  precondition(actions() == (true,true))
+  selection.set(d, selected:true)
+  precondition(actions() == (false,true))
+  selection.set(c, selected:false)
+  precondition(actions() == (true,true))
+  selection.replace(with:[])
+  precondition(actions() == (true,false))
+  print("PASS • bulk actions for manual, range, full and cleared selections")
   selection.set(b, selected:true)
   selection.extend(to:d, ordered:order)
   precondition(selection.ids == [b,c,d])

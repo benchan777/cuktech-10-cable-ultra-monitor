@@ -147,6 +147,27 @@ private struct RecordingBadge: View {
     }
   }
 }
+
+private struct ClearSelectionButton: View {
+  let clear: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    Button(action:clear) {
+      Image(systemName:"xmark.circle.fill")
+        .font(.system(size:16))
+        .foregroundStyle(hovering ? Color.primary : Color.secondary)
+        .frame(width:24,height:24)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering = $0 }
+    .keyboardShortcut(.cancelAction)
+    .accessibilityLabel("Clear selection")
+    .help("Clear selection")
+  }
+}
+
 struct SessionsPanel<Notices: View>: View {
   @ViewBuilder let notices: () -> Notices
   @Environment(\.colorScheme) private var scheme
@@ -166,16 +187,19 @@ struct SessionsPanel<Notices: View>: View {
     confirming = !pending.isEmpty
   }
   private func actions(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
-    HStack(spacing:12) {
+    let bulk = RecordingSelection.bulkActions(selected:checked.count, eligible:allowed.count)
+    return HStack(spacing:12) {
+      if bulk.deselectAll {
+        ClearSelectionButton { selection.replace(with:[]) }
+      }
       Text(recordingCountLabel(total:studio.history.count, selected:checked.count))
         .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
       Spacer()
       RecordingSyncButton(sync:studio.sync)
       Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
-      let allSelected = !allowed.isEmpty && checked == allowed
-      Button(allSelected ? "Deselect All" : "Select All") {
-        selection.replace(with:allSelected ? [] : allowed)
-      }.disabled(allowed.isEmpty)
+      if bulk.selectAll {
+        Button("Select All") { selection.replace(with:allowed) }
+      }
       if !checked.isEmpty {
         if checked.count == 1 {
           Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
@@ -642,7 +666,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.19")
+        LabeledContent("Cuktech for macOS",value:"0.26.20")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

@@ -901,6 +901,10 @@ enum ActivitySetting: String {
 
 // The pinned live row and other locked segments never participate in a range.
 struct RecordingSelection {
+  static func bulkActions(selected: Int, eligible: Int) -> (selectAll: Bool, deselectAll: Bool) {
+    (selected < eligible, selected > 0)
+  }
+
   private(set) var ids = Set<UUID>()
   private var anchor: UUID?
 
