@@ -120,6 +120,11 @@ int main(void){
     data[4].value[0]=2;
     assert(kmInitialTraces(kmActivePorts(&idle))==7);
     assert(kmInitialTraces(1)==17);
+    assert(kmInputTraces(0)==5 && kmInputTraces(1)==21 && kmInputTraces(2)==37 && kmInputTraces(3)==53);
+    assert(kmQuiet(&idle,0,0,3) && !kmQuiet(&idle,0,4,3));
+    KMChart nav=kmViewerChart(&dip,7,KMScaleNavigator,760,1200,2);
+    assert(nav.divisions<=9 && nav.axis[0].low<=.003 && nav.axis[0].high>=14.905);
+    assert(nav.axis[2].high-nav.axis[2].low>=2 && nav.axis[1].high-nav.axis[1].low>=.2);
     for(int i=0;i<5;i++)data[i].value[5]=20;
     data[4].value[0]=0;
     assert(kmIdleOutput(&idle,3,1|4|16) && !kmIdleOutput(&idle,3,2));

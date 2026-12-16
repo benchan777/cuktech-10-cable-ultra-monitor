@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.30 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.31 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -69,8 +69,10 @@ Each row shows its duration beside the date. Double-click anywhere on a recordin
 Choose **Save** to apply your title. Names appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 
 - **Both** opens single-output sessions with the active port’s power and energy. Dual-output sessions show both power traces and Combined. Idle recordings show an empty state.
-- Each graph group remembers its own trace selection. Both also remembers separate choices for each combination of active ports. The old shared cable selection resets once.
+- Each graph group remembers its own trace selection. Both and Input remember preferences per active port combination.
 - Monitor measurement colors and compact activity durations match Android 0.33.0.
+
+The [navigator](../docs/viewer/adaptive-scaling.md) uses the full recording and retains peaks. Input starts with voltage, input power and power for each active output. Input preferences reset once with this update. Smooth keeps cumulative Wh on the original readings.
 
 The recording viewer’s **Auto** scale helps keep small power and current fluctuations in perspective. Power spans at least 2 W and current at least 0.2 A. Each minimum grows to 20% of the average reading in the visible time window when that is larger. Shared power axes use the largest visible trace average.
 

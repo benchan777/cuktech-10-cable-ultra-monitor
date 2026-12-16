@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.31
+
+- The bottom navigator uses adaptive voltage, power and current ranges across the entire recording and keeps raw peaks visible.
+- Input initially shows input voltage, input power and active output power. Input trace preferences reset once and are saved separately for each active port combination.
+- The viewer identifies quiet outputs and quiet time ranges, uses fewer gridlines and shortens tick labels.
+- Smooth keeps cumulative energy on the original samples. Recording files and CSV exports are unchanged.
+- Higher contrast makes the selected time range easier to see in the navigator.
+
 ## 0.26.30
 
 The recording viewer’s **Auto** scale helps keep small power and current fluctuations in perspective. Power spans at least 2 W and current at least 0.2 A. Each minimum grows to 20% of the average reading in the visible time window when that is larger. Shared power axes use the largest visible trace average.

@@ -75,10 +75,15 @@ static NSString *displayNumber(double value,double step) {
 }
 static NSString *kmTick(double v,double step,CGFloat width) {
     if(fabs(v)<step*.00001)v=0;
+    double originalStep=step;
     int decimals=0;
     while(decimals<12 && (step<.999999 || fabs(round(step)-step)>1e-6)){decimals++;step*=10;}
     NSString *s=[NSString stringWithFormat:@"%.*f",decimals,v];
-    if(decimals>6 || s.length>(NSUInteger)(width/5.6))s=displayNumber(v,step);
+    if(decimals>6 || s.length>(NSUInteger)(width/5.6))return displayNumber(v,originalStep);
+    if(decimals){
+        while([s hasSuffix:@"0"])s=[s substringToIndex:s.length-1];
+        if([s hasSuffix:@"."])s=[s substringToIndex:s.length-1];
+    }
     return s;
 }
 
@@ -137,7 +142,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSSegmentedControl *_smooth;
     unsigned _plotted;
     int _duplicate,_highlight;
-    BOOL _idle,_hiddenActivity;
+    BOOL _idle,_hiddenActivity,_quietRange;
     KMValueButton *_cards[6];
     NSPopover *_editor;
 
@@ -258,12 +263,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     return self;
 }
 - (NSString *)traceKey {
+    if(_page==4)return [NSString stringWithFormat:@"CableTraces.input.%d",_ports];
     return _page==0?@"GraphVisible":[NSString stringWithFormat:@"CableTraces.%d.%d",_page,_page==1?_ports:0];
 }
 - (void)restoreTraces {
     _beforeSolo=0;
     _shown=(unsigned)[NSUserDefaults.standardUserDefaults integerForKey:self.traceKey]&KM_ALL;
-    if(!_shown)_shown=_page==1?kmInitialTraces(_ports):_page==4?37:KM_DEFAULT;
+    if(!_shown)_shown=_page==1?kmInitialTraces(_ports):_page==4?kmInputTraces(_ports):KM_DEFAULT;
 }
 - (void)updateSelection {
     _highlight=-1;
@@ -623,7 +629,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         for(int j=0;j<b.count;j++){
             int i=b.index[j];if(!isfinite(_g.rows[i].value[col]))continue;NSPoint p=[self point:i column:col];
             int side=_scaleMode?0:kmOutside(_c.axis[col],_g.rows[i].value[col]);
-            if(_smooth.selectedSegment==1 && !side)
+            if(_smooth.selectedSegment==1 && !side && ![units[_page][col] isEqualToString:@"Wh"])
                 p.y=_c.y+kmY(_c.axis[col],kmSmooth(&_g,i,col))*_c.h;
             if(i==_c.first || _g.rows[i].gap || !isfinite(_g.rows[i-1].value[col]) || (side && side==priorSide && kmCustom(_limits[col]))) [line moveToPoint:p];
             else [line lineToPoint:p];
@@ -669,9 +675,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         return;
     }
     _c=kmViewerChart(&_g,_plotted,_scaleMode,_cacheSize.width,_cacheSize.height,_page);
+    _quietRange=_page>=1 && _page<=3 && kmQuiet(&_g,_c.first,_c.last,_plotted);
     if(!_overview[_c.column[0]]){
         KMGraph all=_g;kmReset(&all);
-        _navigator=kmViewerChart(&all,_plotted,1,_cacheSize.width,_cacheSize.height,_page);
+        _navigator=kmViewerChart(&all,_plotted,KMScaleNavigator,_cacheSize.width,_cacheSize.height,_page);
     }
     BOOL fixed=NO;
     for(int k=0;k<_c.count;k++)if(kmCustom(_limits[_c.column[k]]))fixed=YES;
@@ -755,7 +762,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         int col=_c.column[k];
         [[kmColor(_page,col) colorWithAlphaComponent:.75] setStroke];[_overview[col] stroke];
     }
-    NSColor *shade=[rgb(0x070e16) colorWithAlphaComponent:.72];
+    NSColor *shade=[rgb(0x070e16) colorWithAlphaComponent:.82];
     if(_g.span<kmFull(&_g)){
         fill(NSMakeRect(s.origin.x,s.origin.y,MAX(0,NSMinX(v)-NSMinX(s)),s.size.height),0,shade);
         fill(NSMakeRect(NSMaxX(v),s.origin.y,MAX(0,NSMaxX(s)-NSMaxX(v)),s.size.height),0,shade);
@@ -764,11 +771,11 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     graphLine(NSMakePoint(x,NSMinY(s)),NSMakePoint(x,NSMaxY(s)),rgb(0xf1f6fe),1);
     kmOutline(s,4,rgb(0x49586b),1);
     if(_g.span<kmFull(&_g)){
-        fill(v,2,[rgb(0x96c8ff) colorWithAlphaComponent:.18]);
-        kmOutline(v,MIN(3,v.size.width*.5),rgb(0x73e8f4),2);
+        fill(v,2,[rgb(0x73e8f4) colorWithAlphaComponent:.21]);
+        kmOutline(v,MIN(3,v.size.width*.5),rgb(0x87f4ff),2.5);
         for(int side=0;side<2;side++) {
             CGFloat edge=side?NSMaxX(v):NSMinX(v);
-            fill(NSMakeRect(edge-3,NSMidY(v)-13,6,26),3,rgb(0xb3f5ff));
+            fill(NSMakeRect(edge-3.5,NSMidY(v)-13,7,26),3,rgb(0xb3f5ff));
         }
     }
 }
@@ -816,7 +823,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     fill(panel,18,rgb(0x181f28));
     kmOutline(panel,18,rgb(0x293643),1);
     if(_idle){
-        graphLabel(_hiddenActivity?@"No activity in selected traces":@"No output activity recorded",14,NSMidY(panel)-12,w-28,16,NSFontWeightSemibold,pale(),NSTextAlignmentCenter);
+        NSString *message=_page==2 || _page==3?[NSString stringWithFormat:@"No output activity on OUT%d",_page-1]:@"No output activity recorded";
+        graphLabel(_hiddenActivity?@"No activity in selected traces":message,14,NSMidY(panel)-12,w-28,16,NSFontWeightSemibold,pale(),NSTextAlignmentCenter);
         return;
     }
     KMRow row=_g.rows[_g.selected];
@@ -863,6 +871,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     [NSGraphicsContext restoreGraphicsState];
     [self drawOverview];
     [self drawCursor];
+    if(_quietRange)graphLabel(@"No activity in this range",_c.x,_c.y+_c.h*.5-8,_c.w,14,NSFontWeightSemibold,pale(),NSTextAlignmentCenter);
     NSString *help=w>=855?@"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Scroll or pinch to zoom  ·  Drag below the plot to select a range":
                            @"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Drag the timeline to zoom";
     graphLabel(help,14,h-23,w-28,11,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
