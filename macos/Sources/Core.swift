@@ -852,31 +852,6 @@ struct IdleGate {
   }
 }
 
-enum TrimFailure: LocalizedError {
-  case empty, unchanged
-  var errorDescription:String? {
-    self == .empty ? "No output exceeds the activity threshold. Original kept." :
-      "No idle time to trim with these buffer settings. Original kept."
-  }
-}
-extension Session {
-  func trimmed(_ policy:IdlePolicy) throws -> Session {
-    guard let start = samples.first(where:policy.powered),
-          let end = samples.last(where:policy.powered) else { throw TrimFailure.empty }
-    var result = Session()
-    result.isLive = isLive
-    result.merged = merged
-    result.trimmedCopy = true
-    for var row in samples where start.interval(after:row) <= policy.before && row.interval(after:end) <= policy.after {
-      if result.samples.isEmpty { row.interrupted = nil }
-      result.add(row)
-    }
-    guard result.sampleCount < sampleCount, let a = result.samples.first, let b = result.samples.last else { throw TrimFailure.unchanged }
-    result.signals.append(contentsOf:signals.filter { $0.time >= a.time && $0.time <= b.time })
-    return result
-  }
-}
-
 enum ActivitySetting: String {
   case threshold = "Activity threshold", confirmation = "Start confirmation"
   case timeout = "Idle timeout", before = "Before activity", after = "After activity"
@@ -916,5 +891,33 @@ enum ActivitySetting: String {
       seconds = first * 60 + rest
     }
     return range.contains(seconds) ? Double(seconds) : nil
+  }
+}
+
+// The pinned live row and other locked segments never participate in a range.
+struct RecordingSelection {
+  private(set) var ids = Set<UUID>()
+  private var anchor: UUID?
+
+  mutating func toggle(_ id: UUID, extending: Bool, ordered: [UUID]) {
+    guard let end = ordered.firstIndex(of: id) else { return }
+    if extending, let anchor, let start = ordered.firstIndex(of: anchor) {
+      ids.formUnion(ordered[min(start,end)...max(start,end)])
+    } else if ids.remove(id) != nil {
+      anchor = nil
+    } else {
+      ids.insert(id)
+      anchor = id
+    }
+  }
+
+  mutating func replace(with allowed: Set<UUID>) {
+    ids = allowed
+    anchor = nil
+  }
+
+  mutating func retain(_ allowed: Set<UUID>) {
+    ids.formIntersection(allowed)
+    if let anchor, !ids.contains(anchor) { self.anchor = nil }
   }
 }

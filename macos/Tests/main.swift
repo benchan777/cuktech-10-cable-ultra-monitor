@@ -455,15 +455,7 @@ do {
   _ = gate.accept(point(255,0),policy)
   _ = gate.accept(point(700,0),policy)
   precondition(gate.active && gate.remaining == 120)
-  var original = Session()
-  for i in 0...100 {
-    original.add(point(i, (20...25).contains(i) || (70...80).contains(i) ? 5 : 0))
-    original.signals.append(SignalSample(time:point(i,0).time,dbm:-50))
-  }
-  let copy = try original.trimmed(policy)
-  precondition(copy.id != original.id && original.sampleCount == 101 && copy.sampleCount == 71)
-  precondition(copy.duration == 70 && copy.signals.count == 71 && copy.wattHours == original.wattHours)
-  print("PASS • delayed start, buffers, short pause, timeout, restart, signal loss and trim copy")
+  print("PASS • delayed start, buffers, short pause, timeout, restart and signal loss")
 }
 
 do {
@@ -575,4 +567,24 @@ do {
   precondition(p.filter { $0.interrupted == true }.count == 2)
   precondition(zip(p,p.dropFirst()).allSatisfy { $1.interval(after:$0) > 0 })
   print("PASS • USB fallback IDs, aliases, two-port peaks, minima, elapsed time, gaps and legacy previews")
+}
+
+do {
+  let (a,b,c,d,locked) = (UUID(),UUID(),UUID(),UUID(),UUID())
+  let order = [a,b,c,d]
+  var selection = RecordingSelection()
+  selection.toggle(b, extending:false, ordered:order)
+  selection.toggle(d, extending:true, ordered:order)
+  precondition(selection.ids == [b,c,d])
+  selection.replace(with:[])
+  selection.toggle(d, extending:true, ordered:order)
+  selection.toggle(b, extending:true, ordered:order)
+  selection.toggle(locked, extending:true, ordered:order)
+  precondition(selection.ids == [b,c,d])
+  selection.retain([a,b,c])
+  selection.toggle(a, extending:true, ordered:[a,b,c])
+  precondition(selection.ids == [a,b,c])
+  selection.toggle(b, extending:false, ordered:order)
+  precondition(selection.ids == [a,c])
+  print("PASS • forward and reverse selection, locked rows, anchor removal and deselection")
 }

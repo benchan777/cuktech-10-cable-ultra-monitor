@@ -153,7 +153,7 @@ struct SessionsPanel<Notices: View>: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
-  @State private var selected = Set<UUID>()
+  @State private var selection = RecordingSelection()
   @State private var pending = Set<UUID>()
   @State private var renameTarget: SessionHeader?
   @State private var mergeIDs = Set<UUID>()
@@ -171,12 +171,12 @@ struct SessionsPanel<Notices: View>: View {
       Spacer()
       RecordingSyncButton(sync:studio.sync)
       Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
-      Button("Select All") { selected = allowed }.disabled(checked == allowed)
+      Button("Select All") { selection.replace(with:allowed) }.disabled(checked == allowed)
       if checked.count == 1 {
         Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
           .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
       }
-      Button("Deselect All") { selected.removeAll() }.disabled(checked.isEmpty)
+      Button("Deselect All") { selection.replace(with:[]) }.disabled(checked.isEmpty)
       Button {
         mergeIDs = checked
         removeGaps = false
@@ -199,7 +199,7 @@ struct SessionsPanel<Notices: View>: View {
               let ids = mergeIDs
               confirmMerge = false
               guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
-              studio.merge(ids,removeGaps:removeGaps) { selected.subtract(ids) }
+              studio.merge(ids,removeGaps:removeGaps) { selection.retain(eligible.subtracting(ids)) }
             }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
           }
         }.padding(24).frame(width:420)
@@ -227,9 +227,10 @@ struct SessionsPanel<Notices: View>: View {
         ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
           HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
             get:{ checked.contains(entry.id) },
-            set:{ on in
-              if on && eligible.contains(entry.id) { selected.insert(entry.id) }
-              else { selected.remove(entry.id) }
+            set:{ _ in
+              let allowed = eligible
+              let ordered = studio.history.map(\.id).filter(allowed.contains)
+              selection.toggle(entry.id, extending:NSEvent.modifierFlags.contains(.shift), ordered:ordered)
             }),remove:{ request([entry.id]) },contextDelete:{ request(checked.contains(entry.id) ? checked : [entry.id]) },
             merge: { mergeIDs = checked; removeGaps = false; confirmMerge = true },
             canMerge: checked.contains(entry.id) && checked.count > 1)
@@ -250,7 +251,7 @@ struct SessionsPanel<Notices: View>: View {
 
   var body: some View {
     let allowed = eligible
-    let checked = selected.intersection(allowed)
+    let checked = selection.ids.intersection(allowed)
     let locked = studio.merging || studio.sync.busy
     let surface = scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)
     VStack(spacing:0) {
@@ -273,7 +274,7 @@ struct SessionsPanel<Notices: View>: View {
         headerEdge
       }
     }
-    .onChange(of:allowed) { _, ids in selected.formIntersection(ids) }
+    .onChange(of:allowed) { _, ids in selection.retain(ids) }
     .sheet(item:$renameTarget) { entry in
       RenamePanel(entry:entry,automatic:entry.title(radio.names))
     }
@@ -282,7 +283,7 @@ struct SessionsPanel<Notices: View>: View {
         let deleting = pending.intersection(eligible)
         if !deleting.isEmpty {
           studio.remove(deleting)
-          selected.subtract(deleting)
+          selection.retain(eligible.subtracting(deleting))
         }
       }
       Button("Cancel",role:.cancel) {}
@@ -304,6 +305,9 @@ struct HistoryRow: View {
   @State private var loadedDuration: Double?
   @State private var expanded = false
   @State private var renaming = false
+  private var rangeClick: some Gesture {
+    TapGesture().modifiers(.shift).onEnded { if !active { selected.toggle() } }
+  }
   private let outputGap: CGFloat = 16
   private let headerGap: CGFloat = 10
 
@@ -320,6 +324,7 @@ struct HistoryRow: View {
           HStack(spacing:headerGap) {
             Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden()
               .accessibilityLabel("Select " + title)
+              .help("Shift-click to select a range of completed recordings")
               .opacity(active ? 0 : 1).disabled(active).allowsHitTesting(!active).accessibilityHidden(active)
               .overlay {
                 if active {
@@ -330,7 +335,7 @@ struct HistoryRow: View {
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
-                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title)
+                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title).simultaneousGesture(rangeClick)
                 Button { renaming = true } label: {
                   Image(systemName:"pencil")
                     .font(.system(size:12,weight:.medium))
@@ -349,6 +354,7 @@ struct HistoryRow: View {
                 }
               }.font(.callout).foregroundStyle(TileInk.secondary)
                .fixedSize(horizontal:false,vertical:true)
+               .simultaneousGesture(rangeClick)
                .task(id:entry.revision) {
                   if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
                }
@@ -362,7 +368,10 @@ struct HistoryRow: View {
               .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
           }
         }
-        Button { expanded.toggle() } label: {
+        Button {
+          if !active && NSEvent.modifierFlags.contains(.shift) { selected.toggle() }
+          else { expanded.toggle() }
+        } label: {
           HStack(spacing:0) {
             Image(systemName:expanded ? "chevron.down" : "chevron.right")
               .font(.caption.bold()).frame(width:disclosureWidth,alignment:.leading)
@@ -379,10 +388,12 @@ struct HistoryRow: View {
       }.frame(width:sampleStart + sampleWidth,alignment:.leading)
         .frame(maxWidth:.infinity,alignment:.leading)
       Sparkline(samples:entry.preview).frame(width:previewWidth,height:34)
+        .contentShape(Rectangle()).simultaneousGesture(rangeClick)
       VStack(alignment:.trailing,spacing:2) {
         Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
         Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
       }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
+        .simultaneousGesture(rangeClick)
       Button {
         studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
       } label: { Image(systemName:"chart.xyaxis.line") }
@@ -416,12 +427,6 @@ struct HistoryRow: View {
           if let detail {
             if entry.isLive == true { EnergySummary(session:detail) }
             Curve(session:detail,history:true)
-            if !active {
-              HStack {
-                Button("Trim idle time") { studio.trim(entry.id) }.disabled(studio.merging)
-                Text("Saves a new copy using the threshold and buffers in Settings.").font(.caption)
-              }
-            }
           } else { Text("Loading recording…") }
         }.padding(.top,10).task(id:entry.revision) {
           do {
@@ -550,7 +555,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.14")
+        LabeledContent("Cuktech for macOS",value:"0.26.15")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -921,23 +926,17 @@ private struct IdleSettings: View {
     Toggle(isOn:$enabled) {
       SettingTitle("Automatic idle detection",enabled ? "Record charging activity and skip long idle periods." : "Record continuously, including idle periods.")
     }.toggleStyle(.switch)
-    Divider()
-    ActivityMenu(option:.threshold,value:$threshold,detail:"Either output can start a recording.")
     if enabled {
+      Divider()
+      ActivityMenu(option:.threshold,value:$threshold,detail:"Either output can start a recording.")
       ActivityMenu(option:.confirmation,value:$confirmation,detail:"How long power must stay above the threshold. Set to zero for an immediate start.")
       ActivityMenu(option:.timeout,value:$timeout,detail:"Stop after both outputs stay idle this long. Shorter pauses stay in the recording.")
-    }
-    Divider()
-    HStack {
+      Divider()
       Text("Recording buffers").font(.subheadline.weight(.semibold))
-      Spacer()
-      Text("Also used by Trim idle time").font(.caption).foregroundStyle(TileInk.secondary)
-    }
-    ActivityMenu(option:.before,value:$before,detail:"Keep readings leading up to the first active sample.")
-    ActivityMenu(option:.after,value:$after,detail:enabled && after > timeout
-      ? "Live recording stops at the idle timeout. Trimming uses the full buffer."
-      : "Keep readings after the last active sample.")
-    if enabled {
+      ActivityMenu(option:.before,value:$before,detail:"Keep readings leading up to the first active sample.")
+      ActivityMenu(option:.after,value:$after,detail:after > timeout
+        ? "Live recording stops at the idle timeout."
+        : "Keep readings after the last active sample.")
       Divider()
       Toggle(isOn:$discard) { SettingTitle("Discard idle-only recordings","Skip recordings that never reach confirmed activity.") }.toggleStyle(.switch)
     }

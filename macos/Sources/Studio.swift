@@ -132,18 +132,6 @@ final class Studio: ObservableObject {
     if saveLive(session) { session = Session() }
   }
   @Published private(set) var merging = false
-  func trim(_ id:UUID) {
-    guard !merging else { return }
-    merging = true
-    let policy = IdlePolicy.read(.standard)
-    io.async {
-      let result = Result { try self.store.save(self.store.load(id).trimmed(policy)) }
-      DispatchQueue.main.async {
-        self.merging = false
-        _ = self.accept(result)
-      }
-    }
-  }
   func merge(_ ids:Set<UUID>, removeGaps:Bool = false, completion:@escaping ()->Void) {
     guard !merging,ids.count>=2 else { return }
     merging = true

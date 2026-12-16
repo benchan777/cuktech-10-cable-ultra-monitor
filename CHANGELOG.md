@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.15
+
+In Recordings, check a recording and Shift-click another checkbox to select the range in either direction. Locked recordings are skipped. Existing selections are preserved.
+
+Manual idle trimming has been removed. Automatic idle detection and its buffers still work as before. Previously trimmed recordings remain readable and can still sync.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.14. Apple has not notarized this build.
+
 ## 0.26.14
 
 Expanded recordings now have a subtle teal background, a muted outline around the entire card and a 20 pt gap before the next recording. Collapsed cards keep their compact spacing. Selected cards retain their brighter outline.
