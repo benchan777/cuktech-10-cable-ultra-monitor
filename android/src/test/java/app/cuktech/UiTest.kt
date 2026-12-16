@@ -400,6 +400,46 @@ class UiTest {
     }
 
     @Test
+    fun sparklineKeepsCardHeight() = checkPreviewCards(true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h740dp")
+    fun sparklineYieldsToNarrowLayout() = checkPreviewCards(false)
+
+    private fun checkPreviewCards(expectPreview: Boolean) {
+        ui.runOnIdle {
+            val m = ui.activity.m
+            val port = Port(10.0, 1.0)
+            for (count in listOf(1, 3)) {
+                m.segment = Recording()
+                repeat(count) {
+                    val t = it * 1000L
+                    m.segment.add(Row(1700000000000L + count * 5000L + t, t, port, port, null))
+                }
+                Assert.assertTrue(m.save())
+            }
+            m.segment = Recording()
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        val cards = ui.onAllNodes(hasContentDescription("Expand session") and isEnabled())
+        val previews = ui.onAllNodesWithTag("recording-sparkline", useUnmergedTree = true)
+        ui.waitUntil(10000) {
+            cards.fetchSemanticsNodes().size == 2 &&
+                (!expectPreview || previews.fetchSemanticsNodes().size == 1)
+        }
+        val bounds = cards.fetchSemanticsNodes().map { it.boundsInRoot }
+        Assert.assertEquals(bounds[0].height, bounds[1].height, 0f)
+        if (!expectPreview) {
+            previews.assertCountEquals(0)
+            return
+        }
+        val plot = previews.fetchSemanticsNodes().single().boundsInRoot
+        Assert.assertTrue(plot.width > 0 && plot.height > 0)
+        ui.onNodeWithText("Select").performClick()
+        previews.assertCountEquals(0)
+    }
+
+    @Test
     fun mergeFromHistory() {
         ui.runOnIdle {
             val m = ui.activity.m

@@ -73,6 +73,8 @@ private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: ()
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun History(scroll: LazyListState) {
+    val previews = remember { PreviewCache() }
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
     val m = model()
     val host = LocalHost.current
     val locked = if (m.radio.running || m.demo || m.saveError) m.segment.id else null
@@ -344,6 +346,7 @@ fun History(scroll: LazyListState) {
                                     Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
+                                    val liveSamples = if (active) rec?.samples else null
                                     val total = rec?.let { it.total.f(3) + " Wh" } ?: "—"
                                     val duration =
                                         rec?.let { recordingDuration(it.seconds) } ?: "—"
@@ -398,23 +401,61 @@ fun History(scroll: LazyListState) {
                                                     }
                                                 }
                                             }
-                                            if (narrow) heading()
-                                            Row(full, verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Column(Modifier.weight(1f)) {
-                                                    if (!narrow) heading()
-                                                    if (stackedTime) {
-                                                        Reading(timestamp, full, small, muted, TextAlign.Start)
-                                                        Reading(duration, full, small, muted, TextAlign.Start)
-                                                    } else Line {
-                                                        Reading(timestamp, Modifier.weight(1f), small, muted, TextAlign.Start)
-                                                        Reading(duration, Modifier.width(scaled(76)), small, muted)
+                                            // Keep the original two-column layout when the name or total needs more space.
+                                            val available = this@BoxWithConstraints.maxWidth
+                                            val showPreview = !selecting && !stackedTime && rec != null && rec.rows.size > 1 &&
+                                                with(androidx.compose.ui.platform.LocalDensity.current) {
+                                                    val nameWidth = measure.measure(name, title, maxLines = 1).size.width.toDp()
+                                                    val icons = 22.dp + (if (protected) 22.dp else 0.dp) +
+                                                        (if (m.sync.enabled) 22.dp else 0.dp)
+                                                    nameWidth + icons + scaled(150) + 8.dp <= available &&
+                                                        measure.measure(timestamp, small.copy(fontFeatureSettings = "tnum"))
+                                                            .size.width.toDp() <= scaled(114)
+                                                }
+                                            if (showPreview) {
+                                                Column {
+                                                    Line {
+                                                        Box(Modifier.weight(1f)) { heading() }
+                                                        Row(Modifier.width(scaled(150)),
+                                                            horizontalArrangement = Arrangement.End,
+                                                            verticalAlignment = Alignment.CenterVertically) {
+                                                            Reading("Combined", style = small, color = muted)
+                                                            Spacer(Modifier.width(5.dp))
+                                                            Reading(total, style = title)
+                                                        }
+                                                    }
+                                                    Box(full) {
+                                                        Line {
+                                                            Reading(timestamp, Modifier.weight(1f), small, muted, TextAlign.Start)
+                                                            Reading(duration, Modifier.width(scaled(76)), small, muted)
+                                                        }
+                                                        // Only the text determines the height of this row.
+                                                        Box(Modifier.matchParentSize().padding(start = scaled(120), end = scaled(84)),
+                                                            contentAlignment = Alignment.Center) {
+                                                            RecordingSparkline(rec, liveSamples, previews,
+                                                                Modifier.widthIn(max = 100.dp).fillMaxWidth().heightIn(max = 14.dp).fillMaxHeight())
+                                                        }
                                                     }
                                                 }
-                                                Column(Modifier.width(combinedWidth),
-                                                    horizontalAlignment = Alignment.End) {
-                                                    Reading("Combined", full, small, muted)
-                                                    Reading(total, full, title)
+                                            } else {
+                                                if (narrow) heading()
+                                                Row(full, verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        if (!narrow) heading()
+                                                        if (stackedTime) {
+                                                            Reading(timestamp, full, small, muted, TextAlign.Start)
+                                                            Reading(duration, full, small, muted, TextAlign.Start)
+                                                        } else Line {
+                                                            Reading(timestamp, Modifier.weight(1f), small, muted, TextAlign.Start)
+                                                            Reading(duration, Modifier.width(scaled(76)), small, muted)
+                                                        }
+                                                    }
+                                                    Column(Modifier.width(combinedWidth),
+                                                        horizontalAlignment = Alignment.End) {
+                                                        Reading("Combined", full, small, muted)
+                                                        Reading(total, full, title)
+                                                    }
                                                 }
                                             }
                                             if (stackOutputs) {
