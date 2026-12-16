@@ -214,7 +214,7 @@ struct SessionsPanel<Notices: View>: View {
           }
         }
     } else {
-      LazyVStack(spacing:PageLayout.cardSpacing) {
+      LazyVStack(spacing:12) {
         let current = radio.activeArchive
         ForEach(studio.history.filter { $0.id == current } + studio.history.filter { $0.id != current }) { entry in
           HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
@@ -432,10 +432,7 @@ struct HistoryRow: View {
             }
           }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
           if active {
-            HStack(spacing:6) {
-              Circle().frame(width:7,height:7).accessibilityHidden(true)
-              Text("Recording")
-            }.foregroundStyle(Ink.efficiency)
+            RecordingIndicator(status:"Recording",active:true)
               .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
           }
         }
@@ -597,7 +594,7 @@ struct PreferencesPanel: View {
           Spacer()
           Picker("Theme",selection:$appearance) {
             ForEach(["System","Light","Dark"],id:\.self) { mode in Text(mode).tag(mode) }
-          }.pickerStyle(.segmented).labelsHidden().frame(width:250)
+          }.pickerStyle(.segmented).labelsHidden().fixedSize()
         }
       }
       section("Storage","internaldrive") {
@@ -636,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.23")
+        LabeledContent("Cuktech for macOS",value:"0.26.24")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -956,7 +953,7 @@ struct EnergySummary: View {
     VStack(alignment:.leading,spacing:12) {
       let names = session.devices(radio.names)
       HStack {
-        Text("Combined session energy · " + names.joined(separator:" + ")).font(.title3.bold())
+        Text(showLive ? "Combined session energy" : "Combined session energy · " + names.joined(separator:" + ")).font(.title3.bold())
         Spacer()
         if names.count > 1 || (session.oneWh > 0 && session.twoWh > 0) {
           Text("Combined").font(.caption.bold()).foregroundStyle(aqua).padding(.horizontal,9).padding(.vertical,4).background(aqua.opacity(0.13),in:Capsule())
@@ -1117,10 +1114,17 @@ private struct ActivityMenu: View {
         }
         Divider()
         Button("Custom…",action:edit)
-      } label: { Text(display(value)).monospacedDigit() }
-      .frame(width:114).accessibilityLabel(option.rawValue).accessibilityValue(display(value))
-      Button(action:edit) { Image(systemName:"pencil").frame(width:16,height:16) }
-        .buttonStyle(.glass).help("Edit " + option.rawValue.lowercased())
+      } label: {
+        Text(display(value)).monospacedDigit().lineLimit(1).frame(width:80,alignment:.leading)
+      }
+      .fixedSize().accessibilityLabel(option.rawValue).accessibilityValue(display(value))
+      Button(action:edit) {
+        Image(systemName:"pencil")
+          .font(.system(size:12,weight:.medium))
+          .foregroundStyle(TileInk.secondary)
+          .frame(width:22,height:24).contentShape(Rectangle())
+      }
+        .buttonStyle(.plain).help("Edit " + option.rawValue.lowercased())
         .accessibilityLabel("Edit " + option.rawValue.lowercased())
       .popover(isPresented:$editing) {
         let parsed = option.parse(draft)

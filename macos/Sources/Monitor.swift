@@ -261,6 +261,18 @@ private struct GraphRange: View, Equatable {
   }
 }
 
+struct RecordingIndicator: View {
+  let status: String
+  let active: Bool
+
+  var body: some View {
+    HStack(spacing:6) {
+      Circle().frame(width:7,height:7).accessibilityHidden(true)
+      Text(status)
+    }.font(.body).foregroundStyle(active ? Ink.efficiency : Color.secondary)
+  }
+}
+
 struct Curve:View {
   let session:Session
   var reset:(()->Void)? = nil
@@ -273,8 +285,7 @@ struct Curve:View {
     let live = radio.connection == .live && !session.samples.isEmpty && !studio.demo
     let status = studio.demo ? "Demo" : live ? radio.activityLabel : radio.authorized ? "Waiting" : "Stopped"
     return HStack(spacing:5) {
-      Circle().fill(live && radio.recordingActive ? Ink.voltage : Color.secondary).frame(width:7,height:7)
-      Text(status).foregroundStyle(live && radio.recordingActive ? Ink.voltage : Color.secondary)
+      RecordingIndicator(status:status,active:live && radio.recordingActive)
       if studio.demo || radio.recordingActive { Text(recordingDuration(session.duration)).monospacedDigit().foregroundStyle(TileInk.secondary) }
     }.font(.caption.weight(.medium)).fixedSize()
   }

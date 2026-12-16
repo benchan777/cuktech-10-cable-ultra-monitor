@@ -654,7 +654,6 @@ struct SyncPanel: View {
             }
           Button("Turn off sync") { model.stop(forget: false) }
         }
-        Spacer()
         Menu {
           Button("Forget connection…", role: .destructive) { forget = true }
         } label: {
@@ -666,6 +665,7 @@ struct SyncPanel: View {
           ) {
             Button("Forget connection", role: .destructive) { code = ""; model.stop(forget: true) }
           }
+        Spacer(minLength:0)
       }
     }
   }

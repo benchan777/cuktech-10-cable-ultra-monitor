@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.24
+
+- Settings uses subtle pencil icons and equal-width value menus for recording activity. The theme selector aligns with the right edge, and the NAS options menu sits beside the other sync actions.
+- Recording cards now have 12-point gaps. Monitor and Recordings share the same green recording indicator.
+- Monitor shows “Combined session energy” without repeating device names. Recording details retain their device names.
+
 ## 0.26.23
 
 - Monitor, Recordings and Settings share 12-point side margins and 16-point gaps between cards. Native scrollbars sit at the window edge.
