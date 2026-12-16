@@ -42,11 +42,15 @@ Cuktech uses UUIDs to identify recordings and SHA-256 to check transferred files
 | File | Purpose |
 |---|---|
 | `cuktech-v1-<uuid>-<sha256>.bin` | Original Android recording, including output readings, battery and signal history. Maximum 16 MiB per file. |
-| `Cuktech Metadata/cuktech-v1-<uuid>-<revision>-<sha256>.name` | UTF-8 title prefixed with `title:`. The highest revision wins and the hash breaks ties. Old versions may remain until deletion. |
+| `Cuktech Metadata/cuktech-v1-<uuid>-<revision>-<sha256>.name` | UTF-8 title prefixed with `title:`. The highest revision wins and the hash breaks ties. Manual metadata cleanup removes older revisions. |
 | `Cuktech Metadata/cuktech-v1-<uuid>.deleted` | Temporary marker containing `Cuktech deletion v1 <uuid>`. Cuktech handles cleanup automatically. |
 | `Cuktech Metadata/cuktech-deletions-v1-<sha256>.idx` | Combined history of deleted UUIDs. Keep this file to protect devices returning after a long absence. |
 
 During sync, each updated installation tracks when it first sees or creates each marker in this folder. After seven days, the next successful sync on that device checks the markers, combines their IDs with existing history, uploads the index and verifies the downloaded bytes before removing individual files. The timer starts on first observation even for older markers. No extra background job is required. If automatic sync is off, use **Sync now**. Concurrent or interrupted updates may leave multiple indexes or duplicate markers until another successful sync.
+
+In **Settings → Recording sync**, choose **Clean up NAS metadata** and confirm **Sync and clean up**. A normal sync applies pending changes, including deletions. Cleanup then consolidates deletion markers immediately, verifies the replacement index, and removes superseded indexes and old name revisions. The current name and deletion history stay available to devices that sync later. Only one device needs to run cleanup. Automatic seven-day consolidation continues.
+
+The completion summary counts removed files and the net change in metadata content bytes, including the replacement index. Actual disk usage depends on the NAS filesystem, recycle bin and snapshots. A single marker can be smaller than a new index. If a connection drops or two devices clean up at once, retry after syncing. Cleanup only targets recognized metadata files. Keep the consolidated index so old recordings cannot return from offline devices.
 
 The index contains a header `Cuktech deletions v1` and sorted, unique lowercase recording UUIDs, one per line, UTF-8 with a final LF. The filename includes the SHA-256 of those bytes. Indexes contain no names or measurements. An invalid index stops reconciliation. Restore a verified copy if needed. Treat every account that can write to this folder as trusted to delete recordings.
 
@@ -111,7 +115,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.2) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.31.3) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

@@ -498,6 +498,7 @@ private fun SyncCard(content: @Composable ColumnScope.() -> Unit) {
 private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
     var code by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
+    var clean by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     SyncCard {
@@ -546,6 +547,10 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
             Spacer(Modifier.width(8.dp))
             Text(if (sync.enabled) "Sync now" else "Enable two-way sync")
         }
+        if (sync.enabled) OutlinedButton(
+            { clean = true }, modifier = full,
+            enabled = enabled && (sync.trusted || code.length == 6),
+        ) { Text("Clean up NAS metadata") }
         if (sync.enabled) TextButton({ confirm = true }, modifier = full, enabled = enabled) {
             Text("Turn off sync")
         }
@@ -556,6 +561,22 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
         text = { Text("Checks every 5 seconds in Recordings, 30 seconds elsewhere and 60 seconds during background recording. Sync pauses when the app is closed.") },
         confirmButton = { TextButton({ info = false }) { Text("OK") } },
     )
+    if (clean) Confirm(
+        "Clean up NAS metadata?",
+        "Sync first, including pending deletions. Then consolidate deletion markers and remove older name revisions. Current names and deletion history are kept. The other device can be offline.",
+        "Sync and clean up", { clean = false },
+    ) {
+        sync.manual(code, cleanup = true)
+        code = ""
+    }
+    sync.cleanupResult?.let { summary ->
+        AlertDialog(
+            onDismissRequest = { sync.cleanupResult = null },
+            title = { Text("NAS cleanup complete") },
+            text = { Text(summary) },
+            confirmButton = { TextButton({ sync.cleanupResult = null }) { Text("Done") } },
+        )
+    }
     if (confirm) Confirm(
         "Turn off sync?",
         "Keep recordings on both sides and stop all transfers. Pending deletions resume when you enable sync for this destination again.",

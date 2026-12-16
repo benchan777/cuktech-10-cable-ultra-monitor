@@ -56,6 +56,43 @@ class RecordingSyncTest {
             }
         }
 
+    @Test fun manualCleanupProtectsOfflineDevicesAndLatestTitle() {
+        val lib = library()
+        val keep = record()
+        val gone = record()
+        val old = File(app.files, "$gone.bin")
+        val bytes = old.readBytes()
+        app.renameRecording(keep, "Original")
+        lib.rename(keep)
+        lib.run(remote)
+        app.renameRecording(keep, "")
+        lib.rename(keep)
+        assertTrue(lib.deleteLocal(gone))
+        lib.run(remote, deferCompaction = true)
+        val titles = remote.names().filter { it.endsWith(".name") }.sorted()
+        assertEquals(2, titles.size)
+        remote.data["$METADATA_DIR/other.name"] = byteArrayOf(1)
+        val before = remote.data.values.sumOf { it.size }
+        val damaged = object : SyncFolder by remote {
+            override fun fetch(name: String) = if (name == titles.last()) byteArrayOf(7) else remote.fetch(name)
+        }
+        assertThrows(NasError::class.java) { lib.cleanup(damaged) }
+        assertTrue(remote.names().containsAll(titles))
+        assertTrue(remote.names().any { it.endsWith(".deleted") })
+        val stats = lib.cleanup(remote)
+        assertEquals(1, stats.markers)
+        assertEquals(1, stats.titles)
+        assertEquals((before - remote.data.values.sumOf { it.size }).toLong(), stats.saved)
+        assertEquals("title:", remote.fetch(titles.last()).decodeToString())
+        assertTrue(remote.names().contains("$METADATA_DIR/other.name"))
+        assertFalse(remote.names().contains(titles.first()))
+        assertEquals("No redundant metadata found.", lib.cleanup(remote).summary())
+        old.writeBytes(bytes)
+        library("offline").run(remote)
+        assertFalse(old.exists())
+        assertTrue(File(app.files, "$keep.bin").exists())
+    }
+
     @Test fun chronologicalOrderingAndOverview() {
         val first = record()
         val second = record()

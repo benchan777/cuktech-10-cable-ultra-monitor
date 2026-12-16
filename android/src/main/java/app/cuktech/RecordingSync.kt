@@ -37,6 +37,20 @@ private fun String.hashPart() = substringAfterLast('-').substringBefore('.')
 
 private fun marker(id: String) = "Cuktech deletion v1 $id".toByteArray()
 
+internal class MetadataCleanup {
+    var markers = 0
+    var titles = 0
+    var indexes = 0
+    var saved = 0L
+
+    fun summary(): String {
+        val removed = markers + titles + indexes
+        if (removed == 0) return "No redundant metadata found."
+        val delta = if (saved < 0) "Metadata increased by ${-saved} bytes." else "Metadata reduced by $saved bytes."
+        return "Deletion markers consolidated · $markers\nOld name files removed · $titles\nSuperseded indexes removed · $indexes\n\nFiles removed · $removed\n$delta"
+    }
+}
+
 private fun verify(ok: Boolean) {
     if (!ok) throw NasError("Recording verification failed. Check the NAS files and retry.")
 }
@@ -113,8 +127,10 @@ internal class RecordingSync(
 
     // Index names are immutable. Concurrent writers can leave multiple snapshots,
     // which the next successful sync unions before retiring only the observed inputs.
-    private fun readIndex(remote: SyncFolder, name: String): Set<String> {
-        val text = remote.checked(name).decodeToString(throwOnInvalidSequence = true)
+    private fun readIndex(remote: SyncFolder, name: String, report: MetadataCleanup? = null): Set<String> {
+        val data = remote.checked(name)
+        if (report != null) report.saved += data.size
+        val text = data.decodeToString(throwOnInvalidSequence = true)
         verify(text.startsWith("Cuktech deletions v1\n") && text.endsWith("\n"))
         val ids = text.dropLast(1).split('\n').drop(1)
         verify(
@@ -128,9 +144,13 @@ internal class RecordingSync(
         indexes: List<String>,
         archived: Set<String>,
         eligible: Set<String>,
+        report: MetadataCleanup?,
         checkActive: () -> Unit,
     ) {
-        if (eligible.isEmpty() && indexes.size <= 1) return
+        if (eligible.isEmpty() && indexes.size <= 1) {
+            report?.saved = 0
+            return
+        }
         checkActive()
         val bytes =
             (archived + eligible)
@@ -141,18 +161,22 @@ internal class RecordingSync(
         // Verify each marker again before consolidating deletion history.
         for (id in eligible) {
             checkActive()
-            remote.checked("$PREFIX$id.deleted")
+            val markerBytes = remote.checked("$PREFIX$id.deleted")
+            if (report != null) report.saved += markerBytes.size
         }
         if (target !in indexes) remote.publish(target, bytes)
         else verify(remote.fetch(target).contentEquals(bytes))
+        if (report != null) report.saved -= bytes.size
         for (id in eligible) {
             checkActive()
             remote.remove("$PREFIX$id.deleted")
+            if (report != null) report.markers++
             ledger.edit().remove("seen.$id").apply()
         }
         for (old in indexes) if (old != target) {
             checkActive()
             remote.remove(old)
+            if (report != null) report.indexes++
         }
     }
 
@@ -186,7 +210,50 @@ internal class RecordingSync(
         override fun remove(name: String) = store.remove(path(name))
     }
 
-    fun run(store: SyncFolder, progress: (String?) -> Unit = {}, checkActive: () -> Unit = {}) {
+    // Called only after the normal two-way exchange succeeds. A fresh listing
+    // includes any markers or title revisions published during that exchange.
+    fun cleanup(store: SyncFolder, checkActive: () -> Unit = {}): MetadataCleanup {
+        val remote = LibraryFolder(store)
+        val snapshot = remote.names()
+        val report = MetadataCleanup()
+        val indexes = snapshot.filter { indexName.matches(it) }
+        val archived = mutableSetOf<String>()
+        for (index in indexes) {
+            checkActive()
+            archived.addAll(readIndex(remote, index, report))
+        }
+        val groups = snapshot.mapNotNull { n -> managed.matchEntire(n)?.let { it.groupValues[1] to n } }
+            .groupBy({ it.first }, { it.second })
+        val markers = groups.filter { (id, files) -> "$PREFIX$id.deleted" in files }.keys
+        val stale = mutableListOf<String>()
+        var titleBytes = 0L
+        for ((id, files) in groups) {
+            if (id in archived || id in markers || files.count { it.endsWith(".bin") } != 1) continue
+            val titles = files.filter { it.endsWith(".name") }
+            if (titles.size < 2) continue
+            val winner = titles.max()
+            // Use the same revision and hash tie-break as sync, including title clears.
+            for (name in titles) {
+                checkActive()
+                val bytes = remote.checked(name)
+                verify(bytes.size <= 4096 && bytes.decodeToString(throwOnInvalidSequence = true).startsWith("title:"))
+                if (name != winner) {
+                    stale.add(name)
+                    titleBytes += bytes.size
+                }
+            }
+        }
+        compact(remote, indexes, archived, markers, report, checkActive)
+        for (name in stale) {
+            checkActive()
+            remote.remove(name)
+            report.titles++
+        }
+        report.saved += titleBytes
+        return report
+    }
+
+    fun run(store: SyncFolder, deferCompaction: Boolean = false, progress: (String?) -> Unit = {}, checkActive: () -> Unit = {}) {
         val remote = LibraryFolder(store)
         val snapshot = remote.names()
         val indexes = snapshot.filter { indexName.matches(it) }
@@ -357,7 +424,7 @@ internal class RecordingSync(
             }
         }
         main { progress(null) }
-        compact(remote, indexes, archived, eligible, checkActive)
+        if (!deferCompaction) compact(remote, indexes, archived, eligible, null, checkActive)
     }
 }
 
@@ -609,7 +676,10 @@ internal class SyncController(private val app: Monitor) {
         auto = true
     }
 
-    fun manual(otp: String) {
+    var cleanupResult by mutableStateOf<String?>(null)
+
+    fun manual(otp: String, cleanup: Boolean = false) {
+        if (cleanup && !enabled) return
         if (busy || (!trusted && !otp.matches(Regex("[0-9]{6}")))) return
         val target =
             runCatching { store.target() }.getOrNull()
@@ -619,10 +689,11 @@ internal class SyncController(private val app: Monitor) {
             library = libraryFor(target)
             prefs.edit().putBoolean("sync", true).apply()
         }
-        scope.launch { perform(otp) }
+        scope.launch { perform(otp, cleanup) }
     }
 
-    private suspend fun perform(otp: String) {
+    private suspend fun perform(otp: String, cleanup: Boolean = false) {
+        var result: MetadataCleanup? = null
         val lib = library ?: return
         generation++
         pending = lib.pending()
@@ -652,13 +723,20 @@ internal class SyncController(private val app: Monitor) {
                 val context = currentCoroutineContext()
                 app.handler.post { status = "Syncing recordings…" }
                 client.exchange { folder ->
-                    lib.run(folder, progress = { transferring = it }) { context.ensureActive() }
+                    lib.run(folder, deferCompaction = cleanup, progress = { transferring = it }) { context.ensureActive() }
+                }
+                if (cleanup) {
+                    withContext(Dispatchers.Main.immediate) { status = "Cleaning up NAS metadata…" }
+                    client.exchange { folder ->
+                        result = lib.cleanup(folder) { context.ensureActive() }
+                    }
                 }
             }
             success = true
             last = now()
             prefs.edit().putLong("lastSync", last).apply()
             report("Sync complete")
+            if (cleanup) cleanupResult = result?.summary()
         } catch (e: CancellationException) {
             report("Sync interrupted. Changes kept for retry.")
             throw e
@@ -692,7 +770,7 @@ internal class SyncController(private val app: Monitor) {
                 backoff = 5000
                 next = tick() + interval
             } else failedCheck()
-            if (success && watching) cached = connection else release(connection)
+            if (success && watching && !cleanup) cached = connection else release(connection)
             if (queued && pending > 0) localDue = tick() + 3000
             schedule()
         }
