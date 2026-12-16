@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.16 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.17 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -60,7 +60,7 @@ For a first check, sync a disposable recording from each platform, compare both 
 
 You can now rename a recording while it is in progress. Click the pencil beside the title or right-click the card and choose **Rename**. Clear the name and save to restore the automatic title. Renaming leaves measurements untouched. The lock still prevents deletion and merging. With automatic NAS sync enabled, the name syncs once the recording is eligible.
 
-Each row shows its duration beside the date. Double-click the title, date, sparkline, combined energy or card background to expand or collapse the details. Checkboxes and action buttons respond independently. The disclosure arrow also works with a single click. Right-click a completed recording or use the checkboxes and press ⌘R to rename one, ⇧⌘M to merge several or ⌘Delete to request deletion.
+Each row shows its duration beside the date. Double-click anywhere on a recording card outside its controls to expand or collapse it. This includes the output readings, sample count, empty space and expanded chart. Checkboxes and action buttons respond independently. The disclosure arrow also works with a single click. Right-click a completed recording or use the checkboxes and press ⌘R to rename one, ⇧⌘M to merge several or ⌘Delete to request deletion.
 
 Choose **Save** to apply your title. Names appear in the list and graph viewer. The list uses 12-hour local time with AM or PM. CSV timestamps remain in UTC.
 

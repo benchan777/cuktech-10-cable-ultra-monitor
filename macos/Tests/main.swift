@@ -595,3 +595,18 @@ do {
   precondition(selection.ids == [b,c,d])
   print("PASS • forward and reverse selection, locked rows, anchor removal and deselection")
 }
+
+do {
+  let controls = [CGRect(x:16,y:10,width:16,height:16), CGRect(x:18,y:48,width:12,height:22),
+                  CGRect(x:770,y:16,width:40,height:24), CGRect(x:600,y:270,width:200,height:26)]
+  func accepts(_ x:CGFloat,_ y:CGFloat,_ count:Int = 2, shift:Bool = false) -> Bool {
+    RecordingClick.accepts(CGPoint(x:x,y:y),count:count,modified:shift,controls:controls)
+  }
+  for point in [(100,34), (150,55), (260,55), (445,55), (535,20), (10,8), (380,360)] {
+    let x = CGFloat(point.0), y = CGFloat(point.1)
+    precondition(!accepts(x,y,1) && accepts(x,y) && !accepts(x,y,3))
+    precondition(!accepts(x,y,shift:true))
+  }
+  for control in controls { precondition(!accepts(control.midX,control.midY)) }
+  print("PASS • recording double-click routing, control exclusions and Shift-click isolation")
+}

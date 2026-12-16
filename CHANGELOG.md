@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.17
+
+Double-click anywhere outside a recording card’s controls to expand or collapse it, including the output readings, sample count, empty space and chart. The chevron still works with one click. Checkboxes, Shift-click range selection and action buttons work independently.
+
+Apple silicon, macOS 27.2.1 or later. Signed with the same self-signed certificate as 0.26.16. Apple has not notarized this build.
+
 ## 0.26.16
 
 Recording checkboxes and action buttons now handle clicks independently of double-click expansion. Ordinary checkbox clicks update the selection directly. Shift-click still selects a range of completed recordings. Double-click the title, date, sparkline, combined energy or card background to expand or collapse the recording.

@@ -928,3 +928,9 @@ struct RecordingSelection {
     if let anchor, !ids.contains(anchor) { self.anchor = nil }
   }
 }
+
+enum RecordingClick {
+  static func accepts(_ point:CGPoint, count:Int, modified:Bool, controls:[CGRect]) -> Bool {
+    count == 2 && !modified && !controls.contains { $0.contains(point) }
+  }
+}

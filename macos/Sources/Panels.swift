@@ -271,6 +271,21 @@ struct SessionsPanel<Notices: View>: View {
           recordings(allowed:allowed, checked:checked)
         }.padding(.horizontal,25).padding(.top,8).padding(.bottom,20)
       }
+      .overlayPreferenceValue(RecordingHitRegions.self) { regions in
+        if !locked {
+          GeometryReader { geo in
+            RecordingClicks(
+              targets:regions.compactMap { region in
+                region.toggle.map { (geo[region.bounds], $0) }
+              },
+              controls:regions.filter { $0.toggle == nil }.map { region in
+                let rect = geo[region.bounds]
+                return rect.union(rect.offsetBy(dx:-region.leading,dy:0))
+              }
+            ).frame(width:geo.size.width,height:geo.size.height).allowsHitTesting(false)
+          }
+        }
+      }
       .scrollEdgeEffectHidden(true,for:.top)
       .clipped()
       .overlay(alignment:.top) {
@@ -294,6 +309,66 @@ struct SessionsPanel<Notices: View>: View {
   }
 }
 
+// Resolve the visible cards and their controls in a single viewport coordinate
+// space. AppKit already counts clicks, so no child has to wait for a second one.
+private struct RecordingHitRegions: PreferenceKey {
+  struct Region {
+    let bounds: Anchor<CGRect>
+    let toggle: (() -> Void)?
+    var leading:CGFloat = 0
+  }
+  static var defaultValue: [Region] { [] }
+  static func reduce(value: inout [Region], nextValue: () -> [Region]) {
+    value.append(contentsOf: nextValue())
+  }
+}
+
+extension View {
+  func recordingControl(when visible:Bool = true, leading:CGFloat = 0) -> some View {
+    anchorPreference(key:RecordingHitRegions.self, value:.bounds) {
+      visible ? [.init(bounds:$0, toggle:nil, leading:leading)] : []
+    }
+  }
+}
+
+private struct RecordingClicks: NSViewRepresentable {
+  let targets: [(CGRect, () -> Void)]
+  let controls: [CGRect]
+
+  final class Surface: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point:NSPoint) -> NSView? { nil }
+    var clicks: RecordingClicks?
+    var monitor: Any?
+    func attach() {
+      monitor = NSEvent.addLocalMonitorForEvents(matching:.leftMouseDown) { [weak self] event in
+        guard let self, let window = self.window, event.window === window,
+              window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
+              let clicks = self.clicks else { return event }
+        let point = self.convert(event.locationInWindow,from:nil)
+        guard self.visibleRect.contains(point),
+              RecordingClick.accepts(point, count:event.clickCount,
+                modified: !event.modifierFlags.intersection([.shift,.command,.control,.option]).isEmpty,
+                controls:clicks.controls),
+              let target = clicks.targets.first(where:{ $0.0.contains(point) }) else { return event }
+        target.1()
+        return nil
+      }
+    }
+  }
+  func makeNSView(context:Context) -> Surface {
+    let view = Surface()
+    view.attach()
+    return view
+  }
+  func updateNSView(_ view:Surface, context:Context) { view.clicks = self }
+  static func dismantleNSView(_ view:Surface, coordinator:()) {
+    if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
+    view.monitor = nil
+    view.clicks = nil
+  }
+}
+
 struct HistoryRow: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
@@ -308,13 +383,6 @@ struct HistoryRow: View {
   @State private var loadedDuration: Double?
   @State private var expanded = false
   @State private var renaming = false
-  // Attach these only to passive surfaces. A double-click recognizer on the
-  // entire row can delay native checkbox and button actions.
-  private var expandClick: some Gesture {
-    TapGesture(count:2).onEnded {
-      if !NSEvent.modifierFlags.contains(.shift) { expanded.toggle() }
-    }
-  }
   private var rangeClick: some Gesture {
     TapGesture().modifiers(.shift).onEnded { if !active { selected.toggle() } }
   }
@@ -335,6 +403,7 @@ struct HistoryRow: View {
             Toggle("Select " + title,isOn:$selected).toggleStyle(.checkbox).labelsHidden()
               .accessibilityLabel("Select " + title)
               .help("Shift-click to select a range of completed recordings")
+              .recordingControl(when:!active)
               .opacity(active ? 0 : 1).disabled(active).allowsHitTesting(!active).accessibilityHidden(active)
               .overlay {
                 if active {
@@ -344,8 +413,8 @@ struct HistoryRow: View {
               }
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
-                RecordingBadge(sync:studio.sync,entry:entry,active:active).gesture(expandClick)
-                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title).gesture(expandClick).simultaneousGesture(rangeClick)
+                RecordingBadge(sync:studio.sync,entry:entry,active:active)
+                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(title).simultaneousGesture(rangeClick)
                 Button { renaming = true } label: {
                   Image(systemName:"pencil")
                     .font(.system(size:12,weight:.medium))
@@ -354,7 +423,7 @@ struct HistoryRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).fixedSize()
-                .help("Rename recording").accessibilityLabel("Rename recording")
+                .help("Rename recording").accessibilityLabel("Rename recording").recordingControl()
                 .disabled(studio.merging)
               }.frame(minHeight:titleHeight)
               HStack(spacing:6) {
@@ -364,7 +433,7 @@ struct HistoryRow: View {
                 }
               }.font(.callout).foregroundStyle(TileInk.secondary)
                .fixedSize(horizontal:false,vertical:true)
-               .gesture(expandClick).simultaneousGesture(rangeClick)
+               .simultaneousGesture(rangeClick)
                .task(id:entry.revision) {
                   if entry.duration == nil { loadedDuration = try? await studio.load(entry.id).duration }
                }
@@ -375,49 +444,48 @@ struct HistoryRow: View {
               Circle().frame(width:7,height:7).accessibilityHidden(true)
               Text("Recording")
             }.foregroundStyle(Ink.efficiency)
-              .frame(width:sampleWidth,height:titleHeight,alignment:.leading).gesture(expandClick)
+              .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
           }
         }
-        Button {
-          if !active && NSEvent.modifierFlags.contains(.shift) { selected.toggle() }
-          else { expanded.toggle() }
-        } label: {
-          HStack(spacing:0) {
+        HStack(spacing:0) {
+          Button { expanded.toggle() } label: {
             Image(systemName:expanded ? "chevron.down" : "chevron.right")
-              .font(.caption.bold()).frame(width:disclosureWidth,alignment:.leading)
-            HStack(spacing:outputGap) {
-              Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
-              Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
-              Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
-                .readingColumn(sampleWidth,alignment:.leading)
-            }.monospacedDigit()
-          }.frame(minHeight:22).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-          .accessibilityAction(named:expanded ? "Collapse recording" : "Expand recording") { expanded.toggle() }
-          .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+              .font(.caption.bold()).frame(width:disclosureWidth,height:22,alignment:.leading)
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain).recordingControl()
+            .accessibilityLabel(expanded ? "Collapse recording" : "Expand recording")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+          HStack(spacing:outputGap) {
+            Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
+            Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
+            Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
+              .readingColumn(sampleWidth,alignment:.leading)
+          }.monospacedDigit().frame(minHeight:22).contentShape(Rectangle())
+            .simultaneousGesture(rangeClick)
+        }
       }.frame(width:sampleStart + sampleWidth,alignment:.leading)
         .frame(maxWidth:.infinity,alignment:.leading)
       Sparkline(samples:entry.preview).frame(width:previewWidth,height:34)
-        .contentShape(Rectangle()).gesture(expandClick).simultaneousGesture(rangeClick)
+        .contentShape(Rectangle()).simultaneousGesture(rangeClick)
       VStack(alignment:.trailing,spacing:2) {
         Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
         Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
       }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
-        .gesture(expandClick).simultaneousGesture(rangeClick)
+        .simultaneousGesture(rangeClick)
       Button {
         studio.showGraph(entry.id,title:title + " · " + entry.timestamp)
       } label: { Image(systemName:"chart.xyaxis.line") }
-        .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph")
+        .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph").recordingControl()
         .disabled(entry.count == 0)
       Button("CSV") {
         Task {
           do { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
           catch { studio.issue = error.localizedDescription }
         }
-      }
+      }.recordingControl()
       // Keep the native button footprint so ViewThatFits picks the same layout for every row.
       Button(role:.destructive,action:remove) { Image(systemName:"trash") }
-        .help("Delete session").disabled(active).allowsHitTesting(!active)
+        .help("Delete session").recordingControl(when:!active).disabled(active).allowsHitTesting(!active)
         .accessibilityHidden(active).opacity(active ? 0 : 1)
     }
   }
@@ -457,9 +525,8 @@ struct HistoryRow: View {
     }
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
     .task(id:entry.revision) { await studio.refreshPreview(entry) }
-    .background {
-      Color.clear.contentShape(RoundedRectangle(cornerRadius:20,style:.continuous))
-        .gesture(expandClick)
+    .transformAnchorPreference(key:RecordingHitRegions.self,value:.bounds) { regions, bounds in
+      regions.append(.init(bounds:bounds,toggle:{ expanded.toggle() }))
     }
     .contextMenu {
       Button("Rename…") { renaming = true }.disabled(studio.merging)
@@ -568,7 +635,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.16")
+        LabeledContent("Cuktech for macOS",value:"0.26.17")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -868,8 +935,10 @@ struct EnergySummary: View {
           }
         }
       }
-      DisclosureGroup("Sampling") {
+      DisclosureGroup {
         SamplingSummary(session:session).padding(.top,8)
+      } label: {
+        Text("Sampling").recordingControl(leading:20)
       }
     }
   }

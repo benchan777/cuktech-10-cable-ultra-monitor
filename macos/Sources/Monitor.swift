@@ -296,7 +296,7 @@ struct Curve:View {
           }.pickerStyle(.inline)
         } label: {
           Text(kind.rawValue + " (" + kind.unit + ")").font(.headline)
-        }.fixedSize().help("Choose a measurement")
+        }.fixedSize().help("Choose a measurement").recordingControl()
         if kind != .signal {
           ForEach(["OUT1","OUT2"],id:\.self) { port in
             Label(port,systemImage:"circle.fill").foregroundStyle(port == "OUT1" ? aqua : gold).font(.caption)
@@ -321,7 +321,7 @@ struct Curve:View {
           if history { showAll = value == 0 } else { liveAll = value == 0 }
           if value > 0 { span = Double(value) }
         }
-          .equatable()
+          .equatable().recordingControl()
       }
       if visible {
       let plot = pinned.map { ($0.0,$0.1,$0.2) } ?? cache.get(session,kind,seconds)
