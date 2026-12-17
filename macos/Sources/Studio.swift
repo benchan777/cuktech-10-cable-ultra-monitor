@@ -153,7 +153,7 @@ final class Studio: ObservableObject {
   }
   @Published private(set) var merging = false
   func merge(_ ids:Set<UUID>, removeGaps:Bool = false, completion:@escaping ()->Void) {
-    guard !merging,ids.count>=2 else { return }
+    guard !merging,!sync.busy,ids.count>=2 else { return }
     merging = true
     io.async {
       let result = Result { () -> SessionHeader in

@@ -3,6 +3,7 @@ import Foundation
 final class FolderMock: SyncFolder {
   var files = [String: Data]()
   var writes = 0
+  var duringTitleUpload: (@MainActor () -> Void)?
   var corrupt = false
   var corruptIndexes = false
   func names() async throws -> Set<String> { Set(files.keys) }
@@ -12,6 +13,7 @@ final class FolderMock: SyncFolder {
   }
   func put(_ n: String, _ d: Data) async throws {
     precondition(n == revisionName || files[n] == nil)
+    if n.hasSuffix(".name") { await duringTitleUpload?() }
     files[n] = d
     writes += 1
   }
@@ -230,6 +232,29 @@ final class FolderMock: SyncFolder {
       try await ledger.run(folder,test)
       precondition(!ledger.pending(header))
       print("PASS • locked and completed segments, upload status, title clearing and destination isolation")
+    }
+    do {
+      let local = LocalMock(), folder = FolderMock(), other = LocalMock()
+      let ledger = SyncLedger("inline",prefs:prefs)
+      let id = s.id.uuidString.lowercased()
+      try await local.install(s)
+      try await ledger.run(folder,local)
+      var events = [UUID?]()
+      try await ledger.run(folder,local) { events.append($0) }
+      precondition(events == [nil])
+      local.setTitle("First",s.id)
+      ledger.renamed(id)
+      folder.duringTitleUpload = {
+        local.setTitle("Second",s.id)
+        ledger.renamed(id)
+      }
+      try await ledger.run(folder,local)
+      precondition(ledger.pending(local.history[0]))
+      folder.duringTitleUpload = nil
+      try await ledger.run(folder,local)
+      try await SyncLedger("recipient",prefs:prefs).run(folder,other)
+      precondition(other.title(s.id) == "Second" && !ledger.pending(local.history[0]))
+      print("PASS • unchanged sync skips transfer badges and a concurrent rename survives upload")
     }
     try await a.install(s)
     a.active = true

@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.38
+
+- Rename recordings inline. Return saves, Escape cancels, and clicking outside saves. Clear a name to restore its automatic title.
+- Keep the recordings list, graph viewer, selection and CSV actions available during NAS sync. Merge and delete wait for sync to finish.
+- Run sync Keychain operations off the main thread and skip transfer indicators for unchanged recordings.
+
 ## 0.26.37
 
 - Enlarge the cable and extend the graphite background to the edges of the Mac icon.

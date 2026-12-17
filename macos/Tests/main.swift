@@ -668,3 +668,13 @@ do {
   precondition(buffer.window(from:origin+7140,through:origin+7199) { $0 } == recent+[origin+7141])
   print("PASS • indexed live window work bound and clock rollback")
 }
+
+do {
+  precondition(RecordingNames.change(from:"Watch",to:" Watch\n") == nil)
+  precondition(RecordingNames.change(from:"Watch",to:"  \n") == "")
+  precondition(RecordingNames.change(from:"Watch",to:"  Watch ⚡ ") == "Watch ⚡")
+  let field = CGRect(x:50,y:15,width:225,height:22)
+  precondition(!RecordingClick.accepts(CGPoint(x:100,y:24),count:2,modified:false,controls:[field]))
+  precondition(RecordingClick.accepts(CGPoint(x:350,y:24),count:2,modified:false,controls:[field]))
+  print("PASS • inline name normalization, automatic title restoration and editor click exclusion")
+}

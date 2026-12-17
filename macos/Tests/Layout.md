@@ -24,3 +24,10 @@ Also check light and dark appearances, reduced motion, keyboard control and Voic
 - At 860 and 1010 points, check that Combined session energy fits beside Combined output and each port retains its own Session value.
 - Expand Recording sync. Check alignment with a long folder path. Verify the info tooltip, automatic switch and the Forget connection confirmation in the ellipsis menu.
 - Check that syncing, sign-in, failure and pending states replace Up to date. Successful sync should show one status and the time. Check Today, Yesterday and an older date.
+
+### Inline rename and NAS activity
+
+- Start editing with the pencil, context menu and ⌘R on a single selection outside the viewport. Check focus, selected text and stable card height at minimum and wide widths, including the actively recording row.
+- Double-click text to select a word. The graph must stay closed and the row expansion must not change. Escape and × cancel. Return, ✓ and a click outside save. Clearing the field restores the automatic name.
+- While editing, wait for a checkpoint and a sync. Verify the draft survives a row refresh. Change a name during upload and check the final title on the second client.
+- During a slow sync, scroll, select, expand, open graphs, export CSV, navigate and return. Check that repeat sync, merge and delete are disabled until completion. Check again after a failed sync.

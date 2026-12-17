@@ -49,7 +49,14 @@ private struct Secrets: Codable {
       kSecAttrAccount as String: d.identity + "." + d.pin,
     ]
   }
-  static func load(_ d: Destination) throws -> Secrets {
+  // Security.framework can block while the system keychain is busy.
+  static func read(_ destination: Destination) async throws -> Secrets {
+    try await Task.detached(priority:.utility) { try load(destination) }.value
+  }
+  func store(_ destination: Destination) async throws {
+    try await Task.detached(priority:.utility) { try save(destination) }.value
+  }
+  private static func load(_ d: Destination) throws -> Secrets {
     var q = query(d)
     q[kSecReturnData as String] = true
     var result: CFTypeRef?
@@ -58,7 +65,7 @@ private struct Secrets: Codable {
     else { throw SyncFailure("Keychain unavailable. Check access or test the connection again.") }
     return try JSONDecoder().decode(Self.self, from: data)
   }
-  func save(_ d: Destination) throws {
+  private func save(_ d: Destination) throws {
     var q = Self.query(d)
     let values = [kSecValueData as String: try JSONEncoder().encode(self)]
     let status = SecItemUpdate(q as CFDictionary, values as CFDictionary)
@@ -347,7 +354,9 @@ final class MacSync: ObservableObject {
       return
     }
     perform { [self] in
-      var secret = try saved ? Secrets.load(dest) : Secrets(password: password, device: "")
+      let destination = dest
+      var secret = saved ? try await Secrets.read(destination) : Secrets(password: password, device: "")
+      guard dest == destination else { throw SyncFailure("The sync destination changed. Try again.") }
       if !trusted || !code.isEmpty { secret.device = "" }
       try checkedSync(
         !secret.password.isEmpty
@@ -370,7 +379,7 @@ final class MacSync: ObservableObject {
           try await client.test(progress: progress)
           if remember {
             status = "Connection verified. Saving to Keychain…"
-            try secret.save(dest)
+            try await secret.store(destination)
             prefs.set(try JSONEncoder().encode(dest), forKey: "nas.destination")
             saved = true
           }
@@ -382,7 +391,7 @@ final class MacSync: ObservableObject {
               ? "Connection saved. Enter a fresh code to enable sync." : "Connection not saved.")
         } else {
           if !did.isEmpty { secret.device = did }
-          if secret.device.isEmpty || !did.isEmpty { try secret.save(dest) }
+          if secret.device.isEmpty || !did.isEmpty { try await secret.store(destination) }
           trusted = !secret.device.isEmpty
           signInNeeded(false)
           if !enabled { offerAlerts() }
@@ -416,18 +425,20 @@ final class MacSync: ObservableObject {
       } else { await client.close() }
     }
   }
-  func stop(forget: Bool) {
-    do {
+  @MainActor func stop(forget: Bool) {
+    perform { [self] in
+      let destination = dest
+      status = "Updating Keychain…"
       if forget {
-        try Secrets.forget(dest)
+        try await Task.detached(priority:.utility) { try Secrets.forget(destination) }.value
         prefs.removeObject(forKey: "nas.destination")
         saved = false
         dest = Destination()
         last = nil
       } else {
-        var s = try Secrets.load(dest)
+        var s = try await Secrets.read(destination)
         s.device = ""
-        try s.save(dest)
+        try await s.store(destination)
       }
       trusted = false
       automatic = false
@@ -440,7 +451,7 @@ final class MacSync: ObservableObject {
       failed = nil
       testFailed = false
       status = "Sync off. Recordings kept."
-    } catch { testFailed = true; status = error.localizedDescription }
+    }
   }
 }
 

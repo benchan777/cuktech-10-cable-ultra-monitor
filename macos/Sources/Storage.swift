@@ -3,6 +3,11 @@ import zlib
 
 // Keep labels separate from the immutable measurements and their file dates.
 struct RecordingNames {
+  // An unchanged automatic title must never become a persistent custom name.
+  static func change(from original:String, to draft:String) -> String? {
+    let value = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+    return value == original ? nil : value
+  }
   let defaults:UserDefaults
   func name(_ id:UUID) -> String? {
     defaults.string(forKey:"recordingName." + id.uuidString)

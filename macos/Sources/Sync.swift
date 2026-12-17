@@ -197,7 +197,9 @@ struct SyncLedger {
     var eligible = Set<String>()
     let headers = Dictionary(
       uniqueKeysWithValues: local.history.map { ($0.id.uuidString.lowercased(), $0) })
-    for id in Set(headers.keys).union(groups.keys).union(ids("delete.")) {
+    // A no-op comparison must not redraw every visible badge for each file.
+    for (index,id) in Set(headers.keys).union(groups.keys).union(ids("delete.")).enumerated() {
+      if index > 0 && index.isMultiple(of:32) { await Task.yield() }
       try Task.checkCancellation()
       guard let uuid = UUID(uuidString: id) else { continue }
       let uploadOnly = sealed.contains(uuid) && headers[id] != nil
@@ -211,8 +213,8 @@ struct SyncLedger {
         continue
       }
       if uploadOnly && (files.contains(tomb) || archived.contains(id) || deleted(id)) { continue }
-      progress(uuid)
       if files.contains(tomb) || archived.contains(id) || deleted(id) {
+        progress(uuid)
         if files.contains(tomb) {
           _ = try await remote.verified(tomb)
           let first = number("seen." + id)
@@ -236,11 +238,13 @@ struct SyncLedger {
         continue
       }
       let bins = files.filter { $0.hasSuffix(".bin") }
+      if bins.count >= 2 { progress(uuid) }
       try checkedSync(bins.count < 2, "Conflicting recording copies. Both were preserved.")
       let bin = bins.first
       if let header = headers[id] {
         let revision = header.revision.uuidString
         if bin == nil || value("key." + id) != bin || value("revision." + id) != revision {
+          progress(uuid)
           let s = try await local.load(uuid)
           let bytes = try await Task.detached(priority: .utility) { try Wire.encode(s) }.value
           let key = base + "-" + bytes.fingerprint + ".bin"
@@ -262,6 +266,7 @@ struct SyncLedger {
           save("revision." + id, revision)
         }
       } else if let bin {
+        progress(uuid)
         let bytes = try await remote.verified(bin)
         let s = try await Task.detached(priority: .utility) { try Wire.decode(bytes, id: uuid) }
           .value
@@ -282,6 +287,7 @@ struct SyncLedger {
         try checkedSync(bytes.count <= 4096, "Shorten the recording name to sync it.")
         let next = base + "-" + String(format: "%015lld", dirty) + "-" + bytes.fingerprint + ".name"
         if latest == nil || next > latest! {
+          progress(uuid)
           try await remote.publish(next, bytes)
           if number("dirty." + id) == dirty {
             save("name." + id, next)
@@ -291,6 +297,7 @@ struct SyncLedger {
         }
       }
       if let latest, dirty > 0 || latest != value("name." + id) {
+        progress(uuid)
         let data = try await remote.verified(latest)
         guard data.count <= 4096, let title = String(data: data, encoding: .utf8),
           title.hasPrefix("title:")

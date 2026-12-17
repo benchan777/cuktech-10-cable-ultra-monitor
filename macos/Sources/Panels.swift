@@ -137,7 +137,19 @@ struct SessionsPanel<Notices: View>: View {
   @EnvironmentObject var radio: Radio
   @State private var selection = RecordingSelection()
   @State private var pending = Set<UUID>()
-  @State private var renameTarget: SessionHeader?
+  @State private var editor: RecordingEditor?
+  private func finishRename() {
+    guard let edit = editor else { return }
+    editor = nil
+    guard studio.recordingIDs.contains(edit.id), let name = edit.change else { return }
+    studio.renameRecording(edit.id,to:name)
+  }
+  private func beginRename(_ entry:SessionHeader) {
+    guard editor?.id != entry.id, !studio.merging else { return }
+    finishRename()
+    let title = studio.recordingNames.name(entry.id) ?? entry.displayTitle(radio.names)
+    editor = RecordingEditor(entry.id,title)
+  }
   @State private var mergeIDs = Set<UUID>()
   @State private var confirmMerge = false
   @State private var removeGaps = false
@@ -163,7 +175,7 @@ struct SessionsPanel<Notices: View>: View {
       }
       if !checked.isEmpty {
         if checked.count == 1 {
-          Button { renameTarget = studio.history.first { checked.contains($0.id) } } label: { Image(systemName:"pencil") }
+          Button { if let entry = studio.history.first(where:{ checked.contains($0.id) }) { beginRename(entry) } } label: { Image(systemName:"pencil") }
             .keyboardShortcut("r",modifiers:.command).help("Rename selected recording (⌘R)")
             .accessibilityLabel("Rename selected recording")
         } else {
@@ -173,11 +185,11 @@ struct SessionsPanel<Notices: View>: View {
             confirmMerge = true
           } label: {
             Label(studio.merging ? "Merging…" : "Merge",systemImage:"arrow.triangle.merge")
-          }.keyboardShortcut("m",modifiers:[.command,.shift])
+          }.keyboardShortcut("m",modifiers:[.command,.shift]).disabled(studio.sync.busy)
         }
         Button(role:.destructive) { request(checked) } label: {
           Label("Delete Selected",systemImage:"trash")
-        }.keyboardShortcut(.delete,modifiers:.command)
+        }.keyboardShortcut(.delete,modifiers:.command).disabled(studio.sync.busy)
       }
     }.frame(minHeight:25).padding(12).background(TileInk.header,in:RoundedRectangle(cornerRadius:16))
       .sheet(isPresented:$confirmMerge) {
@@ -194,6 +206,7 @@ struct SessionsPanel<Notices: View>: View {
             Button("Merge") {
               let ids = mergeIDs
               confirmMerge = false
+              guard !studio.sync.busy else { studio.issue = "Wait for sync to finish before merging."; return }
               guard ids.isSubset(of:eligible) else { studio.issue = "Select completed sessions only."; return }
               studio.merge(ids,removeGaps:removeGaps) { selection.retain(eligible.subtracting(ids)) }
             }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
@@ -228,9 +241,11 @@ struct SessionsPanel<Notices: View>: View {
               }
             }),remove:{ request([entry.id]) },contextDelete:{ request(checked.contains(entry.id) ? checked : [entry.id]) },
             merge: { mergeIDs = checked; removeGaps = false; confirmMerge = true },
-            canMerge: checked.contains(entry.id) && checked.count > 1)
+            canMerge: checked.contains(entry.id) && checked.count > 1,
+            editor: editor?.id == entry.id ? editor : nil,
+            rename:{ beginRename(entry) }, save:finishRename, cancel:{ editor = nil })
         }
-      }.disabled(studio.merging || studio.sync.busy)
+      }.disabled(studio.merging)
     }
   }
 
@@ -247,7 +262,7 @@ struct SessionsPanel<Notices: View>: View {
   var body: some View {
     let allowed = eligible
     let checked = selection.ids.intersection(allowed)
-    let locked = studio.merging || studio.sync.busy
+    let locked = studio.merging
     let surface = scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)
     VStack(spacing:0) {
       // Keep the controls outside the scrolling viewport, including during elastic overscroll.
@@ -257,39 +272,48 @@ struct SessionsPanel<Notices: View>: View {
           .padding(.horizontal,PageLayout.margin).padding(.top,10).padding(.bottom,8)
           .background(surface.ignoresSafeArea(edges:.top))
       }
-      ScrollView {
-        VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
-          notices()
-          recordings(allowed:allowed, checked:checked)
-        }.padding(.horizontal,PageLayout.margin).padding(.top,8).padding(.bottom,20)
-      }
-      .overlayPreferenceValue(RecordingHitRegions.self) { regions in
-        if !locked {
-          GeometryReader { geo in
-            RecordingClicks(
-              targets:regions.compactMap { region in
-                region.toggle.map { (geo[region.bounds], $0) }
-              },
-              controls:regions.filter { $0.toggle == nil }.map { region in
-                let rect = geo[region.bounds]
-                return rect.union(rect.offsetBy(dx:-region.leading,dy:0))
-              }
-            ).frame(width:geo.size.width,height:geo.size.height).allowsHitTesting(false)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
+            notices()
+            recordings(allowed:allowed, checked:checked)
+          }.padding(.horizontal,PageLayout.margin).padding(.top,8).padding(.bottom,20)
+        }
+        .onChange(of:editor?.id) { _, id in
+          if let id { proxy.scrollTo(id) }
+        }
+        .overlayPreferenceValue(RecordingHitRegions.self) { regions in
+          if !locked {
+            GeometryReader { geo in
+              RecordingClicks(
+                editor:regions.first(where:{ $0.editor }).map { geo[$0.bounds] },
+                commit:finishRename,
+                targets:regions.compactMap { region in
+                  region.toggle.map { (geo[region.bounds], $0) }
+                },
+                controls:regions.filter { $0.toggle == nil }.map { region in
+                  let rect = geo[region.bounds]
+                  return rect.union(rect.offsetBy(dx:-region.leading,dy:0))
+                }
+              ).frame(width:geo.size.width,height:geo.size.height).allowsHitTesting(false)
+            }
           }
         }
-      }
-      .scrollEdgeEffectHidden(true,for:.top)
-      .clipped()
-      .overlay(alignment:.top) {
-        headerEdge
+        .scrollEdgeEffectHidden(true,for:.top)
+        .clipped()
+        .overlay(alignment:.top) {
+          headerEdge
+        }
       }
     }
     .onChange(of:allowed) { _, ids in selection.retain(ids) }
-    .sheet(item:$renameTarget) { entry in
-      RenamePanel(entry:entry,automatic:entry.title(radio.names))
+    .onChange(of:studio.recordingIDs) { _, ids in
+      if let editor, !ids.contains(editor.id) { self.editor = nil }
     }
+    .onDisappear { finishRename() }
     .confirmationDialog("Delete \(pending.count) saved \(pending.count == 1 ? "session" : "sessions")?",isPresented:$confirming,titleVisibility:.visible) {
       Button("Delete",role:.destructive) {
+        guard !studio.sync.busy else { studio.issue = "Wait for sync to finish before deleting."; return }
         let deleting = pending.intersection(eligible)
         if !deleting.isEmpty {
           studio.remove(deleting)
@@ -308,6 +332,7 @@ private struct RecordingHitRegions: PreferenceKey {
     let bounds: Anchor<CGRect>
     let toggle: (() -> Void)?
     var leading:CGFloat = 0
+    var editor = false
   }
   static var defaultValue: [Region] { [] }
   static func reduce(value: inout [Region], nextValue: () -> [Region]) {
@@ -324,6 +349,8 @@ extension View {
 }
 
 private struct RecordingClicks: NSViewRepresentable {
+  let editor: CGRect?
+  let commit: () -> Void
   let targets: [(CGRect, () -> Void)]
   let controls: [CGRect]
 
@@ -338,6 +365,7 @@ private struct RecordingClicks: NSViewRepresentable {
               window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
               let clicks = self.clicks else { return event }
         let point = self.convert(event.locationInWindow,from:nil)
+        if let editor = clicks.editor, !editor.contains(point) { clicks.commit() }
         guard self.visibleRect.contains(point),
               RecordingClick.accepts(point, count:event.clickCount,
                 modified: !event.modifierFlags.intersection([.shift,.command,.control,.option]).isEmpty,
@@ -374,7 +402,10 @@ struct HistoryRow: View {
   let canMerge:Bool
   @State private var loadedDuration: Double?
   @State private var expanded = false
-  @State private var renaming = false
+  let editor: RecordingEditor?
+  let rename: () -> Void
+  let save: () -> Void
+  let cancel: () -> Void
   private var rangeClick: some Gesture {
     TapGesture().modifiers(.shift).onEnded { if !active { selected.toggle() } }
   }
@@ -406,17 +437,21 @@ struct HistoryRow: View {
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
-                Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(tooltip).simultaneousGesture(rangeClick)
-                Button { renaming = true } label: {
-                  Image(systemName:"pencil")
-                    .font(.system(size:12,weight:.medium))
-                    .foregroundStyle(TileInk.secondary)
-                    .frame(width:22,height:titleHeight)
-                    .contentShape(Rectangle())
+                if let editor {
+                  InlineRecordingName(edit:editor,save:save,cancel:cancel)
+                } else {
+                  Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(tooltip).simultaneousGesture(rangeClick)
+                  Button(action:rename) {
+                    Image(systemName:"pencil")
+                      .font(.system(size:12,weight:.medium))
+                      .foregroundStyle(TileInk.secondary)
+                      .frame(width:22,height:titleHeight)
+                      .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.plain).fixedSize()
+                  .help("Rename recording").accessibilityLabel("Rename recording").recordingControl()
+                  .disabled(studio.merging)
                 }
-                .buttonStyle(.plain).fixedSize()
-                .help("Rename recording").accessibilityLabel("Rename recording").recordingControl()
-                .disabled(studio.merging)
               }.frame(minHeight:titleHeight)
               HStack(spacing:6) {
                 Text(entry.timestamp)
@@ -474,13 +509,13 @@ struct HistoryRow: View {
       }.recordingControl()
       // Keep the native button footprint so ViewThatFits picks the same layout for every row.
       Button(role:.destructive,action:remove) { Image(systemName:"trash") }
-        .help("Delete session").recordingControl(when:!active).disabled(active).allowsHitTesting(!active)
+        .help("Delete session").recordingControl(when:!active).disabled(active || studio.sync.busy).allowsHitTesting(!active)
         .accessibilityHidden(active).opacity(active ? 0 : 1)
     }
   }
 
   var body: some View {
-    let automatic = (entry.trimmedCopy == true ? "Trimmed · " : "") + (entry.merged == true ? "Merged · " : "") + entry.title(radio.names)
+    let automatic = entry.displayTitle(radio.names)
     let custom = studio.recordingNames.name(entry.id)
     let title = custom ?? automatic
     let tooltip = custom != nil && title != automatic ? title + " · " + automatic : title
@@ -509,7 +544,7 @@ struct HistoryRow: View {
     .card(tint:expanded ? aqua : .clear,verticalPadding:10)
     .overlay {
       RoundedRectangle(cornerRadius:20,style:.continuous)
-        .strokeBorder(selected ? aqua : aqua.opacity(expanded ? 0.55 : 0),lineWidth:selected ? 2 : 1.5)
+        .strokeBorder(selected ? aqua : aqua.opacity(editor != nil ? 0.8 : expanded ? 0.55 : 0),lineWidth:selected ? 2 : 1.5)
         .allowsHitTesting(false)
     }
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
@@ -518,43 +553,63 @@ struct HistoryRow: View {
       regions.append(.init(bounds:bounds,toggle:{ expanded.toggle() }))
     }
     .contextMenu {
-      Button("Rename…") { renaming = true }.disabled(studio.merging)
+      Button("Rename",action:rename).disabled(studio.merging)
       if !active {
-        Button("Merge Selected…",action:merge).disabled(!canMerge)
+        Button("Merge Selected…",action:merge).disabled(!canMerge || studio.sync.busy)
         Divider()
-        Button(selected ? "Delete Selected…" : "Delete Recording…",role:.destructive,action:contextDelete)
+        Button(selected ? "Delete Selected…" : "Delete Recording…",role:.destructive,action:contextDelete).disabled(studio.sync.busy)
       }
     }
-    .sheet(isPresented:$renaming) { RenamePanel(entry:entry,automatic:automatic) }
     .padding(.bottom,expanded ? 12 : 0) // Add to the list’s 8 pt spacing outside the hit area.
   }
 }
-private struct RenamePanel:View {
-  @EnvironmentObject var studio:Studio
-  @Environment(\.dismiss) private var dismiss
-  let entry:SessionHeader
-  let automatic:String
-  @State private var draft = ""
-  var body:some View {
-      let custom = studio.recordingNames.name(entry.id)
-      VStack(alignment:.leading,spacing:14) {
-        Text("Rename recording").font(.title2.bold())
-        TextField("Recording name",text:$draft,prompt:Text(automatic))
-          .textFieldStyle(.roundedBorder)
-        Text("Clear the name to restore the automatic title.").foregroundStyle(.secondary)
-        HStack {
-          Spacer()
-          Button("Cancel",role:.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-          Button("Save") {
-            studio.renameRecording(entry.id,to:draft)
-            dismiss()
-          }.keyboardShortcut(.defaultAction).buttonStyle(.glassProminent)
-           .disabled(studio.merging || !studio.history.contains { $0.id == entry.id } || draft.trimmingCharacters(in:.whitespacesAndNewlines) == (custom ?? ""))
-        }
-      }.padding(24).frame(width:420).onAppear { draft = custom ?? "" }
+private extension SessionHeader {
+  func displayTitle(_ names:[String:String]) -> String {
+    (trimmedCopy == true ? "Trimmed · " : "") + (merged == true ? "Merged · " : "") + title(names)
   }
 }
 
+// Keep typing local to the field, even when history is reordered or refreshed.
+final class RecordingEditor: ObservableObject {
+  let id:UUID
+  let original:String
+  @Published var text:String
+  init(_ id:UUID, _ title:String) {
+    self.id = id
+    original = title
+    text = title
+  }
+  var change:String? { RecordingNames.change(from:original,to:text) }
+}
+
+private struct InlineRecordingName:View {
+  @ObservedObject var edit:RecordingEditor
+  let save:()->Void
+  let cancel:()->Void
+  @FocusState private var focused:Bool
+  @State private var selection:TextSelection?
+  var body:some View {
+    HStack(spacing:5) {
+      TextField("Recording name",text:$edit.text,selection:$selection,prompt:Text("Automatic title"))
+        .textFieldStyle(.roundedBorder).focused($focused)
+        .onSubmit(save).onExitCommand(perform:cancel)
+        .help("Clear the name to restore the automatic title.")
+        .task(id:edit.id) {
+          await Task.yield()
+          guard !Task.isCancelled else { return }
+          focused = true
+          selection = TextSelection(range:edit.text.startIndex..<edit.text.endIndex)
+        }
+      Button(action:save) { Image(systemName:"checkmark").frame(width:13) }
+        .buttonStyle(.borderedProminent).help("Save (Return)").accessibilityLabel("Save name")
+      Button(action:cancel) { Image(systemName:"xmark").frame(width:13) }
+        .buttonStyle(.bordered).help("Cancel (Escape)").accessibilityLabel("Cancel rename")
+    }.controlSize(.small).frame(minWidth:140,maxWidth:305).frame(height:22)
+      .anchorPreference(key:RecordingHitRegions.self,value:.bounds) {
+        [.init(bounds:$0,toggle:nil,editor:true)]
+      }
+  }
+}
 
 // Keep the native switch and its label together for keyboard and VoiceOver users.
 struct SettingsSwitchStyle: ToggleStyle {
@@ -633,7 +688,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.37")
+        LabeledContent("Cuktech for macOS",value:"0.26.38")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
