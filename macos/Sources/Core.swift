@@ -488,6 +488,7 @@ struct Accessory {
   var code: String { String(raw.split(separator: " ").last ?? "") }
   var name: String {
     switch code.uppercased() {
+    case "05AC:7519": return "iPhone 17 Pro"
     case "05AC:7522": return "iPhone Duo"
     case "05AC:7122": return "iPad Mini A20 Pro"
     case "18D1:4EE1": return "Google Pixel"
@@ -502,7 +503,7 @@ struct Accessory {
   }
   var symbol: String {
     switch code.uppercased() {
-    case "05AC:7522": return "iphone"
+    case "05AC:7519", "05AC:7522": return "iphone"
     case "05AC:7122": return "ipad"
     case "18D1:4EE1": return "rectangle.portrait"
     default: return "cable.connector"

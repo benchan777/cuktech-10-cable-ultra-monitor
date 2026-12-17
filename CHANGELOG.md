@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.33
+
+- Recognize iPhone 17 Pro (05AC:7519) on either output. Custom names still take priority.
+
 ## 0.26.32
 
 - Switch graph profiles without copying each sample. Native recordings skip unused CSV text storage.

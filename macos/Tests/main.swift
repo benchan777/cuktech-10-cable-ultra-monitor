@@ -559,11 +559,13 @@ do {
 
 do {
   let examples = [
+    "Apple 05AC:7519":"iPhone 17 Pro", "05AC:7518":"Apple 05AC:7518",
     "USB 291A:110A":"USB 291A:110A", "05AC:7122":"iPad Mini A20 Pro",
     "Apple 05AC:abcd":"Apple 05AC:ABCD", "04E8:5555":"Samsung 04E8:5555",
     "045E:1234":"Microsoft 045E:1234", "18D1:4444":"Google 18D1:4444",
     "":"Unidentified device"
   ]
+  precondition(Accessory(raw:"Apple 05AC:7519").symbol == "iphone")
   for (raw,label) in examples { precondition(Accessory(raw:raw).name == label) }
   var rec = Session()
   rec.isLive = true
