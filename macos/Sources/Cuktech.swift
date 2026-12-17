@@ -241,7 +241,7 @@ struct Dashboard: View {
           HStack(spacing:6) {
             Image(nsImage: NSApplication.shared.applicationIconImage).resizable().scaledToFit().frame(width:26,height:26)
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.36").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.37").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

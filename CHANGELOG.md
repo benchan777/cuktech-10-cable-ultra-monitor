@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.37
+
+- Enlarge the cable and extend the graphite background to the edges of the Mac icon.
+
 ## 0.26.36
 
 - Show the dual USB-C cable and its cyan and yellow meter on the app icon and window toolbar.
