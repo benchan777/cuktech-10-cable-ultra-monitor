@@ -265,6 +265,19 @@ class UiTest {
     }
 
     @Test
+    fun customPhoneNameOverridesBuiltInModel() {
+        ui.runOnIdle {
+            val m = ui.activity.m
+            val id = "05AC:7519"
+            Assert.assertEquals("iPhone 17 Pro", m.alias(id))
+            m.set("alias.$id", "My phone")
+            Assert.assertEquals("My phone", m.alias(id))
+            m.set("alias.$id", "")
+            Assert.assertEquals("iPhone 17 Pro", m.alias(id))
+        }
+    }
+
+    @Test
     fun liveReadingsKeepGraphAndControlsInPlace() {
         ui.onNodeWithText("Explore demo").performClick()
         fun sample(port: Port, alias: String) {

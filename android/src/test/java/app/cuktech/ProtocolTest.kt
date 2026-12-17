@@ -9,6 +9,8 @@ class ProtocolTest {
     fun appleModels() {
         assertEquals("iPad Mini A20 Pro", deviceName("05AC:7122"))
         assertEquals("iPhone Duo", deviceName("05AC:7522"))
+        assertEquals("iPhone 17 Pro", deviceName(bytes(5, 172, 117, 25).usb(0)))
+        assertEquals("Apple 05AC:7518", deviceName("05AC:7518"))
     }
 
     private val local = ByteArray(16) { it.toByte() }
