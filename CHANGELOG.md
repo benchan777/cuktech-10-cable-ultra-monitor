@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.34
+
+- Compare live USB readings for OUT1 and OUT2 under **Settings → Diagnostics → Connection log and checks**. Each row shows the vendor and product IDs followed by bytes 5 and 6 in hexadecimal.
+- Choose **Pin readings**, then reconnect the device or switch ports while keeping Settings open. Compare the live and pinned values. A dash means no current identification, while `00 00` is a pair of reported zeros.
+- The meaning of these bytes is unknown. They stay in memory and do not affect names, saved recordings, sync or diagnostic reports.
+
 ## 0.26.33
 
 - Recognize iPhone 17 Pro (05AC:7519) on either output. Custom names still take priority.

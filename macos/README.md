@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.33 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.34 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -25,6 +25,14 @@ The build script runs the Swift checks and verifies the architecture, minimum ve
 3. In Settings → Device, check the firmware version. The app reads it automatically when connecting. Signal strength refreshes every five seconds.
 4. Unplug and reconnect power to check automatic reconnect. Disconnect stops automatic retries. If permission is denied, enable Cuktech under System Settings → Privacy & Security → Bluetooth.
 5. Open Settings → Diagnostics to copy a report or clear the log. The last 600 events stay in memory. Reports omit the token, Bluetooth service inventory, raw telemetry, packet counters and device aliases. Review before sharing.
+
+## Compare USB identification bytes
+
+Open **Settings → Diagnostics → Connection log and checks**. Each output shows the USB vendor and product IDs followed by the last two bytes of its six-byte reading, in the order received. For example, `05AC:7519   00 00` includes two zero bytes. A dash indicates that the app has no current valid USB ID for that port.
+
+Choose **Pin readings** before unplugging the device. Keep Settings open, reconnect to the same port and compare the live and pinned readings. Repeat on the other port and, if possible, with a second device of the same model. Note whether the bytes change during a charge. Use **Replace pinned** to take another snapshot or **Clear pinned** to discard it.
+
+The meaning of bytes 5 and 6 is unknown. The app keeps these readings in memory only and excludes the extra bytes from device naming, recordings, NAS sync and **Copy report**. Treat them as potentially private when sharing screenshots.
 
 ## Automatic recording
 

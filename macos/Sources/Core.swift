@@ -398,6 +398,16 @@ extension Sample {
 
 // C2C615U power fields. Layout based on the community ESPHome component
 // tsunglung/esphome-cuktech-ble, revision 00c0d8f. Never parse raw GATT as telemetry.
+struct USBReading: Equatable {
+  let id: String
+  // Keep the final bytes in wire order. Their meaning is unknown.
+  let byte5: UInt8
+  let byte6: UInt8
+  var diagnostic: String {
+    Accessory(raw: id).code + String(format: "   %02X %02X", byte5, byte6)
+  }
+}
+
 struct CablePower {
   private let data: [UInt8]
   init?(_ text: String) {
@@ -408,13 +418,14 @@ struct CablePower {
     guard (0...1).contains(port), data[1] & (1 << port) != 0, data[3+port] <= 100 else { return nil }
     return Int(data[3+port])
   }
-  static func usb(_ text: String) -> [String?]? {
+  static func usb(_ text: String) -> [USBReading?]? {
     guard let b = checked(text, length: 14) else { return nil }
-    return [1,7].map { i -> String? in
+    return [1,7].map { i -> USBReading? in
       let v = Int(b[i])*256 + Int(b[i+1]), p = Int(b[i+2])*256 + Int(b[i+3])
       guard v > 0, v < 65535, p > 0, p < 65535 else { return nil }
       let name = [0x05ac:"Apple",0x18d1:"Google",0x04e8:"Samsung",0x045e:"Microsoft"][v] ?? "USB"
-      return name + String(format: " %04X:%04X", v, p)
+      return USBReading(id: name + String(format: " %04X:%04X", v, p),
+                        byte5: b[i+4], byte6: b[i+5])
     }
   }
   static func checked(_ text: String, length: Int) -> [UInt8]? {
@@ -512,7 +523,9 @@ struct Accessory {
 }
 
 struct Socket:Equatable {
-  private(set) var id: String?
+  private var reading: USBReading?
+  var id: String? { reading?.id }
+  var usbDiagnostic: String? { attached == false ? nil : reading?.diagnostic }
   private(set) var level: Int?
   private(set) var attached: Bool?
   private var lastID = Date.distantPast
@@ -520,13 +533,13 @@ struct Socket:Equatable {
   private var identityCounter = -1
   private var levelCounter = -1
   private var disconnected = -1
-  mutating func identify(_ next: String?, counter: Int, now: Date) {
+  mutating func identify(_ next: USBReading?, counter: Int, now: Date) {
     guard counter > disconnected, let next else { return }
-    if next != id {
+    if next.id != id {
       if id != nil && levelCounter < counter { level = nil }
       identityCounter = counter
     }
-    id = next
+    reading = next
     lastID = now
   }
   mutating func observe(_ packet: CablePower, index: Int, counter: Int, now: Date) {
@@ -536,13 +549,13 @@ struct Socket:Equatable {
     if attached == false {
       disconnected = counter
       level = nil
-      if identityCounter <= counter { id = nil }
+      if identityCounter <= counter { reading = nil }
     } else {
       level = packet.battery(index)
     }
   }
   mutating func expire(_ now: Date) {
-    if now.timeIntervalSince(lastID) >= 4 { id = nil }
+    if now.timeIntervalSince(lastID) >= 4 { reading = nil }
     if now.timeIntervalSince(lastLevel) >= 4 { level = nil; attached = nil }
   }
 }
