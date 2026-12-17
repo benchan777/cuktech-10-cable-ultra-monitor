@@ -6,6 +6,15 @@ import org.junit.Test
 
 class ProtocolTest {
     @Test
+    fun ankerPowerBanks() {
+        assertEquals("Anker Prime 26K 300W", deviceName(bytes(0x29, 0x1A, 0x11, 0x0A).usb(0)))
+        assertEquals("Anker Prime 27K 250W", deviceName(bytes(0x04, 0xB4, 0xF6, 0x65).usb(0)))
+        assertEquals("Anker MagGo 2 Pro 10K 25W", deviceName(bytes(0x29, 0x1A, 0, 1).usb(0)))
+        assertEquals("USB 04B4:F6E8", deviceName("04B4:F6E8"))
+        assertEquals("USB 291A:1340", deviceName("291A:1340"))
+    }
+
+    @Test
     fun appleModels() {
         assertEquals("iPad Mini A20 Pro", deviceName("05AC:7122"))
         assertEquals("iPhone Duo", deviceName("05AC:7522"))

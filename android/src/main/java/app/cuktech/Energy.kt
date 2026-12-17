@@ -30,6 +30,9 @@ fun deviceName(id: String?) =
         "05AC:7522" -> "iPhone Duo"
         "05AC:7122" -> "iPad Mini A20 Pro"
         "18D1:4EE1" -> "Google Pixel"
+        "291A:110A" -> "Anker Prime 26K 300W"
+        "04B4:F665" -> "Anker Prime 27K 250W"
+        "291A:0001" -> "Anker MagGo 2 Pro 10K 25W"
         null,
         "" -> "Unidentified device"
         else ->

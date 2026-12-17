@@ -2,7 +2,7 @@
 
 Watch both charging ports live, record a full charge automatically and explore the results on your phone or Mac. Cuktech is an independent app for the **CUKTECH 10 Cable Ultra 2-in-1 (C2C615U)**.
 
-**[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest)** · **[Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.4)** · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
+**[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest)** · **[Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.5)** · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
 
 ## What Cuktech adds beyond Mi Home
 
