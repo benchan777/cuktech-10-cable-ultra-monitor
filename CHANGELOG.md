@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.36
+
+- Show the dual USB-C cable and its cyan and yellow meter on the app icon and window toolbar.
+
 ## 0.26.35
 
 - Recognize Anker Prime 26K 300W (`291A:110A`), Anker Prime 27K 250W (`04B4:F665`) and Anker MagGo 2 Pro 10K 25W (`291A:0001`) on both outputs.
