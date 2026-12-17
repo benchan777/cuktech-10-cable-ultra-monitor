@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.35
+
+- Recognize Anker Prime 26K 300W (`291A:110A`), Anker Prime 27K 250W (`04B4:F665`) and Anker MagGo 2 Pro 10K 25W (`291A:0001`) on both outputs.
+- Custom names still take priority. Devices reporting the same USB ID share a name.
+- Remove the temporary USB byte comparison and pinning controls. Standard USB IDs remain available in Settings → Device → Cable information.
+
 ## 0.26.34
 
 - Compare live USB readings for OUT1 and OUT2 under **Settings → Diagnostics → Connection log and checks**. Each row shows the vendor and product IDs followed by bytes 5 and 6 in hexadecimal.

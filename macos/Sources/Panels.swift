@@ -572,7 +572,6 @@ struct PreferencesPanel: View {
   @AppStorage("prefs.device") private var device = false
   @AppStorage("prefs.key") private var keyOpen = false
   @State private var logs = false
-  @State private var usbReference: [String?]?
   @State private var confirmForget = false
   private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
     VStack(alignment:.leading,spacing:12) {
@@ -634,7 +633,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.34")
+        LabeledContent("Cuktech for macOS",value:"0.26.35")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -683,38 +682,6 @@ struct PreferencesPanel: View {
       }
     }
   }
-  private var usbComparison: some View {
-    let live = radio.sockets.map(\.usbDiagnostic)
-    return VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text("USB identification bytes").font(.headline)
-        Spacer()
-        Button(usbReference == nil ? "Pin readings" : "Replace pinned") { usbReference = live }
-          .disabled(!live.contains { $0 != nil })
-        if usbReference != nil {
-          Button("Clear pinned") { usbReference = nil }
-        }
-      }
-      Text("Each reading shows VID:PID followed by bytes 5 and 6 in hex. Their meaning is unknown.")
-        .foregroundStyle(TileInk.secondary)
-      Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 6) {
-        GridRow {
-          Text("Output")
-          Text("Live")
-          if usbReference != nil { Text("Pinned") }
-        }.font(.caption).foregroundStyle(TileInk.secondary)
-        ForEach(live.indices, id: \.self) { i in
-          GridRow {
-            Text("OUT\(i + 1)").bold().foregroundStyle(i == 0 ? aqua : gold)
-            Text(live[i] ?? "—")
-            if let usbReference { Text(usbReference[i] ?? "—") }
-          }
-        }
-      }.font(.system(.body, design: .monospaced)).textSelection(.enabled)
-      Text("Pin a reading, then reconnect the device or switch ports. Pinned readings stay in memory and are excluded from Copy report.")
-        .font(.caption).foregroundStyle(TileInk.secondary)
-    }.card()
-  }
   private var diagnosticsBody:some View {
     VStack(alignment:.leading,spacing:12) {
       HStack {
@@ -725,7 +692,6 @@ struct PreferencesPanel: View {
           NSPasteboard.general.setString(radio.report, forType: .string)
         }
       }
-      usbComparison
       VStack(alignment: .leading, spacing: 12) {
         HStack {
           Text("Connection log · 600 recent events").font(.headline)

@@ -151,21 +151,13 @@ do {
   let now = Date(), apple = "Apple 05AC:7522", pixel = "Google 18D1:4EE1"
   precondition(Accessory(raw: apple).name == "iPhone Duo" && Accessory(raw: pixel).name == "Google Pixel")
   var socket = Socket()
-  let phone = USBReading(id:apple,byte5:0,byte6:0)
-  socket.identify(phone,counter:1,now:now)
-  let pinned = socket.usbDiagnostic
-  precondition(pinned == "05AC:7522   00 00")
+  socket.identify(apple,counter:1,now:now)
   socket.observe(packet(3,65,255),index:0,counter:2,now:now)
   precondition(socket.level == 65)
-  socket.identify(USBReading(id:apple,byte5:0x03,byte6:0xFE),counter:3,now:now)
-  precondition(socket.usbDiagnostic == "05AC:7522   03 FE" && socket.level == 65)
-  precondition(pinned == "05AC:7522   00 00" && socket.id == apple)
-  socket.identify(USBReading(id:pixel,byte5:1,byte6:2),counter:4,now:now)
+  socket.identify(pixel,counter:3,now:now)
   precondition(socket.level == nil && socket.id == pixel)
-  socket.observe(packet(2,65,0),index:0,counter:5,now:now)
-  socket.identify(phone,counter:3,now:now)
-  precondition(socket.usbDiagnostic == nil)
-  print("PASS • USB comparison preserves identity, battery and pinned values across byte changes")
+  socket.observe(packet(2,65,0),index:0,counter:4,now:now)
+  socket.identify(apple,counter:3,now:now)
   precondition(socket.level == nil && socket.id == nil)
   precondition(packet(2,65,0).battery(1) == 0 && packet(2,65,255).battery(1) == nil)
   var rolling = RollingPower()
@@ -568,7 +560,9 @@ do {
 do {
   let examples = [
     "Apple 05AC:7519":"iPhone 17 Pro", "05AC:7518":"Apple 05AC:7518",
-    "USB 291A:110A":"USB 291A:110A", "05AC:7122":"iPad Mini A20 Pro",
+    "USB 04B4:F665":"Anker Prime 27K 250W", "291A:0001":"Anker MagGo 2 Pro 10K 25W",
+    "USB 04B4:F6E8":"USB 04B4:F6E8", "291A:1340":"USB 291A:1340",
+    "USB 291A:110A":"Anker Prime 26K 300W", "05AC:7122":"iPad Mini A20 Pro",
     "Apple 05AC:abcd":"Apple 05AC:ABCD", "04E8:5555":"Samsung 04E8:5555",
     "045E:1234":"Microsoft 045E:1234", "18D1:4444":"Google 18D1:4444",
     "":"Unidentified device"
@@ -586,7 +580,7 @@ do {
     if i == 0 { precondition(rec.powerPreview().isEmpty) }
   }
   let header = SessionHeader(rec,bytes:0)
-  precondition(header.title([:]) == "USB 291A:110A")
+  precondition(header.title([:]) == "Anker Prime 26K 300W")
   precondition(header.title(["291A:110A":"Charger"]) == "Charger")
   let p = header.preview
   precondition(p.count <= 577 && p.first?.elapsed == 0 && p.last?.elapsed == 10599)
