@@ -128,12 +128,9 @@ private fun Wattage(
     modifier: Modifier = full,
 ) {
     val label = buildAnnotatedString {
-        if (watts == null) append("—")
-        else {
-            append(watts.f())
-            append(" ")
-            withStyle(SpanStyle(color = unitColor, fontSize = 0.74.em)) { append("W") }
-        }
+        append(watts?.f() ?: "—")
+        append(" ")
+        withStyle(SpanStyle(color = unitColor, fontSize = 0.74.em)) { append("W") }
     }
     BasicText(
         label,
@@ -170,6 +167,15 @@ private fun Metric(
     Small(detailLabel)
     detail()
 }
+
+// Only mask live efficiency. Standby consumption still contributes to measured loss.
+internal fun liveEfficiencyText(row: Row?, average: Pair<Double, Double>?): String =
+    if (row != null && (row.one.w > 0 || row.two.w > 0) && average != null)
+        average.first.f() + "%"
+    else "—%"
+
+internal fun liveLossText(average: Pair<Double, Double>?): String =
+    (average?.second?.f(2) ?: "—") + " W"
 
 @Composable
 fun Dashboard(visible: Boolean = true) {
@@ -281,11 +287,11 @@ fun Dashboard(visible: Boolean = true) {
                 Line {
                     Column(Modifier.weight(1f)) {
                         Small("Efficiency")
-                        Title(ratio?.let { it.first.f() + "%" } ?: "—")
+                        Title(liveEfficiencyText(fresh, ratio))
                     }
                     Column(Modifier.weight(1f)) {
                         Small("Power loss")
-                        Title(ratio?.let { it.second.f(2) + " W" } ?: "—")
+                        Title(liveLossText(ratio))
                     }
                 }
             }
@@ -646,11 +652,11 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
         Line {
             Column(Modifier.weight(1f)) {
                 Small("Session input")
-                Title(if (paired) rec.input.f(3) + " Wh" else "—")
+                Title(if (paired) rec.input.f(3) + " Wh" else "— Wh")
             }
             Column(Modifier.weight(1f)) {
                 Small("Conversion loss")
-                Title(if (paired) (rec.input - rec.paired).f(3) + " Wh" else "—")
+                Title(if (paired) (rec.input - rec.paired).f(3) + " Wh" else "— Wh")
             }
         }
         Line {
@@ -696,27 +702,42 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
                 Title("Sampling",Modifier.weight(1f))
                 Icon(if(expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,if(expanded) "Collapse sampling" else "Expand sampling")
             }
-            if(expanded) Column(full.padding(vertical=6.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            StatLine("Samples", rec.samples.toString())
-            StatLine("Duration", recordingDuration(rec.seconds))
-            StatLine("Paired time", recordingDuration(rec.pairedTime))
-            HorizontalDivider()
-            StatLine(
-                "Average interval",
-                if (rec.intervals > 0) (rec.seconds / rec.intervals).f(3) + " s" else "—",
-            )
-            StatLine(
-                "Min / max interval",
-                if (rec.intervals > 0) rec.min.f(3) + " / " + rec.max.f(3) + " s" else "—",
-            )
-            HorizontalDivider()
-            StatLine("Estimated intervals", rec.gaps.toString())
-            StatLine("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s")
-            Small(
-                "Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded."
-            )
+            if (expanded) EnergyBlock("Sampling details") {
+                Line {
+                    SampleMetric("Samples", rec.samples.toString(), outputInk(), Modifier.weight(1f))
+                    SampleMetric("Duration", recordingDuration(rec.seconds), inputInk(), Modifier.weight(1f))
+                }
+                Line {
+                    SampleMetric("Paired time", recordingDuration(rec.pairedTime), inputInk(), Modifier.weight(1f))
+                    SampleMetric(
+                        "Average interval",
+                        if (rec.intervals > 0) (rec.seconds / rec.intervals).f(3) + " s" else "— s",
+                        inputInk(), Modifier.weight(1f),
+                    )
+                }
+                SampleMetric(
+                    "Min / max interval",
+                    if (rec.intervals > 0) rec.min.f(3) + " / " + rec.max.f(3) + " s" else "— s",
+                    inputInk(), full,
+                )
+                HorizontalDivider()
+                Line {
+                    SampleMetric("Estimated intervals", rec.gaps.toString(), energyInk(), Modifier.weight(1f))
+                    SampleMetric("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s",
+                        currentInk(), Modifier.weight(1f))
+                }
+                Small("Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded.")
             }
         }
+    }
+}
+
+@Composable
+private fun SampleMetric(label: String, value: String, tint: Color, modifier: Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Small(label)
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold, color = tint)
     }
 }
 

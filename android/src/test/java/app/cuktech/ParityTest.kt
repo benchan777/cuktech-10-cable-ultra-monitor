@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ParityTest {
+    @Test fun standbyKeepsPowerLossAndHidesEfficiency() {
+        val off = Port(0.0, 0.0)
+        val on = Port(5.0, 0.01)
+        val standby = Row(0, 0, off, off, Port(15.0, 0.01))
+        val rec = Recording().apply { add(standby) }
+        val average = rec.rolling(0, 0)
+        assertEquals("—%", liveEfficiencyText(standby, average))
+        assertEquals("0.15 W", liveLossText(average))
+        assertEquals("— W", liveLossText(null))
+        val active = standby.copy(one = on)
+        assertEquals("—%", liveEfficiencyText(active, null))
+        val recent = 80.0 to 0.01
+        assertEquals("—%", liveEfficiencyText(standby, recent))
+        assertEquals("—%", liveEfficiencyText(null, recent))
+        assertEquals("80.0%", liveEfficiencyText(active, recent))
+        assertEquals("80.0%", liveEfficiencyText(standby.copy(two = on), recent))
+    }
+
     @Test fun scaleAndEfficiency() {
         assertEquals(5.0, chartCeiling(0,0.0,true),0.0)
         assertTrue(chartCeiling(0,32.0,true) > 32)
