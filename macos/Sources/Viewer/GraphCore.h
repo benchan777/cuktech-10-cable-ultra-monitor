@@ -69,7 +69,8 @@ static char *kmStrip(char *v) {
     if(len>=2 && v[0]=='"' && v[len-1]=='"') {v[len-1]=0;v++;}
     return v;
 }
-static int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
+typedef int (*KMContinue)(void *context,size_t bytesRead);
+static int kmReadProgress(KMGraph *g,const void *bytes,size_t length,int *badLine,KMContinue proceed,void *context) {
     *badLine=0;
     if(!length || length>KM_MAX_BYTES || memchr(bytes,0,length))return 0;
     g->text=malloc(length+1);
@@ -80,6 +81,7 @@ static int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
     static const char *titles[]={"Voltage(V)","Current(A)","Power(W)","Resistance(R)","Energy(Wh)","Capacity(Ah)","Time(ms)"};
     int capacity=0,header=0;
     while(p && *p) {
+        if(proceed && (*badLine % 128)==0 && !proceed(context,p-g->text))goto invalid;
         (*badLine)++;
         char *line=p;
         p=strchr(p,'\n');
@@ -131,6 +133,9 @@ static int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
     kmReset(g);*badLine=0;return 1;
 invalid:
     kmFree(g);return 0;
+}
+static inline int kmRead(KMGraph *g,const void *bytes,size_t length,int *badLine) {
+    return kmReadProgress(g,bytes,length,badLine,NULL,NULL);
 }
 static double kmClamp(double x,double lo,double hi) {return fmax(lo,fmin(x,hi));}
 static int kmNearest(const KMGraph *g,double ms){

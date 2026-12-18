@@ -307,7 +307,9 @@ struct Session: Codable, Identifiable {
     return text
   }
 
-  func writeCSV(to url: URL, live: Bool) throws {
+  func writeCSV(to url: URL, live: Bool, progress: Progress? = nil) throws {
+    progress?.totalUnitCount = Int64(samples.count + 1)
+    if progress?.isCancelled == true { throw CancellationError() }
     let fm = FileManager.default
     let directory = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                appropriateFor: url, create: true)
@@ -316,8 +318,14 @@ struct Session: Codable, Identifiable {
     try Data().write(to: temp)
     let file = try FileHandle(forWritingTo: temp)
     var chunk = Data()
+    var count = 0
     do {
       try csvRows(live: live) { row in
+        if count.isMultiple(of:128) {
+          if progress?.isCancelled == true { throw CancellationError() }
+          progress?.completedUnitCount = Int64(count)
+        }
+        count += 1
         chunk.append(contentsOf: row.utf8)
         if chunk.count >= 65536 {
           try file.write(contentsOf: chunk)
@@ -330,9 +338,13 @@ struct Session: Codable, Identifiable {
       try? file.close()
       throw error
     }
+    // Cancellation before commit leaves an existing destination intact.
+    progress?.isCancellable = false
+    if progress?.isCancelled == true { throw CancellationError() }
     guard rename(temp.path, url.path) == 0 else {
       throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
+    progress?.completedUnitCount = Int64(count)
   }
 
   func graphRow(_ index: Int, _ values: UnsafeMutablePointer<Double>) {

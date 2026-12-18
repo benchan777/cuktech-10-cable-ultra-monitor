@@ -33,6 +33,8 @@ import SwiftUI
     output.performActionForItem(at:output.index(of:second))
     coordinator.update(control(sync:true),enabled:true)
     precondition(order == "Energy" && port == 2 && unsynced.isEnabled)
+    precondition(menu.item(withTitle:"Sort by")?.subtitle == "Energy")
+    precondition(menu.item(withTitle:"Output")?.subtitle == "OUT2")
     precondition(energy.state == .on && second.state == .on)
     menu.performActionForItem(at:menu.index(of:unsynced))
     precondition(pending)

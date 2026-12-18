@@ -68,6 +68,7 @@ struct CardSurface: ViewModifier {
     let shape = RoundedRectangle(cornerRadius:20,style:.continuous)
     let strong = contrast == .increased
     content.environment(\.nestedSurface,true)
+      .containerShape(shape)
       .padding(.horizontal,18).padding(.vertical,verticalPadding)
       .frame(maxWidth:.infinity,alignment:.leading)
       .background {
@@ -92,7 +93,31 @@ struct CapsuleSurface: ViewModifier {
     } else { content.glassEffect(.regular,in:.capsule) }
   }
 }
+private struct GlassAction:ViewModifier {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.colorSchemeContrast) private var contrast
+  @State private var inside = false
+  func body(content:Content) -> some View {
+    content.buttonStyle(.glass)
+      .overlay {
+        if inside && enabled {
+          Capsule().strokeBorder(contrast == .increased ? Color.primary : aqua.opacity(0.7),
+                                 lineWidth:contrast == .increased ? 2 : 1)
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
+      }
+      .onHover { inside = $0 }
+  }
+}
 extension View {
+  func glassAction() -> some View { modifier(GlassAction()) }
+  @ViewBuilder func recordingField(search:Bool = false) -> some View {
+    #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0)
+    self.textFieldStyle(.roundedBorder).textInputBorderShape(search ? .capsule : .roundedRectangle)
+    #else
+    self.textFieldStyle(.roundedBorder)
+    #endif
+  }
   func card(tint:Color = .clear, verticalPadding:CGFloat = 18) -> some View {
     modifier(CardSurface(tint:tint,verticalPadding:verticalPadding))
   }
@@ -334,33 +359,31 @@ struct Curve:View {
     VStack(spacing:12) {
       HStack(spacing:9) {
         if !history { CollapseMonitorCard(title:"Live graph",expanded:$expanded) }
-        Menu {
-          Picker("Measurement",selection:$kind) {
-            ForEach(GraphKind.allCases,id:\.self) { option in
-              Text(option.rawValue + " (" + option.unit + ")").tag(option)
-            }
-          }.pickerStyle(.inline)
-        } label: {
-          Text(kind.rawValue + " (" + kind.unit + ")").font(.headline)
-        }.fixedSize().help("Choose a measurement").recordingControl()
+        Picker("Measurement",selection:$kind) {
+          ForEach(GraphKind.allCases,id:\.self) { option in
+            Text(option.rawValue + " (" + option.unit + ")").tag(option)
+          }
+        }.pickerStyle(.menu).labelsHidden().fixedSize()
+          .accessibilityLabel("Graph measurement").accessibilityValue(kind.rawValue + " in " + kind.unit)
+          .help("Choose a measurement").recordingControl()
         if kind != .signal {
           ForEach(["OUT1","OUT2"],id:\.self) { port in
             Label(port,systemImage:"circle.fill").foregroundStyle(port == "OUT1" ? aqua : gold).font(.caption)
           }
         }
         Spacer(minLength:2)
-        if pinned != nil { Button("Latest") { pinned = nil }.buttonStyle(.glass) }
+        if pinned != nil { Button("Latest") { pinned = nil }.glassAction() }
         if !history {
           recordingBadge
           if let current = radio.currentRecording, !studio.demo {
             Button { studio.openCurrent(current) } label: {
               Label("Open recording graph",systemImage:"arrow.up.left.and.arrow.down.right").labelStyle(.iconOnly)
-            }.buttonStyle(.glass).help("Open recording graph in a separate window")
+            }.glassAction().help("Open recording graph in a separate window")
           }
         }
         if let reset {
           Button { confirming = true } label: { Label("Reset Session",systemImage:"arrow.counterclockwise").labelStyle(.iconOnly) }.help("Reset Session")
-            .buttonStyle(.glass).disabled(empty)
+            .glassAction().disabled(empty)
             .confirmationDialog("Save this recording and start a new session?",isPresented:$confirming,titleVisibility:.visible) {
               Button("Save and Reset") { reset() }
               Button("Cancel",role:.cancel) {}

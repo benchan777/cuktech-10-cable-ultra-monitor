@@ -19,6 +19,7 @@ extension Studio: LocalLibrary {
   func title(_ id: UUID) -> String { recordingNames.name(id) ?? "" }
   func setTitle(_ text: String, _ id: UUID) {
     objectWillChange.send()
+    libraryResults.invalidate()
     recordingNames.set(text, for: id)
   }
   func install(_ s: Session) async throws {
@@ -277,6 +278,7 @@ final class MacSync: ObservableObject {
         if testFailed { failed = transferring }
         transferring = nil
         busy = false
+        studio?.libraryResults.invalidate()
         scheduleCheck()
         studio?.objectWillChange.send()
         refresh()

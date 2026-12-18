@@ -2,7 +2,8 @@
 NSUInteger CTBeginGraph(NSString * _Nonnull key);
 BOOL CTGraphOpen(NSUInteger ticket);
 void CTCancelGraph(NSUInteger ticket);
-typedef void (^CTExport)(NSURL * _Nonnull url);
+typedef void (^CTExport)(NSURL * _Nonnull url, NSProgress * _Nonnull progress);
+void CTWriteCSV(NSURL * _Nonnull url, CTExport _Nonnull writer);
 typedef void (^CTReadSample)(NSInteger index, double * _Nonnull values);
 void CTShowGraph(NSUInteger ticket, NSString * _Nonnull name, NSString * _Nonnull timestamp, BOOL live, NSInteger count,
                  CTReadSample _Nonnull readSample, CTExport _Nonnull save);

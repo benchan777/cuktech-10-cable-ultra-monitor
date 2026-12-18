@@ -67,7 +67,7 @@ private struct RecordingSyncButton: View {
           Text(sync.busy ? "Syncing" : requested ? "Synced" : "Sync now")
         }.frame(minWidth:78)
       }
-      .buttonStyle(.glass)
+      .glassAction()
       .disabled(sync.busy || studio.merging)
       .help(sync.busy ? sync.status : "Sync recordings with your NAS")
       .popover(isPresented:$asking) {
@@ -164,30 +164,52 @@ struct SessionsPanel<Notices: View>: View {
   @State private var starred = false
   @State private var pendingOnly = false
   @State private var port = 0
-  private var results:[SessionHeader] {
+  private var results: RecordingResults.Page {
     let current = radio.activeArchive
     let text = query.trimmingCharacters(in:.whitespacesAndNewlines)
-    if text.isEmpty && !starred && !pendingOnly && port==0 && order=="Newest" { return studio.activeFirst(current) }
+    let unsynced = pendingOnly && studio.sync.enabled
     let protected = studio.protectedIDs
-    return studio.history.filter { row in
-      if starred && !studio.favorites.contains(row.id.uuidString) { return false }
-      if pendingOnly && studio.sync.enabled && studio.sync.badge(row,active:protected.contains(row.id)).1 == "Synced" { return false }
-      let live = row.id == current ? radio.currentRecording : nil
-      if port==1 && (live?.oneWh ?? row.oneWh)<=0 || port==2 && (live?.twoWh ?? row.twoWh)<=0 { return false }
-      return text.isEmpty || [row.displayTitle(radio.names),studio.title(row.id),row.timestamp].contains { $0.localizedCaseInsensitiveContains(text) }
-    }.sorted { a,b in
-      if a.id==current || b.id==current { return a.id==current && b.id != current }
-      if order=="Oldest" { return SessionHeader.before(b,a) }
-      if order=="Duration", a.duration != b.duration { return (a.duration ?? -1) > (b.duration ?? -1) }
-      if order=="Energy", a.wattHours != b.wattHours { return a.wattHours > b.wattHours }
-      return SessionHeader.before(a,b)
+    let matches = radio.currentRecording.map { port == 1 ? $0.oneWh > 0 : $0.twoWh > 0 }
+    let key = RecordingResults.Key(query:text,order:order,port:port,starred:starred,
+      unsynced:unsynced,active:current,activeMatches:port == 0 ? nil : matches,
+      protected:protected,names:text.isEmpty ? [:] : radio.names)
+    // A sync can change ledger entries independently of the session headers.
+    if unsynced && studio.sync.busy { studio.libraryResults.invalidate() }
+    return studio.libraryResults.page(key) {
+      if text.isEmpty && !starred && !unsynced && port == 0 && order == "Newest" {
+        return studio.activeFirst(current)
+      }
+      let rows = studio.activeFirst(current).filter { row in
+        if starred && !studio.favorites.contains(row.id.uuidString) { return false }
+        if unsynced && studio.sync.badge(row,active:protected.contains(row.id)).1 == "Synced" { return false }
+        if port != 0 {
+          let recorded = port == 1 ? row.oneWh > 0 : row.twoWh > 0
+          guard (row.id == current ? matches ?? recorded : recorded) else { return false }
+        }
+        return text.isEmpty || row.displayTitle(radio.names).localizedCaseInsensitiveContains(text)
+          || studio.title(row.id).localizedCaseInsensitiveContains(text)
+          || row.timestamp.localizedCaseInsensitiveContains(text)
+      }
+      if order == "Newest" { return rows }
+      return rows.sorted { a,b in
+        if a.id==current || b.id==current { return a.id==current && b.id != current }
+        if order=="Oldest" { return SessionHeader.before(b,a) }
+        if order=="Duration", a.duration != b.duration { return (a.duration ?? -1) > (b.duration ?? -1) }
+        if order=="Energy", a.wattHours != b.wattHours { return a.wattHours > b.wattHours }
+        return SessionHeader.before(a,b)
+      }
     }
   }
   private var eligible:Set<UUID> { studio.recordingIDs.subtracting(studio.protectedIDs) }
   private var filters:some View {
     HStack(spacing:6) {
-      TextField("Search",text:$query).textFieldStyle(.roundedBorder).frame(minWidth:90,maxWidth:210)
-      Button { starred.toggle() } label: { Image(systemName:starred ? "star.fill":"star") }.help("Favourites only")
+      TextField("Search recordings",text:$query,prompt:Text("Search").foregroundStyle(TileInk.secondary))
+        .recordingField(search:true)
+        .onExitCommand { query = "" }
+        .accessibilityLabel("Search recordings").help("Search by device, name or date. Escape clears the search.")
+        .frame(minWidth:90,maxWidth:210)
+      Button { starred.toggle() } label: { Image(systemName:starred ? "star.fill":"star") }.help("Favourites only").accessibilityLabel("Favourites only")
+        .accessibilityValue(starred ? "On" : "Off")
       RecordingFilters(order:$order, port:$port, pendingOnly:$pendingOnly, syncEnabled:studio.sync.enabled) {
         starred=false; pendingOnly=false; port=0; query=""
       }.fixedSize()
@@ -208,7 +230,7 @@ struct SessionsPanel<Notices: View>: View {
       if checked.isEmpty { filters }
       Spacer()
       RecordingSyncButton(sync:studio.sync)
-      Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
+      Button("Open CSV…") { CTOpenGraph() }.glassAction()
       if bulk.selectAll {
         Button("Select All") { selection.replace(with:allowed) }
       }
@@ -262,7 +284,7 @@ struct SessionsPanel<Notices: View>: View {
         actions: {
           HStack {
             RecordingSyncButton(sync:studio.sync)
-            Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
+            Button("Open CSV…") { CTOpenGraph() }.glassAction()
           }
         }
     } else {
@@ -299,8 +321,9 @@ struct SessionsPanel<Notices: View>: View {
   }
 
   var body: some View {
-    let rows = results
-    let allowed = eligible.intersection(rows.map(\.id))
+    let page = results
+    let rows = page.rows
+    let allowed = page.allowed
     let checked = selection.ids.intersection(allowed)
     let locked = studio.merging
     let surface = scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)
@@ -555,7 +578,7 @@ struct HistoryRow: View {
       Button {
         studio.showGraph(entry.id,title:title, timestamp:entry.timestamp)
       } label: { Image(systemName:"chart.xyaxis.line") }
-        .buttonStyle(.glass).help("View graph").accessibilityLabel("View graph").recordingControl()
+        .glassAction().help("View graph").accessibilityLabel("View graph").recordingControl()
         .disabled(entry.count == 0)
       Button("CSV") {
         Task {
@@ -565,7 +588,7 @@ struct HistoryRow: View {
           }
           catch { studio.issue = error.localizedDescription }
         }
-      }.recordingControl()
+      }.accessibilityLabel("Export " + title + " as CSV").help("Export recording as CSV").recordingControl()
       // Keep the native button footprint so ViewThatFits picks the same layout for every row.
       Button(role:.destructive,action:remove) { Image(systemName:"trash") }
         .help("Delete session").recordingControl(when:!active).disabled(active || studio.sync.busy).allowsHitTesting(!active)
@@ -660,8 +683,8 @@ private struct InlineRecordingName:View {
   @State private var selection:TextSelection?
   var body:some View {
     HStack(spacing:5) {
-      TextField("Recording name",text:$edit.text,selection:$selection,prompt:Text("Automatic title"))
-        .textFieldStyle(.roundedBorder).focused($focused)
+      TextField("Recording name",text:$edit.text,selection:$selection,prompt:Text("Automatic title").foregroundStyle(TileInk.secondary))
+        .recordingField().focused($focused).accessibilityLabel("Recording name")
         .onSubmit(save).onExitCommand(perform:cancel)
         .help("Clear the name to restore the automatic title.")
         .task(id:edit.id) {
@@ -1036,13 +1059,16 @@ struct LiveControls: View {
           HStack {
             settingLabel("Brightness",.brightness)
             Image(systemName:"sun.min").accessibilityHidden(true)
-            Slider(value:Binding(get:{ level },set:{ level = $0.rounded() }),in:10...100)
+            Slider(value:$level,in:10...100,step:1)
+              .tint(aqua)
+              .help("Adjust brightness from 10% to 100%, then choose Apply.")
+              .accessibilityHint("Choose Apply to update the cable.")
               .accessibilityLabel("Brightness").accessibilityValue("\(Int(level))%")
             Image(systemName:"sun.max").accessibilityHidden(true)
             Text("\(Int(level))%").foregroundStyle(aqua).bold().readingColumn(48)
-            Button("Apply") { apply(.brightness,Int(level)) }.disabled(current == Int(level) || !writable(.brightness))
-          }.disabled(!writable(.brightness)).onAppear { level = Double(max(10,current)) }
-            .onChange(of: current) { _, n in level = Double(max(10,n)) }
+            Button("Apply") { apply(.brightness,Int(level)) }.accessibilityLabel("Apply brightness").disabled(current == Int(level) || !writable(.brightness))
+          }.disabled(!writable(.brightness)).onAppear { level = Double(min(100,max(10,current))) }
+            .onChange(of: current) { _, n in level = Double(min(100,max(10,n))) }
           .frame(height:26)
         } else { LabeledContent("Brightness", value: "—").frame(height:26) }
         if shown(.lock) == 1, let page = shown(.page) {
@@ -1066,7 +1092,7 @@ struct LiveControls: View {
         }
         if shown(.lock) != nil { toggle("Interface lock", .lock) }
       }.disabled(studio.demo && !studio.controls.display)
-    }.padding(12).background(TileInk.raised,in:RoundedRectangle(cornerRadius:14))
+    }.padding(12).background(TileInk.raised,in:ConcentricRectangle(corners:.concentric(minimum:.fixed(10)),isUniform:true))
   }
   private var status:some View {
     let count = Property.settings.filter { writable($0) }.count
@@ -1157,7 +1183,7 @@ struct EnergySummary: View {
       Text(label).font(.headline).accessibilityAddTraits(.isHeader)
       content()
     }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
-      .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
+      .background(Color.primary.opacity(0.045),in:ConcentricRectangle(corners:.concentric(minimum:.fixed(10)),isUniform:true))
   }
 }
 
@@ -1282,7 +1308,13 @@ private struct ActivityMenu: View {
           }
         }
         Divider()
-        Button("Custom…",action:edit)
+        Button(action:edit) {
+          #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0)
+          LabeledContent("Custom…",value:option == .threshold ? "Enter watts" : "Enter seconds")
+          #else
+          Text("Custom…")
+          #endif
+        }
       } label: {
         Text(display(value)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
       }

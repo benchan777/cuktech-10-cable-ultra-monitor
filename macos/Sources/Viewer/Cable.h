@@ -48,7 +48,7 @@ static int cableNativeRow(KMGraph *g,int i) {
     return 1;
 }
 
-static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNumber) {
+static int readRecordingProgress(KMGraph *g,const void *bytes,size_t length,int *lineNumber,KMContinue proceed,void *context) {
     const char *names[]={"source","utc","out1_V","out1_A","out1_W","out2_V","out2_A","out2_W","total_W","input_V","input_A","input_W","elapsed_s","interval_status","out1_factor","out2_factor","out1_Wh","out2_Wh","out1_battery_pct","out2_battery_pct"};
     *lineNumber=0;
     if(!length||length>64*1024*1024||memchr(bytes,0,length))return 0;
@@ -61,6 +61,7 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
     int header=0,capacity=0;
     int64_t origin=0,previous=-1;
     while(p && *p){
+        if(proceed && (*lineNumber % 128)==0 && !proceed(context,p-buffer))goto bad;
         ++*lineNumber;
         char *cell=strsep(&p,"\n");
         if(strlen(cell)>1024)goto bad;
@@ -70,7 +71,7 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
             if(!cell)goto bad;
             v[j]=kmStrip(strsep(&cell,","));
             if(!header&&!j&&!strcasecmp(v[j],"Voltage(V)")){
-                kmFree(g);return kmRead(g,bytes,length,lineNumber);
+                kmFree(g);return kmReadProgress(g,bytes,length,lineNumber,proceed,context);
             }
             if(!header && strcasecmp(v[j],names[j]))goto bad;
         }
@@ -114,4 +115,8 @@ static int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNum
     cableProfile(g,0);kmReset(g);*lineNumber=0;return 1;
 bad:
     kmFree(g);return 0;
+}
+
+static inline int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNumber) {
+    return readRecordingProgress(g,bytes,length,lineNumber,NULL,NULL);
 }

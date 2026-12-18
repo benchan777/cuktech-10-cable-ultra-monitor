@@ -322,3 +322,30 @@ extension Session {
     return result
   }
 }
+
+// Cache just the last library projection. Live readings only change membership
+// when the selected output first delivers energy or the active UUID changes.
+final class RecordingResults {
+  struct Key: Equatable {
+    let query, order: String
+    let port: Int
+    let starred, unsynced: Bool
+    let active: UUID?
+    let activeMatches: Bool?
+    let protected: Set<UUID>
+    let names: [String:String]
+  }
+  struct Page {
+    let rows: [SessionHeader]
+    let allowed: Set<UUID>
+  }
+  private var previous: (Key, Page)?
+  func invalidate() { previous = nil }
+  func page(_ key: Key, build: () -> [SessionHeader]) -> Page {
+    if let previous, previous.0 == key { return previous.1 }
+    let rows = build()
+    let page = Page(rows:rows, allowed:Set(rows.lazy.map(\.id)).subtracting(key.protected))
+    previous = (key,page)
+    return page
+  }
+}

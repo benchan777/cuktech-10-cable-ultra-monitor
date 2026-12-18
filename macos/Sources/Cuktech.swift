@@ -152,7 +152,23 @@ struct Dashboard: View {
   @State private var settingsPosition = ScrollPosition(edge:.top)
   @State private var monitorPosition = ScrollPosition(edge:.top)
   @State private var compact = false
-  private var navigation:some View {
+  @ViewBuilder private var navigation:some View {
+    #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0)
+    if !compact {
+      Picker("Section",selection:$studio.page) {
+        ForEach(Page.allCases,id:\.self) { page in
+          Label(page.rawValue,systemImage:page.symbol).tag(page)
+        }
+      }
+      .pickerStyle(.tabs).labelsHidden().labelStyle(.titleAndIcon)
+      .accessibilityLabel("Section").fixedSize()
+      .help("Monitor ⌘1 · Recordings ⌘2 · Settings ⌘3")
+    } else { capsuleNavigation }
+    #else
+    capsuleNavigation
+    #endif
+  }
+  private var capsuleNavigation:some View {
     HStack(spacing:2) {
       ForEach(Page.allCases,id:\.self) { page in
         Button {

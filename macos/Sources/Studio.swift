@@ -20,8 +20,9 @@ final class Studio: ObservableObject {
   @Published var controls = Controls()
   @Published var profile: Controls?
   @Published var session = Session()
+  let libraryResults = RecordingResults()
   @Published var history = [SessionHeader]() {
-    didSet { historyOrder = nil; historyIDs = nil }
+    didSet { historyOrder = nil; historyIDs = nil; libraryResults.invalidate() }
   }
   private var historyOrder:(UUID,[SessionHeader])?
   private var historyIDs:Set<UUID>?
@@ -42,7 +43,7 @@ final class Studio: ObservableObject {
     return result
   }
   @Published var favorites = Set(UserDefaults.standard.stringArray(forKey:"library.stars") ?? []) {
-    didSet { UserDefaults.standard.set(Array(favorites),forKey:"library.stars") }
+    didSet { libraryResults.invalidate(); UserDefaults.standard.set(Array(favorites),forKey:"library.stars") }
   }
   func toggleFavorite(_ id:UUID) {
     if !favorites.insert(id.uuidString).inserted { favorites.remove(id.uuidString) }
@@ -59,6 +60,7 @@ final class Studio: ObservableObject {
   let recordingNames = RecordingNames(defaults:.standard)
   func renameRecording(_ id:UUID, to draft:String) {
     objectWillChange.send()
+    libraryResults.invalidate()
     recordingNames.set(draft,for:id)
     sync.renamed(id)
   }
@@ -250,10 +252,7 @@ final class Studio: ObservableObject {
   private func display(_ recording:Session, ticket:UInt, title:String, timestamp:String, following:Bool) {
     CTShowGraph(ticket,title,timestamp,following,recording.samples.count,{ index, values in
       recording.graphRow(index,values)
-    },{ url in
-      do { try recording.writeCSV(to:url,live:recording.isLive == true) }
-      catch { DispatchQueue.main.async { self.issue = error.localizedDescription } }
-    })
+    },csvWriter(recording,live:recording.isLive == true))
   }
 
   func showGraph(_ id:UUID, title:String, timestamp:String) {
@@ -280,16 +279,19 @@ final class Studio: ObservableObject {
       }
     }
   }
+  private func csvWriter(_ recording: Session,live: Bool) -> CTExport {
+    { url, progress in
+      do { try recording.writeCSV(to:url,live:live,progress:progress) }
+      catch is CancellationError { return }
+      catch { DispatchQueue.main.async { self.issue = error.localizedDescription } }
+    }
+  }
   func export(_ s: Session, live: Bool = false) {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.commaSeparatedText]
     panel.nameFieldStringValue = live ? "Cuktech-Power.csv" : "Cuktech-Demo.csv"
     if panel.runModal() == .OK, let url = panel.url {
-      DispatchQueue.global(qos:.userInitiated).async {
-        do { try s.writeCSV(to: url, live: live) } catch {
-        DispatchQueue.main.async { self.issue = error.localizedDescription }
-        }
-      }
+      CTWriteCSV(url,csvWriter(s,live:live))
     }
   }
 }

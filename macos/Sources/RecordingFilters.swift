@@ -59,7 +59,7 @@ struct RecordingFilters: NSViewRepresentable {
       let display = (value.order, value.port, value.pendingOnly, value.syncEnabled)
       if let lastDisplay, lastDisplay == display { return }
       lastDisplay = display
-      let filtered = value.port != 0 || value.pendingOnly
+      let filtered = value.port != 0 || (value.pendingOnly && value.syncEnabled)
       label.title = value.order
       label.image = NSImage(systemSymbolName:filtered ? "line.3.horizontal.decrease.circle.fill" : "arrow.up.arrow.down",
                             accessibilityDescription:nil)
@@ -67,7 +67,12 @@ struct RecordingFilters: NSViewRepresentable {
       button.invalidateIntrinsicContentSize()
       for item in sort.items { check(item,item.title == value.order) }
       for item in output.items { check(item,item.tag == value.port) }
-      check(pending,value.pendingOnly)
+      let selected = output.items.first { $0.tag == value.port }?.title ?? "Any output"
+      sort.supermenu?.item(withTitle:sort.title)?.subtitle = value.order
+      output.supermenu?.item(withTitle:output.title)?.subtitle = selected
+      button.setAccessibilityValue([value.order,selected,value.pendingOnly && value.syncEnabled ? "Unsynced only" : nil]
+        .compactMap { $0 }.joined(separator:", "))
+      check(pending,value.pendingOnly && value.syncEnabled)
       if pending.isEnabled != value.syncEnabled { pending.isEnabled = value.syncEnabled }
     }
 

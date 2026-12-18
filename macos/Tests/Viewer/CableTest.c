@@ -45,7 +45,21 @@ static void adaptiveRanges(void){
     assert(c.axis[0].high-c.axis[0].low>=4.2);
 }
 
+static int cancelParse(void *context,size_t offset){
+    *(size_t *)context=offset;
+    return offset==0;
+}
+static void checkCancel(const char *header,const char *format){
+    KMGraph g={0};int line=0;size_t offset=0;
+    char data[32768];size_t length=snprintf(data,sizeof(data),"%s",header);
+    for(int i=0;i<200;i++)length+=snprintf(data+length,sizeof(data)-length,format,i);
+    assert(!readRecordingProgress(&g,data,length,&line,cancelParse,&offset));
+    assert(offset>0 && line==128 && !g.text && !g.rows && !g.original && !g.cable);
+}
 int main(void){
+    checkCancel(HEADER,ROW "%d,regular,1,1,0,0,,\n");
+    checkCancel("Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n","1,1,1,1,1,1,%d\n");
+    puts("CSV cancellation releases partially parsed Cuktech and KM003C graphs.");
     adaptiveRanges();
     KMGraph g={0};int line;
     const char *csv=HEADER

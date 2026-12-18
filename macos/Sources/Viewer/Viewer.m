@@ -58,6 +58,87 @@ static void fill(NSRect r,CGFloat radius,NSColor *c) {
 #import "Cable.h"
 #import "GraphView.h"
 
+// Keep short transfers invisible. All AppKit work runs on the main queue.
+@interface CTCSVTransfer : NSObject
+@property(nonatomic,strong) NSProgress *progress;
+@property(nonatomic,strong) NSPanel *panel;
+@property(nonatomic,strong) NSProgressIndicator *bar;
+@property(nonatomic,strong) NSButton *cancelButton;
+@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic) BOOL finished;
+@end
+@implementation CTCSVTransfer
+- (instancetype)initWithTitle:(NSString *)title url:(NSURL *)url {
+    if((self=[super init])){
+        _progress=[NSProgress discreteProgressWithTotalUnitCount:-1];
+        _progress.cancellable=YES;
+        __weak CTCSVTransfer *weakSelf=self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            [weakSelf present:title file:url.lastPathComponent];
+        });
+    }
+    return self;
+}
+- (void)present:(NSString *)title file:(NSString *)name {
+    if(self.finished)return;
+    NSPanel *panel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,360,118)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    self.panel=panel;
+    panel.title=title;
+    panel.releasedWhenClosed=NO;
+    NSTextField *file=[NSTextField labelWithString:name];
+    file.frame=NSMakeRect(20,80,320,19);
+    file.lineBreakMode=NSLineBreakByTruncatingMiddle;
+    [panel.contentView addSubview:file];
+    self.bar=[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20,53,320,16)];
+    self.bar.maxValue=1;
+    [self.bar setAccessibilityLabel:title];
+    [panel.contentView addSubview:self.bar];
+    self.cancelButton=[NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
+    self.cancelButton.frame=NSMakeRect(242,10,104,32);
+    self.cancelButton.keyEquivalent=@"\033";
+    [panel.contentView addSubview:self.cancelButton];
+    [self refresh];
+    [panel center];
+    [panel makeKeyAndOrderFront:nil];
+    __weak CTCSVTransfer *weakSelf=self;
+    self.timer=[NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer){
+        [weakSelf refresh];
+    }];
+}
+- (void)refresh {
+    BOOL waiting=self.progress.totalUnitCount<=0;
+    self.bar.indeterminate=waiting;
+    if(waiting)[self.bar startAnimation:nil];
+    else self.bar.doubleValue=self.progress.fractionCompleted;
+    self.cancelButton.enabled=self.progress.cancellable && !self.progress.cancelled;
+}
+- (void)cancel:(id)sender {
+    if(!self.progress.cancellable)return;
+    [self.progress cancel];
+    self.cancelButton.enabled=NO;
+    self.panel.title=@"Cancelling…";
+}
+- (void)finish {
+    self.finished=YES;
+    [self.timer invalidate];
+    [self.panel close];
+}
+@end
+
+void CTWriteCSV(NSURL *url,CTExport writer) {
+    CTCSVTransfer *job=[[CTCSVTransfer alloc] initWithTitle:@"Exporting CSV" url:url];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        writer(url,job.progress);
+        dispatch_async(dispatch_get_main_queue(),^{ [job finish]; });
+    });
+}
+static int csvContinue(void *context,size_t offset){
+    NSProgress *progress=(__bridge NSProgress *)context;
+    progress.completedUnitCount=offset;
+    return !progress.cancelled;
+}
+
 // Each ticket owns one window and rejects delayed results after closing.
 @interface CTViewer:NSWindowController<NSWindowDelegate,NSToolbarDelegate>
 @property(nonatomic,copy) CTExport snapshot;
@@ -119,10 +200,7 @@ NSUInteger CTBeginGraph(NSString *key){
     panel.allowedContentTypes=@[UTTypeCommaSeparatedText];panel.nameFieldStringValue=@"Cuktech-Power.csv";
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
         if(response!=NSModalResponseOK)return;
-        NSURL *url=panel.URL;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-            data(url);
-        });
+        CTWriteCSV(panel.URL,data);
     }];
 }
 - (void)showGraph:(KMGraph)graph title:(NSString *)name timestamp:(NSString *)timestamp snapshot:(CTExport)data live:(BOOL)live {
@@ -162,16 +240,20 @@ static void loadRecording(NSString *name,NSURL *url){
     if(!ticket)return;
     CTViewer *viewer=windows[@(ticket)];
     NSUInteger generation=++viewer.generation;
+    CTCSVTransfer *job=[[CTCSVTransfer alloc] initWithTitle:@"Opening CSV" url:url];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
             BOOL scoped=[url startAccessingSecurityScopedResource];
             NSNumber *size=nil;[url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
             NSData *data=(size.unsignedLongLongValue<=64*1024*1024?[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil]:nil);
             __block KMGraph graph={0};int line=0;
-            BOOL ok=data && readRecording(&graph,data.bytes,data.length,&line);
+            job.progress.totalUnitCount=data.length;
+            BOOL ok=data && !job.progress.cancelled && readRecordingProgress(&graph,data.bytes,data.length,&line,csvContinue,(__bridge void *)job.progress);
             if(scoped)[url stopAccessingSecurityScopedResource];
             dispatch_async(dispatch_get_main_queue(),^{
+                [job finish];
                 if(generation!=viewer.generation){kmFree(&graph);return;}
+                if(job.progress.cancelled){kmFree(&graph);CTCancelGraph(ticket);return;}
                 if(ok){[viewer showGraph:graph title:name timestamp:nil snapshot:nil live:NO];return;}
                 CTCancelGraph(ticket);
                 NSAlert *alert=[NSAlert new];alert.messageText=@"Couldn’t open graph";

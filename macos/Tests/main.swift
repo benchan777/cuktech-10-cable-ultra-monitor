@@ -370,7 +370,35 @@ do {
   precondition(!FileManager.default.fileExists(atPath:previews.directory.path))
   let export = root.appendingPathComponent("power.csv")
   try Data("old".utf8).write(to:export)
-  try recording.writeCSV(to:export,live:true)
+  let cancelled = Progress.discreteProgress(totalUnitCount:1)
+  cancelled.cancel()
+  do {
+    try recording.writeCSV(to:export,live:true,progress:cancelled)
+    preconditionFailure("cancelled write committed")
+  } catch is CancellationError {}
+  let preservedCSV = try Data(contentsOf:export)
+  precondition(preservedCSV == Data("old".utf8))
+  let progress = Progress.discreteProgress(totalUnitCount:1)
+  try recording.writeCSV(to:export,live:true,progress:progress)
+  precondition(progress.isFinished && progress.completedUnitCount == recording.samples.count + 1)
+  print("PASS • cancelled CSV preserves destination and completed export reports all rows")
+
+  let results = RecordingResults()
+  func key(_ match:Bool,_ locked:Set<UUID>) -> RecordingResults.Key {
+    .init(query:"tablet",order:"Energy",port:1,starred:false,unsynced:false,active:headers[0].id,
+          activeMatches:match,protected:locked,names:[:])
+  }
+  let locked:Set<UUID> = [headers[0].id]
+  precondition(results.page(key(false,locked)) { [] }.rows.isEmpty)
+  let active = results.page(key(true,locked)) { headers }
+  precondition(active.rows.count == 1 && active.allowed.isEmpty)
+  for _ in 0..<100 {
+    _ = results.page(key(true,locked)) { fatalError("unnecessary re-sort") }
+  }
+  precondition(results.page(key(true,[])) { headers }.allowed == locked)
+  results.invalidate()
+  precondition(results.page(key(true,[])) { [] }.rows.isEmpty)
+  print("PASS • live updates reuse results and output, protection and history changes refresh membership")
   let streamed = try Data(contentsOf:export)
   precondition(streamed == Data(recording.exportCSV(live:true).utf8))
   var values = [Double](repeating:0,count:20)
