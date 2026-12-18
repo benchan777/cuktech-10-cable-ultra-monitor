@@ -147,12 +147,13 @@ struct SessionsPanel<Notices: View>: View {
     guard let edit = editor else { return }
     editor = nil
     guard studio.recordingIDs.contains(edit.id), let name = edit.change else { return }
-    studio.renameRecording(edit.id,to:name)
+    let automatic = studio.history.first { $0.id == edit.id }?.displayTitle(radio.names,current:radio.currentRecording)
+    studio.renameRecording(edit.id,to:name == automatic ? "" : name)
   }
   private func beginRename(_ entry:SessionHeader) {
     guard editor?.id != entry.id, !studio.merging else { return }
     finishRename()
-    let title = studio.recordingNames.name(entry.id) ?? entry.displayTitle(radio.names)
+    let title = studio.recordingNames.name(entry.id) ?? entry.displayTitle(radio.names,current:radio.currentRecording)
     editor = RecordingEditor(entry.id,title)
   }
   @State private var mergeIDs = Set<UUID>()
@@ -170,9 +171,12 @@ struct SessionsPanel<Notices: View>: View {
     let unsynced = pendingOnly && studio.sync.enabled
     let protected = studio.protectedIDs
     let matches = radio.currentRecording.map { port == 1 ? $0.oneWh > 0 : $0.twoWh > 0 }
-    let key = RecordingResults.Key(query:text,order:order,port:port,starred:starred,
+    var key = RecordingResults.Key(query:text,order:order,port:port,starred:starred,
       unsynced:unsynced,active:current,activeMatches:port == 0 ? nil : matches,
       protected:protected,names:text.isEmpty ? [:] : radio.names)
+    if !text.isEmpty, let current, let row = studio.history.first(where:{ $0.id == current }) {
+      key.activeTitle = row.displayTitle(radio.names,current:radio.currentRecording)
+    }
     // A sync can change ledger entries independently of the session headers.
     if unsynced && studio.sync.busy { studio.libraryResults.invalidate() }
     return studio.libraryResults.page(key) {
@@ -186,7 +190,7 @@ struct SessionsPanel<Notices: View>: View {
           let recorded = port == 1 ? row.oneWh > 0 : row.twoWh > 0
           guard (row.id == current ? matches ?? recorded : recorded) else { return false }
         }
-        return text.isEmpty || row.displayTitle(radio.names).localizedCaseInsensitiveContains(text)
+        return text.isEmpty || row.displayTitle(radio.names,current:radio.currentRecording).localizedCaseInsensitiveContains(text)
           || studio.title(row.id).localizedCaseInsensitiveContains(text)
           || row.timestamp.localizedCaseInsensitiveContains(text)
       }
@@ -600,7 +604,7 @@ struct HistoryRow: View {
   }
 
   var body: some View {
-    let automatic = entry.displayTitle(radio.names)
+    let automatic = entry.displayTitle(radio.names,current:radio.currentRecording)
     let custom = studio.recordingNames.name(entry.id)
     let title = custom ?? automatic
     let tooltip = custom != nil && title != automatic ? title + " · " + automatic : title
@@ -641,7 +645,7 @@ struct HistoryRow: View {
       }
       if !Task.isCancelled { livePreview=nil }
     }
-    .task(id:entry.revision) { await studio.refreshPreview(entry) }
+
     .transformAnchorPreference(key:RecordingHitRegions.self,value:.bounds) { regions, bounds in
       regions.append(.init(bounds:bounds,toggle:{ expanded.toggle() }))
     }
@@ -659,12 +663,6 @@ struct HistoryRow: View {
     .padding(.bottom,expanded ? 12 : 0) // Add to the list’s 8 pt spacing outside the hit area.
   }
 }
-extension SessionHeader {
-  func displayTitle(_ names:[String:String]) -> String {
-    (trimmedCopy == true ? "Trimmed · " : "") + (merged == true ? "Merged · " : "") + title(names)
-  }
-}
-
 // Keep typing local to the field, even when history is reordered or refreshed.
 final class RecordingEditor: ObservableObject {
   let id:UUID

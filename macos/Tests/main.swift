@@ -350,6 +350,15 @@ do {
   // Simulate a v1 header whose uniform selection missed the spike.
   let encoded = try PropertyListEncoder().encode(headers[0])
   var old = try PropertyListSerialization.propertyList(from:encoded,format:nil) as! [String:Any]
+  old.removeValue(forKey:"powerTitle")
+  let legacy = try PropertyListDecoder().decode(SessionHeader.self, from:
+    PropertyListSerialization.data(fromPropertyList:old,format:.binary,options:0))
+  let titleCache = PreviewCache(directory:root.appendingPathComponent("title-cache"))
+  let updated = try titleCache.refreshed(legacy) { recording }
+  precondition(updated.revision == legacy.revision && updated.powerTitle == "70 W charging session")
+  let reused = try titleCache.refreshed(legacy) { fatalError("legacy title decoded twice") }
+  precondition(reused.title([:]) == "iPad Mini A20 Pro")
+  try titleCache.clear()
   old.removeValue(forKey:"previewVersion")
   old["preview"] = []
   let data = try PropertyListSerialization.data(fromPropertyList:old,format:.binary,options:0)
@@ -737,4 +746,36 @@ do {
   joined.interrupted = true
   precondition([reading(0,5),reading(1,5),joined,reading(2,6)].previewBreaks.isEmpty)
   print("PASS • nine-hour preview distinguishes interruptions, downsampling and compressed joins")
+}
+
+
+do {
+  func generated(_ values: Double...) -> String {
+    var summary = RecordingPower()
+    for value in values { summary.accept(value) }
+    return summary.title
+  }
+  precondition(generated(.nan,.infinity) == "Cuktech session")
+  precondition(generated(0,0) == "Idle session")
+  precondition(generated(3.5,2) == "3.50 W charging session")
+  precondition(generated(9.999) == "10.00 W charging session")
+  precondition(generated(10) == "10 W charging session")
+  precondition(generated(26.5) == "27 W charging session")
+  precondition(generated(0.001) == "0.00 W charging session")
+  precondition(generated(-12.2,0) == "12 W session")
+  precondition(generated(-12.2,3) == "12 W charging session")
+  var session = Session()
+  session.isLive = true
+  let on = Port(volts:10,amps:3), off = Port(volts:0,amps:0)
+  let start = Date()
+  session.add(Sample(time:start,one:on,two:off))
+  session.add(Sample(time:start.addingTimeInterval(1),one:off,two:on))
+  session.add(Sample(time:start.addingTimeInterval(1),one:on,two:on))
+  let header = SessionHeader(session,bytes:0)
+  precondition(header.displayTitle([:]) == "30 W charging session")
+  session.add(Sample(time:start.addingTimeInterval(2),one:on,two:on))
+  precondition(header.displayTitle([:],current:session) == "60 W charging session")
+  let restored = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(session))
+  precondition(SessionHeader(restored,bytes:0).title([:]) == "60 W charging session")
+  print("PASS • synchronized peak titles, rounding, live updates and reload")
 }

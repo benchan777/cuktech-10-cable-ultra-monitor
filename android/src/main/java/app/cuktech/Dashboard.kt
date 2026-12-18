@@ -1190,10 +1190,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 IconButton({
                     val recording = m.segment
                     if (recording.rows.isNotEmpty()) {
-                        val name = m.recordingName(recording.id).ifBlank {
-                            recording.productLabels.joinToString(" + ") { m.alias(it) }.ifBlank { "Recording" }
-                        }
-                        val title = recordingTimeLabel(recording.rows.first().time) + " · " + name
+                        val title = m.graphTitle(recording)
                         host.viewSession(java.io.File(m.files, recording.id + ".bin"), title, recording)
                     }
                 }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Open recording graph") }

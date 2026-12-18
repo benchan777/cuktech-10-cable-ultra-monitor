@@ -121,6 +121,42 @@ private class Overview<T>(val gap: (T,T) -> Boolean, val mark: (T) -> T) {
     }
 }
 
+// Feed only accepted, synchronized output samples, before any preview reduction.
+internal class RecordingPower {
+    private var high = Double.NEGATIVE_INFINITY
+    private var low = Double.POSITIVE_INFINITY
+
+    fun snapshot() = RecordingPower().also { it.high = high; it.low = low }
+
+    fun accept(watts: Double) {
+        if (!watts.isFinite()) return
+        high = maxOf(high, watts)
+        low = minOf(low, watts)
+    }
+
+    fun title(): String {
+        if (!high.isFinite()) return "Cuktech session"
+        val magnitude = maxOf(kotlin.math.abs(low), kotlin.math.abs(high))
+        if (magnitude == 0.0) return "Idle session"
+        val value = java.math.BigDecimal.valueOf(magnitude)
+            .setScale(if (magnitude < 10) 2 else 0, java.math.RoundingMode.HALF_UP)
+        return value.toPlainString() + if (high > 0) " W charging session" else " W session"
+    }
+}
+
+internal data class RecordingTitle(
+    val labels: List<String>, val power: String, val demo: Boolean,
+    val merged: Boolean, val trimmed: Boolean
+) {
+    fun automatic(alias: (String) -> String): String {
+        val prefix = (if (trimmed) "Trimmed · " else "") + (if (merged) "Merged · " else "")
+        if (demo) return prefix + "Demo"
+        val devices = labels.sorted().map { alias(it).trim() }
+            .filter { it.isNotEmpty() && it != "Unidentified device" }
+        return prefix + devices.joinToString(" + ").ifEmpty { power }
+    }
+}
+
 class Recording(
     val demo: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
@@ -155,6 +191,8 @@ class Recording(
 
     // Product labels are used only for the saved session title.
     val productLabels = linkedSetOf<String>()
+    private var titlePower = RecordingPower()
+    internal fun titleInfo() = RecordingTitle(productLabels.toList(), titlePower.title(), demo, merged, trimmedCopy)
     val total
         get() = wh1 + wh2
 
@@ -198,6 +236,7 @@ class Recording(
                 }
             }
         }
+        titlePower.accept(r.w)
         r.id1?.let(productLabels::add)
         r.id2?.let(productLabels::add)
         if (r.one.w > 0 || r.two.w > 0) hasOutput = true
@@ -250,6 +289,8 @@ class Recording(
     // Elements are immutable, only the active deques need copying.
     fun snapshot() = Recording(demo, id, merged, trimmedCopy).also {
         it.rows.addAll(rows)
+        it.productLabels.addAll(productLabels)
+        it.titlePower = titlePower.snapshot()
         it.signals.addAll(signals)
     }
 

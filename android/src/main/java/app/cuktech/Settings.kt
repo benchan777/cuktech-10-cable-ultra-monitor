@@ -55,9 +55,15 @@ private fun RecordingLock(active: Boolean) {
 }
 
 @Composable
-private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: () -> Unit) {
+private fun RenameEditor(id: String, hint: String?, cancel: () -> Unit, saved: () -> Unit) {
     val m = model()
     val original = m.recordingName(id)
+    val fallback by produceState<String?>(null, id, hint == null, m.historyVersion, m.libraryMetadataVersion) {
+        if (hint == null) value = withContext(Dispatchers.IO) {
+            runCatching { m.previews.load(java.io.File(m.files, "$id.bin"), m::load).titleInfo.automatic(m::alias) }.getOrNull()
+        }
+    }
+    val automatic = hint ?: fallback
     var draft by rememberSaveable(id) { mutableStateOf(original) }
     androidx.activity.compose.BackHandler(onBack = cancel)
     OutlinedTextField(
@@ -65,7 +71,7 @@ private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: ()
         onValueChange = { draft = it },
         singleLine = true,
         label = { Text("Recording name") },
-        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text(automatic ?: "Enter a name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingText = { Text("Clear the name to restore the automatic title.") },
         modifier = full,
     )
@@ -73,7 +79,7 @@ private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: ()
         TextButton(cancel) { Text("Cancel") }
         Button(
             {
-                m.renameRecording(id, draft)
+                m.renameRecording(id, draft, automatic)
                 saved()
             },
             enabled = !m.merging && draft.trim() != original,
@@ -88,7 +94,7 @@ private class LibrarySummary(summary:CardSummary) {
     val wh1 = summary.wh1
     val wh2 = summary.wh2
     val total = summary.total
-    val productLabels = summary.productLabels
+    val titleInfo = summary.titleInfo
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -118,9 +124,9 @@ fun History(scroll: LazyListState) {
     }
     // Derive membership from observable filters and sync badges. A new live
     // sample only matters when a label changes or the selected port first delivers energy.
-    val liveLabels = if (query.isBlank()) emptyList() else m.segment.productLabels.toList()
+    val liveTitle = if (query.isBlank()) null else m.segment.titleInfo()
     val liveMatches = when (port) { 1 -> m.segment.wh1 > 0; 2 -> m.segment.wh2 > 0; else -> true }
-    val files by remember(locked, indexed, liveLabels, liveMatches, m.libraryMetadataVersion,
+    val files by remember(locked, indexed, liveTitle, liveMatches, m.libraryMetadataVersion,
         m.historyVersion, m.parts.toSet(), m.sealedSegments.toSet()) {
         derivedStateOf {
             if (!indexed && order == "Newest" && !favorites && !unsynced) library else {
@@ -128,8 +134,8 @@ fun History(scroll: LazyListState) {
                     val id = file.nameWithoutExtension
                     val row = index[id]
                     val live = id == locked
-                    val labels = if (live) liveLabels else row?.productLabels.orEmpty()
-                    val name = labels.joinToString(" + ") { m.alias(it) }.ifBlank { "Unidentified device" }
+                    val name = if (query.isBlank()) "" else
+                        (if (live) liveTitle else row?.titleInfo)?.automatic(m::alias).orEmpty()
                     (!favorites || m.pref("favorite.$id")) &&
                         (!unsynced || !m.sync.enabled || m.sync.badge(id,id==locked || id in m.parts)!="Synced") &&
                         (if (live) liveMatches else when (port) { 1 -> (row?.wh1 ?: 0.0)>0; 2 -> (row?.wh2 ?: 0.0)>0; else -> true }) &&
@@ -352,7 +358,7 @@ fun History(scroll: LazyListState) {
             if (editing)
                 RenameEditor(
                     selected.single(),
-                    "Enter a name",
+                    null,
                     { renameId = null },
                     { cancelSelection() },
                 )
@@ -406,19 +412,12 @@ fun History(scroll: LazyListState) {
                 val fallback = remember(file) { file.lastModified() }
                 val time = rec?.time ?: fallback
                 val timestamp = remember(time) { recordingTimeLabel(time) }
-                val custom = model().recordingName(id)
-                val automatic =
-                    (if (rec?.trimmedCopy == true) "Trimmed · " else "") +
-                        (if (rec?.merged == true) "Merged · " else "") +
-                        when {
-                            failed -> "Unable to read session"
-                            rec == null -> "Loading recording"
-                            rec.demo -> "Demo"
-                            else ->
-                                rec.productLabels
-                                    .joinToString(" + ") { m.alias(it) }
-                                    .ifBlank { "Unidentified device" }
-                        }
+                val custom = model().recordingName(id).trim()
+                val automatic = when {
+                    failed -> "Unable to read session"
+                    rec == null -> "Loading recording"
+                    else -> rec.titleInfo.automatic(m::alias)
+                }
                 val name = if (rec == null) automatic else custom.ifBlank { automatic }
                 val expanded = !selecting && open && rec != null
                 val surface = MaterialTheme.colorScheme.surfaceContainer

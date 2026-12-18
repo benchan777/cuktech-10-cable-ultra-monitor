@@ -243,8 +243,13 @@ class Monitor : Application() {
 
     fun recordingName(id: String) = text("recordingName.$id")
 
-    fun renameRecording(id: String, draft: String) {
-        val name = draft.trim()
+    internal fun graphTitle(recording: Recording): String {
+        val name = recordingName(recording.id).trim().ifEmpty { recording.titleInfo().automatic(::alias) }
+        return recording.rows.firstOrNull()?.let { recordingTimeLabel(it.time) + " · " + name } ?: name
+    }
+
+    fun renameRecording(id: String, draft: String, automatic: String? = null) {
+        val name = draft.trim().let { if (it == automatic) "" else it }
         val key = "recordingName.$id"
         if (name.isEmpty()) {
             prefs.edit().remove(key).apply()

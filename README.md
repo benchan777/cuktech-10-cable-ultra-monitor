@@ -15,6 +15,8 @@ Watch both charging ports live, record a full charge automatically and explore t
 
 Automatically record when either port starts charging and stop after both go idle. Adjust the threshold and timeout or record continuously. Rename active sessions, merge completed recordings or export CSV files.
 
+Recordings keep your custom names. Otherwise, Cuktech uses the device name or, for unidentified devices, the highest combined power measured at one instant (for example, **27 W charging session**). This also applies to older recordings. Clear a custom name to restore the automatic title.
+
 **macOS on the left, Android on the right.** Select a screenshot to enlarge it.
 
 <p align="center">

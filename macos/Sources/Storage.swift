@@ -90,6 +90,7 @@ struct SessionHeader: Codable, Identifiable {
   let count: Int
   let oneWh, twoWh: Double
   let devices: [String]
+  private(set) var powerTitle: String?
   private(set) var preview: [Sample]
   private(set) var previewVersion: Int?
   let bytes: Int
@@ -117,61 +118,76 @@ struct SessionHeader: Codable, Identifiable {
     twoWh = session.twoWh
     self.bytes = bytes
     devices = session.productLabels.sorted()
+    powerTitle = session.titlePower.title
     preview = session.powerPreview()
     previewVersion = 2
   }
 
   // Preserve the revision used by NAS sync. The derived preview lives outside the library.
-  mutating func restorePreview(_ points: [Sample]) {
-    guard previewVersion == nil, points.count <= 582 else { return }
-    preview = points
+  var needsRefresh: Bool {
+    previewVersion == nil || (isLive == true && powerTitle == nil)
+  }
+
+  mutating func restorePreview(_ points: [Sample], power: String) {
+    guard needsRefresh, points.count <= 582 else { return }
+    if previewVersion == nil { preview = points }
+    powerTitle = power
     previewVersion = 2
   }
 
   mutating func refreshPreview(from session: Session) {
-    guard previewVersion == nil, session.id == id, session.samples.count == count else { return }
-    preview = session.powerPreview()
-    previewVersion = 2
+    guard needsRefresh, session.id == id, session.samples.count == count else { return }
+    restorePreview(previewVersion == nil ? session.powerPreview() : preview, power:session.titlePower.title)
   }
 
-  func title(_ names:[String:String]) -> String {
+  func title(_ names:[String:String], current:Session? = nil) -> String {
     if isLive != true { return "Demo" }
-    return devices.isEmpty ? "Unidentified device" : devices.map {
-      let device = Accessory(raw:$0)
-      return names[device.code] ?? device.name
-    }.joined(separator:" + ")
+    let live = current.flatMap { $0.id == id ? $0 : nil }
+    let labels = (live?.productLabels.map { $0 } ?? devices).map { Accessory(raw:$0) }
+      .sorted { $0.code < $1.code }.map { device -> String in
+      return (names[device.code] ?? device.name).trimmingCharacters(in:.whitespacesAndNewlines)
+    }.filter { !$0.isEmpty && $0 != "Unidentified device" }
+    return labels.isEmpty ? (live?.titlePower.title ?? powerTitle ?? "Cuktech session") : labels.joined(separator:" + ")
+  }
+
+  func displayTitle(_ names:[String:String], current:Session? = nil) -> String {
+    (trimmedCopy == true ? "Trimmed · " : "") + (merged == true ? "Merged · " : "") + title(names,current:current)
   }
 }
 
 struct PreviewCache {
+  private struct Cached: Codable {
+    let points: [Sample]
+    let power: String
+  }
   let directory: URL
 
   private func key(_ header: SessionHeader) -> String {
-    "\(header.id)-\(header.revision)-v2.json"
+    "\(header.id)-\(header.revision)-v3.json"
   }
 
   func prune(keeping headers: [SessionHeader]) {
     let fm = FileManager.default
     guard let names = try? fm.contentsOfDirectory(atPath:directory.path) else { return }
-    let current = Set(headers.filter { $0.previewVersion == nil }.map(key))
-    for name in names where !current.contains(name) && name.hasSuffix("-v2.json") {
+    let current = Set(headers.filter { $0.needsRefresh }.map(key))
+    for name in names where !current.contains(name) && (name.hasSuffix("-v2.json") || name.hasSuffix("-v3.json")) {
       try? fm.removeItem(at:directory.appendingPathComponent(name))
     }
   }
 
   func refreshed(_ header: SessionHeader, load: () throws -> Session) throws -> SessionHeader {
     var result = header
-    guard header.previewVersion == nil else { return result }
+    guard header.needsRefresh else { return result }
     let file = directory.appendingPathComponent(key(header))
     if let data = try? Data(contentsOf:file),
-       let points = try? JSONDecoder().decode([Sample].self, from:data), points.count <= 582 {
-      result.restorePreview(points)
+       let cached = try? JSONDecoder().decode(Cached.self, from:data), cached.points.count <= 582 {
+      result.restorePreview(cached.points, power:cached.power)
       return result
     }
     result.refreshPreview(from:try load())
-    if result.previewVersion != nil {
+    if !result.needsRefresh, let power = result.powerTitle {
       try? FileManager.default.createDirectory(at:directory, withIntermediateDirectories:true)
-      try? JSONEncoder().encode(result.preview).write(to:file, options:.atomic)
+      try? JSONEncoder().encode(Cached(points:header.previewVersion == nil ? result.preview : [], power:power)).write(to:file, options:.atomic)
     }
     return result
   }
@@ -334,6 +350,7 @@ final class RecordingResults {
     let activeMatches: Bool?
     let protected: Set<UUID>
     let names: [String:String]
+    var activeTitle: String? = nil
   }
   struct Page {
     let rows: [SessionHeader]

@@ -521,6 +521,32 @@ class UiTest {
     }
 
     @Test
+    fun searchMatchesPeakAndCustomNameIndependently() {
+        val m = ui.activity.m
+        val id = m.segment.id
+        ui.runOnIdle {
+            val port = Port(5.0, 1.0)
+            m.segment.add(Row(1700000000000L, 0L, port, port, null))
+            Assert.assertTrue(m.save())
+            m.segment = Recording()
+            m.renameRecording(id, "Travel kit")
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        ui.onNodeWithContentDescription("Search and filter recordings").performClick()
+        val field = ui.onNode(hasSetTextAction())
+        field.performTextReplacement("unrelated")
+        ui.waitUntil(10000) { ui.onAllNodesWithText("No matching recordings").fetchSemanticsNodes().isNotEmpty() }
+        field.performTextReplacement("10 W charging")
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Travel kit").fetchSemanticsNodes().isNotEmpty() }
+        field.performTextReplacement("travel")
+        ui.onNodeWithText("Travel kit").assertExists()
+        ui.runOnIdle { m.renameRecording(id, "") }
+        ui.waitUntil(10000) { ui.onAllNodesWithText("No matching recordings").fetchSemanticsNodes().isNotEmpty() }
+        field.performTextReplacement("")
+        ui.waitUntil(10000) { ui.onAllNodesWithText("10 W charging session").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun favouriteFilterRespondsToMetadataAndClear() {
         val m = ui.activity.m
         val id = m.segment.id

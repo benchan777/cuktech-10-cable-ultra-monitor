@@ -13,6 +13,43 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RecordingTest {
+    @Test fun automaticTitlesUseAcceptedCombinedPeaks() {
+        fun title(vararg values: Double) = RecordingPower().apply { values.forEach(::accept) }.title()
+        assertEquals("Cuktech session", title(Double.NaN, Double.POSITIVE_INFINITY))
+        assertEquals("Idle session", title(0.0))
+        assertEquals("3.50 W charging session", title(3.5))
+        assertEquals("10.00 W charging session", title(9.999))
+        assertEquals("27 W charging session", title(26.5))
+        assertEquals("0.00 W charging session", title(0.001))
+        assertEquals("12 W session", title(-12.2, 0.0))
+        assertEquals("12 W charging session", title(-12.2, 3.0))
+        val off = Port(0.0, 0.0)
+        val on = Port(10.0, 3.0)
+        val rec = Recording()
+        rec.add(Row(0,0,on,off,null))
+        rec.add(Row(1000,1000,off,on,null))
+        rec.add(Row(1000,1000,on,on,null))
+        assertEquals("30 W charging session", rec.titleInfo().automatic(m::alias))
+        rec.add(Row(2000,2000,on,on,null))
+        val automatic = "60 W charging session"
+        assertEquals(automatic, rec.snapshot().titleInfo().automatic(m::alias))
+        val file = File(m.files, rec.id + ".bin")
+        DataOutputStream(file.outputStream()).use { rec.write(it) }
+        val old = file.readBytes()
+        val cached = File(m.cacheDir, "recording-previews-v1/${file.name}-${file.length()}-${file.lastModified()}")
+        cached.parentFile!!.mkdirs()
+        cached.writeBytes(ByteArray(50))
+        assertEquals(automatic, PreviewCache(m.cacheDir).load(file, m::load).titleInfo.automatic(m::alias))
+        assertArrayEquals(old, file.readBytes())
+        m.renameRecording(rec.id, "  Travel  ")
+        assertTrue(m.graphTitle(m.load(file)).endsWith(" · Travel"))
+        m.renameRecording(rec.id, automatic, automatic)
+        assertEquals("", m.recordingName(rec.id))
+        assertTrue(m.graphTitle(rec).endsWith(automatic))
+        rec.add(Row(3000,3000,on,on,null,id1="291A:110A"))
+        assertEquals("Anker Prime 26K 300W",rec.titleInfo().automatic(m::alias))
+    }
+
     @Test
     fun previewCacheCanRebuildWithoutTouchingRecordings() {
         val rec = Recording().apply { add(row(0)); add(row(1)) }

@@ -93,6 +93,33 @@ class RecordingSyncTest {
         assertTrue(File(app.files, "$keep.bin").exists())
     }
 
+    @Test fun generatedNamesStayLocalAndRemoteClearRestoresPeak() {
+        val first = record()
+        val second = record()
+        val a = library()
+        val b = library("second")
+        val file = File(app.files, "$first.bin")
+        val original = file.readBytes()
+        val title = "23 W charging session"
+        assertTrue(app.graphTitle(app.load(file)).endsWith(title))
+        assertTrue(app.graphTitle(app.load(File(app.files, "$second.bin"))).endsWith(title))
+        a.run(remote)
+        assertEquals(2, remote.writes)
+        assertFalse(remote.names().any { it.endsWith(".name") })
+        app.renameRecording(first, "Travel")
+        a.rename(first)
+        a.run(remote)
+        b.run(remote)
+        app.renameRecording(first, "")
+        b.rename(first)
+        b.run(remote)
+        app.renameRecording(first, "Travel")
+        a.run(remote)
+        assertEquals("", app.recordingName(first))
+        assertTrue(app.graphTitle(app.load(file)).endsWith(title))
+        assertArrayEquals(original, file.readBytes())
+    }
+
     @Test fun chronologicalOrderingAndOverview() {
         val first = record()
         val second = record()

@@ -224,6 +224,36 @@ struct SampleBuffer<Element:Codable>: RandomAccessCollection, Encodable {
   }
 }
 
+// Accumulate the synchronized outputs at the same acceptance boundary as Wh.
+struct RecordingPower {
+  private var high = -Double.infinity
+  private var low = Double.infinity
+  mutating func accept(_ watts: Double) {
+    guard watts.isFinite else { return }
+    high = max(high, watts)
+    low = min(low, watts)
+  }
+  var title: String {
+    guard high.isFinite else { return "Cuktech session" }
+    let magnitude = max(abs(high), abs(low))
+    guard magnitude > 0 else { return "Idle session" }
+    let digits = magnitude < 10 ? 2 : 0
+    // Start with the shortest decimal representation, like BigDecimal.valueOf on Android.
+    let locale = Locale(identifier:"en_US_POSIX")
+    guard var decimal = Decimal(string:String(magnitude), locale:locale) else { return "Cuktech session" }
+    var rounded = Decimal()
+    NSDecimalRound(&rounded, &decimal, digits, .plain)
+    var value = NSDecimalString(&rounded, locale)
+    if digits == 2 {
+      if !value.contains(".") { value += "." }
+      if let point = value.firstIndex(of:".") {
+        value += String(repeating:"0", count:max(0,3 - value.distance(from:point,to:value.endIndex)))
+      }
+    }
+    return value + (high > 0 ? " W charging session" : " W session")
+  }
+}
+
 struct Session: Codable, Identifiable {
   var id = UUID()
   var samples: SampleBuffer<Sample>
@@ -249,6 +279,7 @@ struct Session: Codable, Identifiable {
   var gaps = 0, shortGaps = 0, skipped = 0.0
   // Product labels are used only for session titles.
   var productLabels = Set<String>()
+  private(set) var titlePower = RecordingPower()
   var coverage: Double? { duration > 0 ? 100 * covered / duration : nil }
   var loss: Double? { paired > 0 ? inputWh - pairedOutput : nil }
   var efficiency: Double? { inputWh > 0 ? 100 * pairedOutput / inputWh : nil }
@@ -294,6 +325,7 @@ struct Session: Codable, Identifiable {
         } else { skipped += dt }
       }
     }
+    titlePower.accept(s.total)
     if let id = s.device1 { productLabels.insert(id) }
     if let id = s.device2 { productLabels.insert(id) }
     sampleCount += 1

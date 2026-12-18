@@ -87,6 +87,12 @@ final class Studio: ObservableObject {
         self.previews.prune(keeping:headers)
         DispatchQueue.main.async {
           self.history = headers
+          // Include offscreen recordings in search. Yield the storage queue between files.
+          Task { @MainActor in
+            for entry in headers where entry.needsRefresh {
+              await self.refreshPreview(entry)
+            }
+          }
           self.ready = true
           completion()
           let defaults=UserDefaults.standard
@@ -227,13 +233,13 @@ final class Studio: ObservableObject {
   }
 
   @MainActor func refreshPreview(_ entry: SessionHeader) async {
-    guard entry.previewVersion == nil, !Task.isCancelled else { return }
+    guard entry.needsRefresh, !Task.isCancelled else { return }
     let updated: SessionHeader? = await withCheckedContinuation { continuation in
       io.async { [store, previews] in
         continuation.resume(returning:try? previews.refreshed(entry) { try store.load(entry.id) })
       }
     }
-    guard let updated, updated.previewVersion != nil,
+    guard let updated, !updated.needsRefresh,
           let index = history.firstIndex(where:{ $0.id == entry.id && $0.revision == entry.revision })
     else { return }
     history[index] = updated
@@ -250,7 +256,10 @@ final class Studio: ObservableObject {
   }
 
   private func display(_ recording:Session, ticket:UInt, title:String, timestamp:String, following:Bool) {
-    CTShowGraph(ticket,title,timestamp,following,recording.samples.count,{ index, values in
+    let resolved = history.first(where: { $0.id == recording.id }).map {
+      recordingNames.name($0.id) ?? $0.displayTitle(radio?.names ?? [:],current:recording)
+    } ?? title
+    CTShowGraph(ticket,resolved,timestamp,following,recording.samples.count,{ index, values in
       recording.graphRow(index,values)
     },csvWriter(recording,live:recording.isLive == true))
   }

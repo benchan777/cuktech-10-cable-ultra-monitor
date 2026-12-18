@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
                                             if (m.segment.rows.size > (shown.recording?.rows?.size ?: 0)) {
                                                 val copy = m.segment.snapshot()
                                                 shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                                    GraphModel.Snapshot(openRecording(copy, graph.views.first().name),copy)
+                                                    GraphModel.Snapshot(openRecording(copy, m.graphTitle(copy)),copy)
                                                 }
                                                 graphs.refreshed = shown
                                             }
@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
                                         val final = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                             runCatching {
                                                 val copy = m.load(java.io.File(m.files,"$id.bin"))
-                                                GraphModel.Snapshot(openRecording(copy, graph.views.first().name),copy)
+                                                GraphModel.Snapshot(openRecording(copy, m.graphTitle(copy)),copy)
                                             }.getOrNull()
                                         }
                                         if (final != null && final.views.first().rows.size >= shown.views.first().rows.size) shown = final

@@ -60,13 +60,12 @@ internal fun powerPreview(rows: List<Row>): List<PreviewPoint> {
 }
 
 internal class CardSummary(
-    val time: Long?, val samples: Int, val demo: Boolean, val merged: Boolean,
-    val trimmedCopy: Boolean, val wh1: Double, val wh2: Double, val seconds: Double,
-    val productLabels: List<String>, val points: List<PreviewPoint>
+    val time: Long?, val samples: Int,
+    val wh1: Double, val wh2: Double, val seconds: Double,
+    val titleInfo: RecordingTitle, val points: List<PreviewPoint>
 ) {
     val total get() = wh1 + wh2
-    constructor(r: Recording) : this(r.rows.firstOrNull()?.time, r.rows.size, r.demo,
-        r.merged, r.trimmedCopy, r.wh1, r.wh2, r.seconds, r.productLabels.toList(), powerPreview(r.rows))
+    constructor(r: Recording) : this(r.rows.firstOrNull()?.time, r.rows.size, r.wh1, r.wh2, r.seconds, r.titleInfo(), powerPreview(r.rows))
 }
 
 // All disk access runs on IO. A cache miss never changes the source recording.
@@ -100,10 +99,16 @@ internal class PreviewCache(root: File) {
         val disk = runCatching {
             DataInputStream(target.inputStream().buffered()).use {
                 with(it) {
+                    require(readInt() == 2) // Older previews lack full-resolution title data.
                     val time = readLong().takeUnless { it == Long.MIN_VALUE }
-                    val result = CardSummary(time, readInt(), readBoolean(), readBoolean(), readBoolean(),
+                    val count = readInt()
+                    val demo = readBoolean()
+                    val merged = readBoolean()
+                    val trimmed = readBoolean()
+                    val result = CardSummary(time, count,
                         readDouble(), readDouble(), readDouble(),
-                        List(readInt().also { require(it in 0..2048) }) { readUTF() },
+                        RecordingTitle(List(readInt().also { require(it in 0..2048) }) { readUTF() },
+                            readUTF(), demo, merged, trimmed),
                         List(readInt().also { require(it in 0..582) }) {
                             PreviewPoint(readFloat(), readFloat(), readFloat(), readBoolean())
                         })
@@ -122,16 +127,18 @@ internal class PreviewCache(root: File) {
                 directory.mkdirs()
                 DataOutputStream(target.outputStream().buffered()).use {
                     with(it) {
+                        writeInt(2)
                         writeLong(summary.time ?: Long.MIN_VALUE)
                         writeInt(summary.samples)
-                        writeBoolean(summary.demo)
-                        writeBoolean(summary.merged)
-                        writeBoolean(summary.trimmedCopy)
+                        writeBoolean(summary.titleInfo.demo)
+                        writeBoolean(summary.titleInfo.merged)
+                        writeBoolean(summary.titleInfo.trimmed)
                         writeDouble(summary.wh1)
                         writeDouble(summary.wh2)
                         writeDouble(summary.seconds)
-                        writeInt(summary.productLabels.size)
-                        summary.productLabels.forEach(::writeUTF)
+                        writeInt(summary.titleInfo.labels.size)
+                        summary.titleInfo.labels.forEach(::writeUTF)
+                        writeUTF(summary.titleInfo.power)
                         writeInt(summary.points.size)
                         summary.points.forEach { p ->
                             writeFloat(p.x); writeFloat(p.one); writeFloat(p.two); writeBoolean(p.gap)
