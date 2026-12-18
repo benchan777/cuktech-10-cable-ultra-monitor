@@ -1,5 +1,11 @@
 # macOS release archive
 
+## 0.26.43
+
+- Unidentified devices now get recording titles such as **27 W charging session**. The title uses the highest combined output measured at one instant, including brief peaks.
+- Existing recordings pick up automatic titles as the library loads. Custom names and recognized devices keep priority. Files, timestamps and sync identifiers stay unchanged.
+- Search by custom or automatic title. Clear a custom name to restore automatic naming across synced devices.
+
 ## 0.26.42
 
 - See gaps directly in recording previews and use the clearer 0–5 W idle power scale. Session efficiency stays blank (—%) until input energy is measurable at the displayed precision.
