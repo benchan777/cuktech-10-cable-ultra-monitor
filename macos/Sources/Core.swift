@@ -252,6 +252,8 @@ struct Session: Codable, Identifiable {
   var coverage: Double? { duration > 0 ? 100 * covered / duration : nil }
   var loss: Double? { paired > 0 ? inputWh - pairedOutput : nil }
   var efficiency: Double? { inputWh > 0 ? 100 * pairedOutput / inputWh : nil }
+  // Don't show a ratio against an input that displays as 0.000 Wh.
+  var displayEfficiency: Double? { inputWh >= 0.0005 ? efficiency : nil }
   var stats: String {
     guard intervals > 0 else { return "Waiting for two readings" }
     return String(format:"%d samples  ·  Avg %.3f s  ·  Min %.3f s  ·  Max %.3f s",sampleCount,duration/Double(intervals),minInterval,maxInterval)
@@ -709,6 +711,9 @@ struct GraphWindow {
       let upper = peak >= 5 ? PlotScale.ceiling(peak) : max(minScale,ceil(peak*1.06/scale)*scale)
       bounds = 0...upper
     }
+  }
+  func displayBounds(waiting: Bool) -> ClosedRange<Double> {
+    waiting && kind == .power ? 0...max(5, bounds.upperBound) : bounds
   }
   func nearest(_ time:Date) -> GraphRow? {
     guard let row = rows.min(by:{abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time))}),

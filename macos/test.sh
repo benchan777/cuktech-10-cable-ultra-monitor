@@ -1,6 +1,10 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+if [[ $(uname) == Darwin ]]; then
+    SDKROOT=$(xcrun --sdk macosx27.0 --show-sdk-path)
+    export SDKROOT
+fi
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/checks" "$tmp/link" "$tmp/Radio.swift" "$tmp/crypto.o"; rmdir "$tmp"' EXIT
 swiftc -frontend -parse Sources/*.swift Tests/RecordingFilterChecks.swift

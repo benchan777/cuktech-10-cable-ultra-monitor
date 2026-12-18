@@ -27,7 +27,7 @@ for _ in range(u('<I',f,16)[0]):
  if c in (12,0x80000018):deps.append(f[i+u('<I',f,i+8)[0]:i+n].split(b'\0')[0].decode())
  i+=n
 
-assert versions==[(1,(27<<16)+513,(26<<16)+256)]
+assert versions==[(1,(27<<16)+513,(27<<16))]
 assert all('SwiftUICore.framework' not in d and d.startswith(('/System/Library/','/usr/lib/','@rpath/libswift')) for d in deps)
 s=f[off:]
 blobs={}

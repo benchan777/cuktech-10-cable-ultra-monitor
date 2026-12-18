@@ -706,3 +706,35 @@ do {
   precondition(RecordingClick.accepts(CGPoint(x:350,y:24),count:2,modified:false,controls:[field]))
   print("PASS • inline name normalization, automatic title restoration and editor click exclusion")
 }
+
+do {
+  var idle = Session()
+  let zero = Port(volts:0,amps:0)
+  func reading(_ second:Double, _ watts:Double) -> Sample {
+    Sample(time:Date(timeIntervalSince1970:second),one:Port(volts:1,amps:watts),two:zero)
+  }
+  idle.add(reading(0,0))
+  let plot = GraphWindow(idle,.power,seconds:60)
+  precondition(plot.displayBounds(waiting:true) == 0...5)
+  precondition(plot.displayBounds(waiting:false) == plot.bounds)
+  let energy = GraphWindow(idle,.energy,seconds:60)
+  precondition(energy.displayBounds(waiting:true) == energy.bounds)
+  idle.add(reading(1,32))
+  precondition(GraphWindow(idle,.power,seconds:60).displayBounds(waiting:true).upperBound >= 32)
+  idle.inputWh = 0.0004
+  precondition(idle.displayEfficiency == nil && idle.efficiency == 0)
+  idle.inputWh = 0.001
+  precondition(idle.displayEfficiency == 0)
+  print("PASS • waiting scale preserves peaks and efficiency respects displayed input precision")
+
+  var sparse = Session()
+  for i in [0,1,32400,32401] { sparse.add(reading(Double(i),5)) }
+  let gaps = sparse.powerPreview().previewBreaks
+  precondition(gaps.count == 1 && gaps[0].lowerBound > 0 && gaps[0].upperBound < 1)
+  precondition(gaps[0].upperBound - gaps[0].lowerBound > 0.99)
+  precondition([reading(0,5),reading(32401,5)].previewBreaks.isEmpty)
+  var joined = reading(1,6)
+  joined.interrupted = true
+  precondition([reading(0,5),reading(1,5),joined,reading(2,6)].previewBreaks.isEmpty)
+  print("PASS • nine-hour preview distinguishes interruptions, downsampling and compressed joins")
+}

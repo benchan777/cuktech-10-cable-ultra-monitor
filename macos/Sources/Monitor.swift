@@ -112,11 +112,7 @@ private struct GlassAction:ViewModifier {
 extension View {
   func glassAction() -> some View { modifier(GlassAction()) }
   @ViewBuilder func recordingField(search:Bool = false) -> some View {
-    #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0)
     self.textFieldStyle(.roundedBorder).textInputBorderShape(search ? .capsule : .roundedRectangle)
-    #else
-    self.textFieldStyle(.roundedBorder)
-    #endif
   }
   func card(tint:Color = .clear, verticalPadding:CGFloat = 18) -> some View {
     modifier(CardSurface(tint:tint,verticalPadding:verticalPadding))
@@ -204,6 +200,18 @@ struct Sparkline:View {
       let span = end.interval(after:start)
       guard span.isFinite, span > 0 else { return }
       let peak = samples.reduce(0.01) { max($0, $1.one.watts, $1.two.watts) }
+      // Mark the empty span without drawing a trace across missing data.
+      for gap in samples.previewBreaks {
+        let width = (gap.upperBound-gap.lowerBound)*size.width
+        guard width >= 4 else { continue }
+        let x = gap.lowerBound*size.width
+        let band = CGRect(x:x,y:1,width:width,height:size.height-2)
+        context.fill(Path(roundedRect:band,cornerRadius:3),with:.color(.secondary.opacity(0.14)))
+        if width >= 32 {
+          let text = Text("Gap").font(.caption2).foregroundColor(.secondary)
+          context.draw(text,at:CGPoint(x:band.midX,y:band.midY))
+        }
+      }
       for first in [true,false] {
         var line = Path()
         for (i,s) in samples.enumerated() {
@@ -294,7 +302,7 @@ struct RecordingIndicator: View {
     HStack(spacing:6) {
       Circle().frame(width:7,height:7).accessibilityHidden(true)
       Text(status)
-    }.font(.body).foregroundStyle(active ? Ink.efficiency : Color.secondary)
+    }.font(.body).foregroundStyle(active ? Ink.efficiency : Color.primary.opacity(0.82))
   }
 }
 
@@ -361,9 +369,10 @@ struct Curve:View {
         if !history { CollapseMonitorCard(title:"Live graph",expanded:$expanded) }
         Picker("Measurement",selection:$kind) {
           ForEach(GraphKind.allCases,id:\.self) { option in
-            Text(option.rawValue + " (" + option.unit + ")").tag(option)
+            let name = option == .energy ? "Energy" : option == .signal ? "Signal" : option.rawValue
+            Text(name + " (" + option.unit + ")").tag(option)
           }
-        }.pickerStyle(.menu).labelsHidden().fixedSize()
+        }.pickerStyle(.menu).labelsHidden().frame(width:140)
           .accessibilityLabel("Graph measurement").accessibilityValue(kind.rawValue + " in " + kind.unit)
           .help("Choose a measurement").recordingControl()
         if kind != .signal {
@@ -402,7 +411,8 @@ struct Curve:View {
       }
       if visible {
       let plot = pinned.map { ($0.0,$0.1,$0.2) } ?? cache.get(session,kind,seconds)
-      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history,plotHeight:plotHeight,fixed:pinned?.3) { time in
+      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history,
+                      waiting:!history && !studio.demo && !radio.recordingActive && pinned == nil,plotHeight:plotHeight,fixed:pinned?.3) { time in
         pinned = (plot.0,plot.1,plot.2,time)
       }.equatable()
         .id(kind)
@@ -426,9 +436,10 @@ struct Curve:View {
 struct MeasurementPlot:View,Equatable {
   let key:PlotKey
   let rendered:[GraphRow]
-  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.plotHeight == rhs.plotHeight && lhs.history == rhs.history && lhs.fixed == rhs.fixed }
+  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.waiting == rhs.waiting && lhs.plotHeight == rhs.plotHeight && lhs.history == rhs.history && lhs.fixed == rhs.fixed }
   let window:GraphWindow
   let history:Bool
+  let waiting:Bool
   let plotHeight: CGFloat
   let fixed:Date?
   let pin:(Date)->Void
@@ -460,7 +471,7 @@ struct MeasurementPlot:View,Equatable {
           PointMark(x:.value("Time",focus.time),y:.value(kind.unit,second)).foregroundStyle(gold)
         }
       }
-    }.chartYScale(domain:window.bounds).chartXScale(domain:window.start...window.end)
+    }.chartYScale(domain:window.displayBounds(waiting:waiting)).chartXScale(domain:window.start...window.end)
     .chartYAxis {
       AxisMarks(position:.leading,values:.automatic(desiredCount:5)) { mark in
         AxisGridLine(stroke:StrokeStyle(dash:[3,4])).foregroundStyle(Color.primary.opacity(contrast == .increased ? 0.5 : 0.14))

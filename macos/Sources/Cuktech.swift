@@ -152,23 +152,7 @@ struct Dashboard: View {
   @State private var settingsPosition = ScrollPosition(edge:.top)
   @State private var monitorPosition = ScrollPosition(edge:.top)
   @State private var compact = false
-  @ViewBuilder private var navigation:some View {
-    #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0)
-    if !compact {
-      Picker("Section",selection:$studio.page) {
-        ForEach(Page.allCases,id:\.self) { page in
-          Label(page.rawValue,systemImage:page.symbol).tag(page)
-        }
-      }
-      .pickerStyle(.tabs).labelsHidden().labelStyle(.titleAndIcon)
-      .accessibilityLabel("Section").fixedSize()
-      .help("Monitor ⌘1 · Recordings ⌘2 · Settings ⌘3")
-    } else { capsuleNavigation }
-    #else
-    capsuleNavigation
-    #endif
-  }
-  private var capsuleNavigation:some View {
+  private var navigation:some View {
     HStack(spacing:2) {
       ForEach(Page.allCases,id:\.self) { page in
         Button {
@@ -270,7 +254,7 @@ struct Dashboard: View {
           HStack(spacing:6) {
             Image(nsImage: NSApplication.shared.applicationIconImage).resizable().scaledToFit().frame(width:26,height:26)
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.41").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.42").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

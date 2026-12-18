@@ -349,3 +349,20 @@ final class RecordingResults {
     return page
   }
 }
+
+// Only the stored interruption flag denotes a break. Decimation alone can
+// leave consecutive preview points many minutes apart.
+extension Array where Element == Sample {
+  var previewBreaks: [Range<Double>] {
+    guard let start = first, let end = last else { return [] }
+    let span = end.interval(after:start)
+    guard span.isFinite, span > 0 else { return [] }
+    return zip(self,dropFirst()).compactMap { before, after in
+      guard after.interrupted == true else { return nil }
+      let left = before.interval(after:start) / span
+      let right = after.interval(after:start) / span
+      guard left >= 0, right <= 1, right > left else { return nil }
+      return left..<right
+    }
+  }
+}

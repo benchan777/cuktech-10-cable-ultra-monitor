@@ -556,15 +556,18 @@ struct HistoryRow: View {
         }
       }.frame(width:sampleStart + sampleWidth,alignment:.leading)
         .frame(maxWidth:.infinity,alignment:.leading)
+      let preview = current == nil ? entry.preview : livePreview ?? entry.preview
+      let interrupted = preview.contains { $0.interrupted == true }
       Button {
         if NSEvent.modifierFlags.contains(.shift) { if !active { selected.toggle() } }
         else { studio.showGraph(entry.id,title:title,timestamp:entry.timestamp) }
       } label: {
-        Sparkline(samples:current == nil ? entry.preview : livePreview ?? entry.preview)
+        Sparkline(samples:preview)
           .frame(width:previewWidth,height:34).contentShape(Rectangle())
           .background(aqua.opacity(hovering ? 0.12 : 0),in:RoundedRectangle(cornerRadius:6))
       }.buttonStyle(.plain).recordingControl().disabled(entry.count==0)
-        .help("Open recording graph").accessibilityLabel("Open graph for " + title)
+        .help(interrupted ? "This recording has interruptions. Shading marks gaps between preview segments. Click to open the graph." : "Open recording graph")
+        .accessibilityLabel("Open graph for " + title + (interrupted ? ", contains interruptions" : ""))
         .onHover { inside in
           hovering=inside
           if inside { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
@@ -764,7 +767,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.41"
+    case "About": return "0.26.42"
     default: return "Connection log and checks"
     }
   }
@@ -820,7 +823,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.41")
+        LabeledContent("Cuktech for macOS",value:"0.26.42")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -847,7 +850,7 @@ struct PreferencesPanel: View {
             "MiBeacon",
             value: "v\(b.version) · \(b.auth) · " + (b.registered ? "Registered" : "Unregistered"))
         }
-        }.padding(.top,8)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)
       } label: { LabeledContent("Cable information",value:"C2C615U") }
       Divider()
       HStack {
@@ -1156,7 +1159,7 @@ struct EnergySummary: View {
         HStack {
           item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh", Ink.input)
           item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
-          item("Session efficiency",number(session.efficiency) + "%", Ink.efficiency)
+          item("Session efficiency",number(session.displayEfficiency) + "%", Ink.efficiency)
           item("Coverage",number(session.coverage) + "%")
         }
         Divider()
@@ -1309,11 +1312,7 @@ private struct ActivityMenu: View {
         }
         Divider()
         Button(action:edit) {
-          #if compiler(>=6.4) && canImport(SwiftUI, _version: 8.0)
           LabeledContent("Custom…",value:option == .threshold ? "Enter watts" : "Enter seconds")
-          #else
-          Text("Custom…")
-          #endif
         }
       } label: {
         Text(display(value)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
