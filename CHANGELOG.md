@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.41
+
+- Keep the Recordings filter menu open when live updates arrive while browsing Sort by or Output.
+
 ## 0.26.40
 
 - Monitor remembers zoom, time range and sampling options. The plot grows with taller windows. Open the current recording directly from Monitor or a recording sparkline.

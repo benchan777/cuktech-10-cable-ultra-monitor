@@ -741,7 +741,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.40"
+    case "About": return "0.26.41"
     default: return "Connection log and checks"
     }
   }
@@ -797,7 +797,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.40")
+        LabeledContent("Cuktech for macOS",value:"0.26.41")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
