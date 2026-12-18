@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.Reader
+import app.cuktech.CsvTransfer
 import app.cuktech.Recording
 import java.time.Instant
 import kotlin.math.*
@@ -210,7 +211,40 @@ class GraphModel : ViewModel() {
     var pendingExport: Recording? = null
     private var job: Job? = null
 
+    var transfer by mutableStateOf<CsvTransfer?>(null)
+        private set
+
+    fun transferCsv(exporting: Boolean, work: suspend (CsvTransfer) -> Snapshot?) {
+        if (transfer != null) return
+        job?.cancel()
+        val task = CsvTransfer(exporting)
+        transfer = task
+        busy = true
+        error = null
+        job = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { work(task) }
+                if (result != null) {
+                    refreshed = null
+                    graph = result
+                }
+            } catch (e: CancellationException) {
+                // A cancelled import leaves any previously open graph intact.
+                if (!isActive) throw e
+            } catch (e: Exception) {
+                if (isActive) error = e.message ?: "CSV transfer failed."
+            } finally {
+                if (transfer === task) {
+                    transfer = null
+                    busy = false
+                }
+            }
+        }
+    }
+
     fun close() {
+        transfer?.cancel()
+        transfer = null
         job?.cancel()
         refreshed = null
         graph = null
@@ -219,6 +253,7 @@ class GraphModel : ViewModel() {
     }
 
     fun open(load: () -> Snapshot) {
+        if (transfer != null) return
         job?.cancel()
         busy = true
         error = null

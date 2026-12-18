@@ -8,6 +8,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import java.io.*
 
 internal data class PreviewPoint(val x: Float, val one: Float, val two: Float, val gap: Boolean)
@@ -138,11 +144,20 @@ internal class PreviewCache(root: File) {
     }
 }
 
+// Long intervals alone can be caused by downsampling. Only use explicit breaks.
+internal fun previewGaps(points: List<PreviewPoint>) = points.zipWithNext { a, b ->
+    if (b.gap && b.x > a.x) a.x..b.x else null
+}.filterNotNull()
+
 @Composable
 internal fun RecordingSparkline(points: List<PreviewPoint>, modifier: Modifier) {
     if (points.size < 2) return
     val cyan = ink(0)
     val amber = ink(1)
+    val gaps = remember(points) { previewGaps(points) }
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp, color = ink)
+    val measurer = rememberTextMeasurer()
     Spacer(modifier.testTag("recording-sparkline").drawWithCache {
         val peak = points.maxOf { maxOf(it.one, it.two) }.coerceAtLeast(0.01f)
         val stroke = Stroke(1.25.dp.toPx())
@@ -156,7 +171,17 @@ internal fun RecordingSparkline(points: List<PreviewPoint>, modifier: Modifier) 
                 }
             }
         }
+        val label = if (gaps.isEmpty()) null else measurer.measure("Gap", style)
         onDrawBehind {
+            for (gap in gaps) {
+                val x = gap.start * size.width
+                val width = (gap.endInclusive - gap.start) * size.width
+                if (width < 3.dp.toPx()) continue
+                drawRect(ink.copy(alpha = 0.14f), Offset(x, 0f), Size(width, size.height))
+                if (label != null && label.size.width + 6.dp.toPx() <= width && label.size.height <= size.height) {
+                    drawText(label, topLeft = Offset(x + (width-label.size.width)/2, (size.height-label.size.height)/2))
+                }
+            }
             drawPath(paths[0], cyan, style = stroke)
             drawPath(paths[1], amber, style = stroke)
         }

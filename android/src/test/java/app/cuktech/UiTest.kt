@@ -521,6 +521,33 @@ class UiTest {
     }
 
     @Test
+    fun favouriteFilterRespondsToMetadataAndClear() {
+        val m = ui.activity.m
+        val id = m.segment.id
+        ui.runOnIdle {
+            val port = Port(5.0, 1.0)
+            m.segment.add(Row(1700000000000L, 0L, port, port, null))
+            Assert.assertTrue(m.save())
+            m.segment = Recording()
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        val cards = ui.onAllNodes(hasContentDescription("Expand session"))
+        ui.waitUntil(10000) { cards.fetchSemanticsNodes().size == 1 }
+        ui.onNodeWithContentDescription("Search and filter recordings").performClick()
+        ui.onNodeWithText("Newest").performClick()
+        ui.onNodeWithText("Favourites only").performClick()
+        ui.onNodeWithText("Newest · Favourites · Edit filters").assertExists()
+        ui.onNodeWithText("No matching recordings").assertExists()
+        ui.runOnIdle { m.set("favorite.$id", true) }
+        ui.waitUntil(10000) { cards.fetchSemanticsNodes().size == 1 }
+        ui.runOnIdle { m.set("favorite.$id", false) }
+        ui.waitUntil(10000) { cards.fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("Newest").performClick()
+        ui.onNodeWithText("Clear filters").performClick()
+        ui.waitUntil(10000) { cards.fetchSemanticsNodes().size == 1 }
+    }
+
+    @Test
     fun sparklineKeepsCardHeight() = checkPreviewCards(true)
 
     @Test

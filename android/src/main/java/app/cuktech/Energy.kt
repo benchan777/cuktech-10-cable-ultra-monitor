@@ -252,11 +252,12 @@ class Recording(
 
     fun csv() = buildString { writeCsv(this) }
 
-    fun writeCsv(destination: Appendable) = with(destination) {
+    fun writeCsv(destination: Appendable, checkpoint: (Int) -> Unit = {}) = with(destination) {
         appendLine(
             "source,utc,out1_V,out1_A,out1_W,out2_V,out2_A,out2_W,total_W,input_V,input_A,input_W,elapsed_s,interval_status,out1_factor,out2_factor,out1_Wh,out2_Wh,out1_battery_pct,out2_battery_pct"
         )
         rows.forEachIndexed { i, r ->
+            if (i % 128 == 0) checkpoint(i)
             val dt = if (i == 0) 0 else r.tick - rows[i - 1].tick
             val status =
                 when {
@@ -291,6 +292,7 @@ class Recording(
                     .joinToString(",") { it?.toString().orEmpty() }
             )
         }
+        checkpoint(rows.size)
     }
 
     fun write(out: DataOutputStream) =

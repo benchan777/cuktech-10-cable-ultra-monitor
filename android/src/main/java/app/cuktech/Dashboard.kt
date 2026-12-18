@@ -656,7 +656,7 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
         Line {
             Column(Modifier.weight(1f)) {
                 Small("Efficiency")
-                Title(if (rec.input > 0) (100 * rec.paired / rec.input).f() + "%" else "—")
+                Title(sessionEfficiency(rec.input, rec.paired)?.let { it.f() + "%" } ?: "—%")
             }
             Column(Modifier.weight(1f)) {
                 Small("Coverage")
@@ -803,6 +803,19 @@ private class ChartFrame(
 internal fun historyRanges(durationMs: Long) =
     listOf(1, 5, 15).filter { it * 60000L < durationMs } + 0
 
+internal fun sessionEfficiency(inputWh: Double, outputWh: Double): Double? =
+    if (inputWh >= 0.0005) 100 * outputWh / inputWh else null
+
+internal fun chartCeiling(kind: Int, peak: Double, waiting: Boolean): Double {
+    if (kind == 4) return ceil(peak / 5) * 5
+    val minimum = when {
+        kind == 0 && waiting -> 5.0
+        kind == 1 -> 0.001
+        else -> 1.0
+    }
+    return maxOf(minimum, peak * 1.12)
+}
+
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
 
 private const val GRAPH_EXPANDED = "liveGraphExpanded"
@@ -842,7 +855,8 @@ private fun RecordingBadge(rec: Recording) {
             else -> "Stopped"
         }
     val tint =
-        if (label == "Recording") (if(LocalDark.current) Color(0xff51e6ad) else Color(0xff197344)) else MaterialTheme.colorScheme.onSurfaceVariant
+        if (label == "Recording") (if(LocalDark.current) Color(0xff51e6ad) else Color(0xff197344)) else if (label.startsWith("Waiting")) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant
     val t = rec.seconds.toLong().coerceAtLeast(0)
     val elapsed = remember(t) { recordingDuration(rec.seconds) }
     Row(
@@ -1142,7 +1156,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
         return
     }
     val max = remember(rows) { rows.maxOf { maxOf(it.a, it.b ?: it.a) } }
-    val hi = if (kind == 4) ceil(max / 5) * 5 else maxOf(if (kind == 1) 0.001 else 1.0, max * 1.12)
+    val hi = chartCeiling(kind, max, !history && !m.demo && !m.recordingActive)
     val lo = if (kind == 4) floor(remember(rows) { rows.minOf { it.a } } / 5) * 5 - 5 else 0.0
     val description =
         "${plots[kind]} · ${selected.a.f(places)} $unit" +

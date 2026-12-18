@@ -116,27 +116,38 @@ fun History(scroll: LazyListState) {
             }.toMap()
         }
     }
-    val files = if (!indexed && order == "Newest" && !favorites && !unsynced) library else {
-        val filtered = library.filter { file ->
-            val id = file.nameWithoutExtension
-            val row = index[id]
-            val live = if (id == locked) m.segment else null
-            val labels = live?.productLabels?.toList() ?: row?.productLabels.orEmpty()
-            val name = labels.joinToString(" + ") { m.alias(it) }.ifBlank { "Unidentified device" }
-            (!favorites || m.pref("favorite.$id")) &&
-                (!unsynced || !m.sync.enabled || m.sync.badge(id,id==locked || id in m.parts)!="Synced") &&
-                (port!=1 || (live?.wh1 ?: row?.wh1 ?: 0.0)>0) &&
-                (port!=2 || (live?.wh2 ?: row?.wh2 ?: 0.0)>0) &&
-                (query.isBlank() || name.contains(query.trim(),true) || m.recordingName(id).contains(query.trim(),true))
+    // Derive membership from observable filters and sync badges. A new live
+    // sample only matters when a label changes or the selected port first delivers energy.
+    val liveLabels = if (query.isBlank()) emptyList() else m.segment.productLabels.toList()
+    val liveMatches = when (port) { 1 -> m.segment.wh1 > 0; 2 -> m.segment.wh2 > 0; else -> true }
+    val files by remember(locked, indexed, liveLabels, liveMatches, m.libraryMetadataVersion,
+        m.historyVersion, m.parts.toSet(), m.sealedSegments.toSet()) {
+        derivedStateOf {
+            if (!indexed && order == "Newest" && !favorites && !unsynced) library else {
+                val filtered = library.filter { file ->
+                    val id = file.nameWithoutExtension
+                    val row = index[id]
+                    val live = id == locked
+                    val labels = if (live) liveLabels else row?.productLabels.orEmpty()
+                    val name = labels.joinToString(" + ") { m.alias(it) }.ifBlank { "Unidentified device" }
+                    (!favorites || m.pref("favorite.$id")) &&
+                        (!unsynced || !m.sync.enabled || m.sync.badge(id,id==locked || id in m.parts)!="Synced") &&
+                        (if (live) liveMatches else when (port) { 1 -> (row?.wh1 ?: 0.0)>0; 2 -> (row?.wh2 ?: 0.0)>0; else -> true }) &&
+                        (query.isBlank() || name.contains(query.trim(),true) || m.recordingName(id).contains(query.trim(),true))
+                }
+                val ordered = when(order) {
+                    "Oldest" -> filtered.asReversed()
+                    "Energy" -> filtered.sortedByDescending { index[it.nameWithoutExtension]?.total }
+                    "Duration" -> filtered.sortedByDescending { index[it.nameWithoutExtension]?.seconds }
+                    else -> filtered
+                }
+                ordered.sortedByDescending { it.nameWithoutExtension == locked }
+            }
         }
-        val ordered = when(order) {
-            "Oldest" -> filtered.asReversed()
-            "Energy" -> filtered.sortedByDescending { index[it.nameWithoutExtension]?.total }
-            "Duration" -> filtered.sortedByDescending { index[it.nameWithoutExtension]?.seconds }
-            else -> filtered
-        }
-        ordered.sortedByDescending { it.nameWithoutExtension == locked }
     }
+    val filterSummary = listOfNotNull(order, if (port != 0) "OUT$port" else null,
+        if (favorites) "Favourites" else null, if (unsynced && m.sync.enabled) "Unsynced" else null,
+        query.trim().takeIf { it.isNotEmpty() }?.let { "“$it”" }).joinToString(" · ")
     val eligible =
         remember(files, locked, m.parts.toSet()) {
             files.map { it.nameWithoutExtension }.filter { it != locked && it !in m.parts }.toSet()
@@ -172,10 +183,10 @@ fun History(scroll: LazyListState) {
                     IconButton({ query=""; searching=false }) { Icon(Icons.Default.Close,"Close search") }
                 })
             Box {
-                TextButton({filters=true}) { Text(order) }
+                TextButton({filters=true}, Modifier.semantics { stateDescription = filterSummary }) { Text(order) }
                 DropdownMenu(filters,{filters=false}) {
                     listOf("Newest","Oldest","Duration","Energy").forEach { option ->
-                        DropdownMenuItem({Text(option)},{
+                        DropdownMenuItem({Text(if (order == option) "✓ $option" else option)},{
                             order=option; m.set("library.order",option); filters=false
                         })
                     }
@@ -366,8 +377,10 @@ fun History(scroll: LazyListState) {
             Text(sync.status, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        if (!selecting && !searching && (query.isNotEmpty() || favorites || unsynced || port!=0 || order!="Newest"))
-            TextButton({ searching=true }) { Text("$order · Edit filters") }
+        if (!selecting && (favorites || (unsynced && sync.enabled) || port != 0 || order != "Newest" || (!searching && query.isNotEmpty())))
+            TextButton({ if (searching) filters=true else searching=true }) {
+                Text("$filterSummary · Edit filters", maxLines=2, overflow=TextOverflow.Ellipsis)
+            }
         if (files.isEmpty()) Small(if (library.isEmpty()) "Cable sessions save automatically." else "No matching recordings")
         LazyColumn(
             state = scroll,
@@ -570,8 +583,13 @@ fun History(scroll: LazyListState) {
                                                             contentAlignment = Alignment.Center) {
                                                             RecordingSparkline(rec.points,
                                                                 Modifier.widthIn(max = 100.dp).fillMaxWidth().heightIn(max = 14.dp).fillMaxHeight()
+                                                                    .semantics {
+                                                                        contentDescription = "Power preview for $name"
+                                                                        if (rec.points.any { it.gap }) stateDescription = "Contains recording interruptions"
+                                                                    }
                                                                     .then(if (selecting || rec.samples == 0) Modifier else Modifier.combinedClickable(
-                                                                        onClickLabel="View graph",
+                                                                        onClickLabel="View graph for $name",
+                                                                        onLongClickLabel=if (protected) "Rename recording" else "Select recording",
                                                                         onLongClick={
                                                                             if (!m.merging) {
                                                                                 if (protected) renameId=id
@@ -662,9 +680,10 @@ fun History(scroll: LazyListState) {
                                         onClick = {
                                             host.viewSession(file, "$timestamp · $name", recording)
                                         },
+                                        modifier = Modifier.semantics { contentDescription = "View graph for $name" },
                                         enabled = recording.rows.isNotEmpty(),
                                     ) { Text("View graph") }
-                                    FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }) {
+                                    FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }, Modifier.semantics { contentDescription = "Export $name as CSV" }) {
                                         Text("Export CSV")
                                     }
                                     val favorite=m.pref("favorite.$id")

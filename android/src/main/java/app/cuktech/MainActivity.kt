@@ -86,25 +86,8 @@ class MainActivity : ComponentActivity() {
 
     private val openDocument =
         registerForActivityResult(OpenDocument()) { uri ->
-            if (uri != null)
-                graphs.open {
-                    val name =
-                        contentResolver
-                            .query(
-                                uri,
-                                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-                                null,
-                                null,
-                                null,
-                            )
-                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                            ?: "Recording.csv"
-                    val views =
-                        requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use {
-                            openRecording(it, name)
-                        }
-                    GraphModel.Snapshot(views, null)
-                }
+            val resolver = applicationContext.contentResolver
+            if (uri != null) graphs.transferCsv(false) { importDocument(resolver, uri, it) }
         }
 
     fun openCsv() =
@@ -130,19 +113,14 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(CreateDocument("text/csv")) { uri ->
             val data = csv
             csv = null
-            if (uri != null && data != null)
-                lifecycleScope.launch {
-                    val ok =
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                    requireNotNull(contentResolver.openOutputStream(uri))
-                                        .bufferedWriter()
-                                        .use { data.writeCsv(it) }
-                                }
-                                .isSuccess
-                        }
-                    toast(if (ok) "CSV saved" else "Could not save CSV")
+            val app = applicationContext
+            if (uri != null && data != null) {
+                graphs.transferCsv(true) {
+                    exportDocument(app.contentResolver, uri, data, it)
+                    withContext(Dispatchers.Main) { Toast.makeText(app, "CSV saved", Toast.LENGTH_SHORT).show() }
+                    null
                 }
+            }
             else if (uri != null) toast("Please export again")
         }
 
@@ -233,13 +211,33 @@ class MainActivity : ComponentActivity() {
                                     close = graphs::close,
                                 )
                             }
-                        if (graph == null && graphs.busy) BackHandler { graphs.close() }
-                        if (graphs.busy)
+                        val task = graphs.transfer
+                        if (task != null) {
+                            var show by remember(task) { mutableStateOf(false) }
+                            LaunchedEffect(task) { delay(250); show = true }
+                            BackHandler { task.cancel() }
+                            if (show) AlertDialog(
+                                onDismissRequest = task::cancel,
+                                title = { Text(if (task.exporting) "Exporting CSV" else "Opening CSV") },
+                                text = {
+                                    val fraction = task.fraction
+                                    if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                },
+                                confirmButton = {
+                                    TextButton(task::cancel, enabled = !task.cancelled && !task.finished) {
+                                        Text(if (task.cancelled) "Cancelling…" else "Cancel")
+                                    }
+                                }
+                            )
+                        } else if (graphs.busy) {
+                            if (graph == null) BackHandler { graphs.close() }
                             LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
+                        }
                         graphs.error?.let { message ->
                             AlertDialog(
                                 onDismissRequest = { graphs.error = null },
-                                title = { Text("Couldn’t open graph") },
+                                title = { Text("Recording operation failed") },
                                 text = { Text(message) },
                                 confirmButton = {
                                     TextButton({ graphs.error = null }) { Text("OK") }

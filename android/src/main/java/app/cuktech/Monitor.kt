@@ -553,8 +553,16 @@ class Monitor : Application() {
         changed()
     }
 
+    var libraryMetadataVersion by mutableIntStateOf(0)
+        private set
+    private val libraryListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key.startsWith("recordingName.") || key.startsWith("favorite.") || key.startsWith("alias."))
+            libraryMetadataVersion++
+    }
+
     override fun onCreate() {
         super.onCreate()
+        prefs.registerOnSharedPreferenceChangeListener(libraryListener)
         // Retire the two persisted jobs from beta 7 and older installations.
         getSystemService(android.app.job.JobScheduler::class.java)?.let {
             it.cancel(3030)
