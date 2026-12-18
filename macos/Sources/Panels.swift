@@ -188,18 +188,9 @@ struct SessionsPanel<Notices: View>: View {
     HStack(spacing:6) {
       TextField("Search",text:$query).textFieldStyle(.roundedBorder).frame(minWidth:90,maxWidth:210)
       Button { starred.toggle() } label: { Image(systemName:starred ? "star.fill":"star") }.help("Favourites only")
-      Menu {
-        Picker("Sort by",selection:$order) {
-          ForEach(["Newest","Oldest","Duration","Energy"],id:\.self) { Text($0).tag($0) }
-        }
-        Picker("Output",selection:$port) {
-          Text("Any output").tag(0)
-          Text("OUT1").tag(1)
-          Text("OUT2").tag(2)
-        }
-        Toggle("Unsynced only",isOn:$pendingOnly).disabled(!studio.sync.enabled)
-        Button("Clear filters") { starred=false; pendingOnly=false; port=0; query="" }
-      } label: { Label(order,systemImage:port != 0 || pendingOnly ? "line.3.horizontal.decrease.circle.fill":"arrow.up.arrow.down") }.fixedSize()
+      RecordingFilters(order:$order, port:$port, pendingOnly:$pendingOnly, syncEnabled:studio.sync.enabled) {
+        starred=false; pendingOnly=false; port=0; query=""
+      }.fixedSize()
     }
   }
   private func request(_ ids:Set<UUID>) {

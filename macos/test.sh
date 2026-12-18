@@ -3,7 +3,11 @@ set -eu
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/checks" "$tmp/link" "$tmp/Radio.swift" "$tmp/crypto.o"; rmdir "$tmp"' EXIT
-swiftc -frontend -parse Sources/*.swift
+swiftc -frontend -parse Sources/*.swift Tests/RecordingFilterChecks.swift
+if [[ $(uname) == Darwin ]]; then
+    swiftc Sources/RecordingFilters.swift Tests/RecordingFilterChecks.swift -o "$tmp/checks"
+    "$tmp/checks"
+fi
 for name in GraphTest ChartTest CableTest Performance; do
     cc -I Sources/Viewer -O2 "Tests/Viewer/$name.c" -o "$tmp/checks" -lm
     "$tmp/checks" ../android/src/test/resources/mac.csv
