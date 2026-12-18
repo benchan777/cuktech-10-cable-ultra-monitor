@@ -291,9 +291,15 @@ struct Curve:View {
   }
   @State private var pinned:(PlotKey,GraphWindow,[GraphRow],Date)?
   @State private var cache = PlotCache()
-  @State private var span = 60.0
+  var plotHeight:CGFloat = 160
+  @AppStorage("monitor.span") private var liveSpan = 60.0
+  @State private var historySpan = 60.0
+  private var span: Double {
+    get { history ? historySpan : liveSpan }
+    nonmutating set { if history { historySpan = newValue } else { liveSpan = newValue } }
+  }
   @State private var showAll = true
-  @State private var liveAll = false
+  @AppStorage("monitor.all") private var liveAll = false
   var history = false
   private var fullSpan: Double {
     let first = min(session.samples.origin?.time ?? .distantFuture, session.signals.origin?.time ?? .distantFuture)
@@ -344,7 +350,14 @@ struct Curve:View {
         }
         Spacer(minLength:2)
         if pinned != nil { Button("Latest") { pinned = nil }.buttonStyle(.glass) }
-        if !history { recordingBadge }
+        if !history {
+          recordingBadge
+          if let current = radio.currentRecording, !studio.demo {
+            Button { studio.openCurrent(current) } label: {
+              Label("Open recording graph",systemImage:"arrow.up.left.and.arrow.down.right").labelStyle(.iconOnly)
+            }.buttonStyle(.glass).help("Open recording graph in a separate window")
+          }
+        }
         if let reset {
           Button { confirming = true } label: { Label("Reset Session",systemImage:"arrow.counterclockwise").labelStyle(.iconOnly) }.help("Reset Session")
             .buttonStyle(.glass).disabled(empty)
@@ -366,12 +379,12 @@ struct Curve:View {
       }
       if visible {
       let plot = pinned.map { ($0.0,$0.1,$0.2) } ?? cache.get(session,kind,seconds)
-      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history,fixed:pinned?.3) { time in
+      MeasurementPlot(key:plot.0,rendered:plot.2,window:plot.1,history:history,plotHeight:plotHeight,fixed:pinned?.3) { time in
         pinned = (plot.0,plot.1,plot.2,time)
       }.equatable()
         .id(kind)
         .accessibilityHint(history ? "" : "Scroll over the graph card to zoom. Select a range to reset.")
-      } else { Color.clear.frame(height:history ? 190 : 148) }
+      } else { Color.clear.frame(height:history ? 190 : plotHeight) }
     }.card()
       .background {
         if visible && !history && expanded {
@@ -390,9 +403,10 @@ struct Curve:View {
 struct MeasurementPlot:View,Equatable {
   let key:PlotKey
   let rendered:[GraphRow]
-  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.history == rhs.history && lhs.fixed == rhs.fixed }
+  static func ==(lhs:Self,rhs:Self) -> Bool { lhs.key == rhs.key && lhs.plotHeight == rhs.plotHeight && lhs.history == rhs.history && lhs.fixed == rhs.fixed }
   let window:GraphWindow
   let history:Bool
+  let plotHeight: CGFloat
   let fixed:Date?
   let pin:(Date)->Void
   @State private var pointer:Date?
@@ -457,7 +471,7 @@ struct MeasurementPlot:View,Equatable {
           pin(sample.time)
         }
       }
-    }.frame(height:history ? 190 : 148)
+    }.frame(height:history ? 190 : plotHeight)
       .animation(reduce || pointer != nil ? nil : .easeOut(duration:0.2),value:window.end)
       .overlay {
         if window.rows.isEmpty {
@@ -482,6 +496,12 @@ struct MeasurementPlot:View,Equatable {
   }
 }
 struct Monitor: View {
+  let availableHeight: CGFloat
+  @AppStorage("cableSettingsExpanded") private var cableOpen = true
+  @AppStorage("monitor.sampling") private var sampling = false
+  private var height:CGFloat {
+    min(400,max(160,availableHeight - 665 - (cableOpen ? 305 : 0) - (sampling ? 155 : 0)))
+  }
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
   var body: some View {
@@ -512,8 +532,8 @@ struct Monitor: View {
           if !radio.resetSession(expected:session.id) && studio.issue == nil {
             studio.issue = "The session could not be saved or the connection changed. No reset was performed."
           }
-        }).id(session.id)
-      } else { Curve(session:session) }
+        },plotHeight:height).id(session.id)
+      } else { Curve(session:session,plotHeight:height) }
       if studio.demo || radio.authorized {
         ControlsPanel()
         if !studio.demo { EnergySummary(session:session,showLive:true).card() }

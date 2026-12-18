@@ -302,7 +302,11 @@ do {
   for t in 0...500 {
     let on = (100...105).contains(t) || (160...180).contains(t) || (470...500).contains(t)
     radio.capture(Sample(time:base.addingTimeInterval(Double(t)),one:Port(volts:10,amps:on ? 1 : 0),two:Port(volts:0,amps:0),elapsed:Double(t)))
-    if t == 102 { precondition(files.isEmpty && !radio.recordingActive) }
+    if t == 102 { precondition(files.isEmpty && !radio.recordingActive && radio.currentRecording == nil) }
+    if t == 105 { precondition(radio.currentRecording?.samples.count == 11) }
+    if t == 150 { precondition(radio.currentRecording?.samples.last?.elapsed == 110) }
+    if t == 181 { precondition(radio.currentRecording?.samples.last?.elapsed == 181) }
+    if t == 301 { precondition(radio.currentRecording == nil) }
     if t == 301 {
       precondition(!radio.recordingActive && files.count == 1 && radio.segments.isEmpty)
       let first = files.values.first!

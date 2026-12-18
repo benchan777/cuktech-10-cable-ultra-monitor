@@ -52,7 +52,7 @@ struct CuktechApp: App {
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in studio.sync.restartChecks() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didWakeNotification)) { _ in studio.sync.restartChecks() }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didDeminiaturizeNotification)) { _ in studio.sync.restartChecks() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in radio.finishRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in CTStoreWindows(); radio.finishRecording() }
         .onReceive(NotificationCenter.default.publisher(for: .showMonitor)) { _ in
           studio.page = .monitor
         }
@@ -147,6 +147,10 @@ struct Dashboard: View {
       }.font(.system(size:12,weight:.medium)).controlSize(.small)
        .padding(.horizontal,7).frame(minHeight:28).glassCapsule()
   }
+  @State private var availableHeight: CGFloat = 610
+  @AppStorage("settings.offset") private var settingsOffset = 0.0
+  @State private var settingsPosition = ScrollPosition(edge:.top)
+  @State private var monitorPosition = ScrollPosition(edge:.top)
   @State private var compact = false
   private var navigation:some View {
     HStack(spacing:2) {
@@ -214,12 +218,20 @@ struct Dashboard: View {
           ScrollView {
             VStack(alignment: .leading, spacing: PageLayout.cardSpacing) {
               notices
-              if studio.page == .monitor { Monitor() } else { PreferencesPanel() }
+              if studio.page == .monitor { Monitor(availableHeight:availableHeight) } else { PreferencesPanel() }
             }.padding(.top,10).padding(.bottom,20)
               .padding(.horizontal,PageLayout.margin)
-          }.id(studio.page)
+          }.scrollPosition(studio.page == .details ? $settingsPosition : $monitorPosition).id(studio.page)
           .clipped()
           .scrollEdgeEffectHidden(true,for:.top)
+          .onAppear {
+            if studio.page == .details && !studio.revealSync { settingsPosition.scrollTo(y:settingsOffset) }
+          }
+          .onScrollPhaseChange { _, phase, context in
+            if studio.page == .details && phase == .idle {
+              settingsOffset = max(0,context.geometry.contentOffset.y + context.geometry.contentInsets.top)
+            }
+          }
           .onChange(of: studio.revealSync, initial: true) { _, reveal in
             if reveal {
               DispatchQueue.main.async {
@@ -234,6 +246,7 @@ struct Dashboard: View {
       .foregroundStyle(TileInk.primary)
       .frame(minWidth:860,minHeight:610)
       .background((scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)).ignoresSafeArea())
+      .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
       .onGeometryChange(for:Bool.self) { $0.size.width < 970 } action: { compact = $0 }
       .toolbarBackgroundVisibility(.hidden,for:.windowToolbar)
       .toolbar {
@@ -241,7 +254,7 @@ struct Dashboard: View {
           HStack(spacing:6) {
             Image(nsImage: NSApplication.shared.applicationIconImage).resizable().scaledToFit().frame(width:26,height:26)
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.39").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.40").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

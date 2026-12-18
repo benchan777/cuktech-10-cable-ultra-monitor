@@ -1,7 +1,11 @@
 #import <Foundation/Foundation.h>
-NSUInteger CTBeginGraph(void);
+NSUInteger CTBeginGraph(NSString * _Nonnull key);
+BOOL CTGraphOpen(NSUInteger ticket);
+void CTCancelGraph(NSUInteger ticket);
 typedef void (^CTExport)(NSURL * _Nonnull url);
 typedef void (^CTReadSample)(NSInteger index, double * _Nonnull values);
-void CTShowGraph(NSUInteger ticket, NSString * _Nonnull name, NSString * _Nonnull timestamp, NSInteger count,
+void CTShowGraph(NSUInteger ticket, NSString * _Nonnull name, NSString * _Nonnull timestamp, BOOL live, NSInteger count,
                  CTReadSample _Nonnull readSample, CTExport _Nonnull save);
 void CTOpenGraph(void);
+void CTStoreWindows(void);
+void CTStopFollowing(NSUInteger ticket);

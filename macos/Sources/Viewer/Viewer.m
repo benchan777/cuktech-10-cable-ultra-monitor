@@ -58,12 +58,30 @@ static void fill(NSRect r,CGFloat radius,NSColor *c) {
 #import "Cable.h"
 #import "GraphView.h"
 
-// A single reusable native window keeps the recording list and BLE monitor alive.
+// Each ticket owns one window and rejects delayed results after closing.
 @interface CTViewer:NSWindowController<NSWindowDelegate,NSToolbarDelegate>
 @property(nonatomic,copy) CTExport snapshot;
 @property(nonatomic) NSUInteger generation;
+@property(nonatomic,copy) NSString *key;
+@property(nonatomic) NSUInteger ticket;
 @end
-static CTViewer *viewer;
+static NSMutableDictionary<NSNumber *,CTViewer *> *windows;
+static NSUInteger serial;
+BOOL CTGraphOpen(NSUInteger ticket){return windows[@(ticket)]!=nil;}
+void CTCancelGraph(NSUInteger ticket){[windows removeObjectForKey:@(ticket)];}
+NSUInteger CTBeginGraph(NSString *key){
+    if(!windows)windows=[NSMutableDictionary new];
+    for(CTViewer *existing in windows.allValues){
+        if([existing.key isEqualToString:key]){
+            [existing.window makeKeyAndOrderFront:nil];
+            return 0;
+        }
+    }
+    CTViewer *viewer=[[CTViewer alloc] initWithWindow:nil];
+    viewer.key=key;viewer.ticket=++serial;
+    windows[@(serial)]=viewer;
+    return serial;
+}
 @implementation CTViewer
 - (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)bar {
     return @[@"back",NSToolbarFlexibleSpaceItemIdentifier,@"open",@"save"];
@@ -85,8 +103,15 @@ static CTViewer *viewer;
 }
 - (void)back:(id)sender { [self.window close]; }
 - (void)openCSV:(id)sender { CTOpenGraph(); }
+- (void)storeFrames {
+    if(![self.key containsString:@":"] && self.window)
+        [self.window saveFrameUsingName:[@"CuktechGraph." stringByAppendingString:self.key]];
+}
 - (void)windowWillClose:(NSNotification *)notification {
+    [self.window saveFrameUsingName:@"CuktechGraph"];
+    [self storeFrames];
     self.generation++;self.snapshot=nil;self.window.contentView=nil;
+    CTCancelGraph(self.ticket);
 }
 - (void)saveCSV:(id)sender {
     CTExport data=self.snapshot;if(!data)return;
@@ -100,7 +125,12 @@ static CTViewer *viewer;
         });
     }];
 }
-- (void)showGraph:(KMGraph)graph title:(NSString *)name timestamp:(NSString *)timestamp snapshot:(CTExport)data {
+- (void)showGraph:(KMGraph)graph title:(NSString *)name timestamp:(NSString *)timestamp snapshot:(CTExport)data live:(BOOL)live {
+    if(self.window){
+        self.snapshot=data;
+        [(KMGraphView *)self.window.contentView replaceGraph:graph live:live];
+        return;
+    }
     if(!self.window){
         NSWindow *w=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1000,680)
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
@@ -109,7 +139,11 @@ static CTViewer *viewer;
         NSToolbar *toolbar=[[NSToolbar alloc] initWithIdentifier:@"RecordingGraph"];
         toolbar.delegate=self;toolbar.displayMode=NSToolbarDisplayModeIconAndLabel;
         w.toolbar=toolbar;w.contentMinSize=NSMakeSize(760,580);
-        [w center];self.window=w;
+        BOOL restored=![self.key containsString:@":"] && [w setFrameUsingName:[@"CuktechGraph." stringByAppendingString:self.key]];
+        if(!restored && ![w setFrameUsingName:@"CuktechGraph"])[w center];
+        for(CTViewer *other in windows.allValues)if(other.window.isVisible && NSEqualPoints(w.frame.origin,other.window.frame.origin))
+            [w cascadeTopLeftFromPoint:NSMakePoint(NSMinX(w.frame)+22,NSMaxY(w.frame)-22)];
+        w.title=[@"Graph · " stringByAppendingString:name];self.window=w;
     }
     self.snapshot=data;
     NSToolbar *bar=self.window.toolbar;
@@ -117,13 +151,16 @@ static CTViewer *viewer;
     if(hasSave && !data)[bar removeItemAtIndex:bar.items.count-1];
     if(!hasSave && data)[bar insertItemWithItemIdentifier:@"save" atIndex:bar.items.count];
     KMGraphView *view=[[KMGraphView alloc] initWithGraph:graph title:name timestamp:timestamp];
+    [view setStreaming:live];
     self.window.contentView=view;[self.window.toolbar validateVisibleItems];
     [self.window makeKeyAndOrderFront:nil];[self.window makeFirstResponder:view];
 }
 @end
 
 static void loadRecording(NSString *name,NSURL *url){
-    if(!viewer)viewer=[[CTViewer alloc] initWithWindow:nil];
+    NSUInteger ticket=CTBeginGraph(url.standardizedURL.absoluteString);
+    if(!ticket)return;
+    CTViewer *viewer=windows[@(ticket)];
     NSUInteger generation=++viewer.generation;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
@@ -135,7 +172,8 @@ static void loadRecording(NSString *name,NSURL *url){
             if(scoped)[url stopAccessingSecurityScopedResource];
             dispatch_async(dispatch_get_main_queue(),^{
                 if(generation!=viewer.generation){kmFree(&graph);return;}
-                if(ok){[viewer showGraph:graph title:name timestamp:nil snapshot:nil];return;}
+                if(ok){[viewer showGraph:graph title:name timestamp:nil snapshot:nil live:NO];return;}
+                CTCancelGraph(ticket);
                 NSAlert *alert=[NSAlert new];alert.messageText=@"Couldn’t open graph";
                 alert.informativeText=line?[NSString stringWithFormat:@"Invalid CSV on line %d. Check the header, readings and increasing timestamps.",line]:@"Choose a valid Cuktech or KM003C CSV within the size limit.";
                 [alert runModal];
@@ -143,9 +181,11 @@ static void loadRecording(NSString *name,NSURL *url){
         }
     });
 }
-NSUInteger CTBeginGraph(void){if(!viewer)viewer=[[CTViewer alloc] initWithWindow:nil];return ++viewer.generation;}
-void CTShowGraph(NSUInteger ticket,NSString *name,NSString *timestamp,NSInteger count,CTReadSample readSample,CTExport save){
-    if(ticket!=viewer.generation)return;
+
+void CTShowGraph(NSUInteger ticket,NSString *name,NSString *timestamp,BOOL live,NSInteger count,CTReadSample readSample,CTExport save){
+    CTViewer *viewer=windows[@(ticket)];
+    if(!viewer)return;
+    NSUInteger generation=++viewer.generation;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         __block KMGraph graph={0};
         if(count>0 && count<=100000){
@@ -165,8 +205,9 @@ void CTShowGraph(NSUInteger ticket,NSString *name,NSString *timestamp,NSInteger 
             kmReset(&graph);
         }
         dispatch_async(dispatch_get_main_queue(),^{
-            if(ticket!=viewer.generation){kmFree(&graph);return;}
-            if(ok){[viewer showGraph:graph title:name timestamp:timestamp snapshot:save];return;}
+            if(generation!=viewer.generation || !CTGraphOpen(ticket)){kmFree(&graph);return;}
+            if(ok){[viewer showGraph:graph title:name timestamp:timestamp snapshot:save live:live];return;}
+            if(!viewer.window)CTCancelGraph(ticket);
             kmFree(&graph);
             NSAlert *alert=[NSAlert new];
             alert.messageText=@"Couldn’t open recording";
@@ -179,4 +220,19 @@ void CTOpenGraph(void){
     NSOpenPanel *panel=NSOpenPanel.openPanel;
     panel.allowedContentTypes=@[UTTypeCommaSeparatedText,UTTypePlainText];
     if([panel runModal]==NSModalResponseOK)loadRecording(panel.URL.lastPathComponent,panel.URL);
+}
+void CTStopFollowing(NSUInteger ticket){
+    CTViewer *viewer=windows[@(ticket)];
+    [(KMGraphView *)viewer.window.contentView setStreaming:NO];
+}
+
+void CTStoreWindows(void){
+    NSMutableArray *ids=[NSMutableArray array];
+    for(CTViewer *viewer in windows.allValues){
+        if(viewer.window && ![viewer.key containsString:@":"]){
+            [viewer storeFrames];
+            [ids addObject:viewer.key];
+        }
+    }
+    [NSUserDefaults.standardUserDefaults setObject:ids forKey:@"graph.restore"];
 }

@@ -476,6 +476,7 @@ struct SyncPanel: View {
   @State private var confirm = false
   @State private var clean = false
   @State private var forget = false
+  @AppStorage("nas.private") private var hideDetails = true
   @AppStorage("nas.expanded") private var expanded = true
   private let intervals = "Checks every 5 seconds in Recordings, 30 seconds elsewhere and 60 seconds when minimized."
 
@@ -521,10 +522,13 @@ struct SyncPanel: View {
           Text("Recording sync paused. Enter a fresh code and choose Sync now. If your password changed, forget the connection and set it up again.").foregroundStyle(.orange)
         }
         if model.saved {
+          Toggle("Hide connection details",isOn:$hideDetails).toggleStyle(SettingsSwitchStyle())
           Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
-            detail("Server", model.dest.ip + ":" + model.dest.port)
-            detail("Folder", model.dest.folder)
-            detail("DSM account", model.dest.user)
+            if !hideDetails {
+              detail("Server", model.dest.ip + ":" + model.dest.port)
+              detail("Folder", model.dest.folder)
+              detail("DSM account", model.dest.user)
+            }
             if model.enabled { detail("Last synced", lastSynced(model.last)) }
           }
         } else {

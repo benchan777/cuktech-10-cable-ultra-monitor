@@ -159,19 +159,62 @@ struct SessionsPanel<Notices: View>: View {
   @State private var confirmMerge = false
   @State private var removeGaps = false
   @State private var confirming = false
+  @State private var query = ""
+  @AppStorage("library.order") private var order = "Newest"
+  @State private var starred = false
+  @State private var pendingOnly = false
+  @State private var port = 0
+  private var results:[SessionHeader] {
+    let current = radio.activeArchive
+    let text = query.trimmingCharacters(in:.whitespacesAndNewlines)
+    if text.isEmpty && !starred && !pendingOnly && port==0 && order=="Newest" { return studio.activeFirst(current) }
+    let protected = studio.protectedIDs
+    return studio.history.filter { row in
+      if starred && !studio.favorites.contains(row.id.uuidString) { return false }
+      if pendingOnly && studio.sync.enabled && studio.sync.badge(row,active:protected.contains(row.id)).1 == "Synced" { return false }
+      let live = row.id == current ? radio.currentRecording : nil
+      if port==1 && (live?.oneWh ?? row.oneWh)<=0 || port==2 && (live?.twoWh ?? row.twoWh)<=0 { return false }
+      return text.isEmpty || [row.displayTitle(radio.names),studio.title(row.id),row.timestamp].contains { $0.localizedCaseInsensitiveContains(text) }
+    }.sorted { a,b in
+      if a.id==current || b.id==current { return a.id==current && b.id != current }
+      if order=="Oldest" { return SessionHeader.before(b,a) }
+      if order=="Duration", a.duration != b.duration { return (a.duration ?? -1) > (b.duration ?? -1) }
+      if order=="Energy", a.wattHours != b.wattHours { return a.wattHours > b.wattHours }
+      return SessionHeader.before(a,b)
+    }
+  }
   private var eligible:Set<UUID> { studio.recordingIDs.subtracting(studio.protectedIDs) }
+  private var filters:some View {
+    HStack(spacing:6) {
+      TextField("Search",text:$query).textFieldStyle(.roundedBorder).frame(minWidth:90,maxWidth:210)
+      Button { starred.toggle() } label: { Image(systemName:starred ? "star.fill":"star") }.help("Favourites only")
+      Menu {
+        Picker("Sort by",selection:$order) {
+          ForEach(["Newest","Oldest","Duration","Energy"],id:\.self) { Text($0).tag($0) }
+        }
+        Picker("Output",selection:$port) {
+          Text("Any output").tag(0)
+          Text("OUT1").tag(1)
+          Text("OUT2").tag(2)
+        }
+        Toggle("Unsynced only",isOn:$pendingOnly).disabled(!studio.sync.enabled)
+        Button("Clear filters") { starred=false; pendingOnly=false; port=0; query="" }
+      } label: { Label(order,systemImage:port != 0 || pendingOnly ? "line.3.horizontal.decrease.circle.fill":"arrow.up.arrow.down") }.fixedSize()
+    }
+  }
   private func request(_ ids:Set<UUID>) {
     pending = ids.intersection(eligible)
     confirming = !pending.isEmpty
   }
-  private func actions(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
+  private func actions(total:Int,allowed:Set<UUID>, checked:Set<UUID>) -> some View {
     let bulk = RecordingSelection.bulkActions(selected:checked.count, eligible:allowed.count)
     return HStack(spacing:12) {
       if bulk.deselectAll {
         ClearSelectionButton { selection.replace(with:[]) }
       }
-      Text(recordingCountLabel(total:studio.history.count, selected:checked.count))
+      Text(recordingCountLabel(total:total, selected:checked.count))
         .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+      if checked.isEmpty { filters }
       Spacer()
       RecordingSyncButton(sync:studio.sync)
       Button("Open CSV…") { CTOpenGraph() }.buttonStyle(.glass)
@@ -220,7 +263,7 @@ struct SessionsPanel<Notices: View>: View {
       }
   }
 
-  @ViewBuilder private func recordings(allowed:Set<UUID>, checked:Set<UUID>) -> some View {
+  @ViewBuilder private func recordings(rows:[SessionHeader],allowed:Set<UUID>, checked:Set<UUID>) -> some View {
     if studio.history.isEmpty {
       ContentUnavailableView {
         Label("No saved sessions",systemImage:"clock.arrow.circlepath")
@@ -233,14 +276,14 @@ struct SessionsPanel<Notices: View>: View {
         }
     } else {
       LazyVStack(spacing:12) {
-        let current = radio.activeArchive
-        ForEach(studio.activeFirst(current)) { entry in
+        if rows.isEmpty { ContentUnavailableView.search(text:query) }
+        ForEach(rows) { entry in
           HistoryRow(entry:entry,active:!allowed.contains(entry.id),selected:Binding(
             get:{ selection.ids.contains(entry.id) },
             set:{ on in
               guard allowed.contains(entry.id) else { return }
               if NSEvent.modifierFlags.contains(.shift) {
-                selection.extend(to:entry.id, ordered:studio.history.map(\.id).filter(allowed.contains))
+                selection.extend(to:entry.id, ordered:rows.map(\.id).filter(allowed.contains))
               } else {
                 selection.set(entry.id, selected:on)
               }
@@ -265,14 +308,15 @@ struct SessionsPanel<Notices: View>: View {
   }
 
   var body: some View {
-    let allowed = eligible
+    let rows = results
+    let allowed = eligible.intersection(rows.map(\.id))
     let checked = selection.ids.intersection(allowed)
     let locked = studio.merging
     let surface = scheme == .dark ? Midnight.window : Color(nsColor:.windowBackgroundColor)
     VStack(spacing:0) {
       // Keep the controls outside the scrolling viewport, including during elastic overscroll.
       if !studio.history.isEmpty {
-        actions(allowed:allowed, checked:checked)
+        actions(total:rows.count,allowed:allowed, checked:checked)
           .disabled(locked)
           .padding(.horizontal,PageLayout.margin).padding(.top,10).padding(.bottom,8)
           .background(surface.ignoresSafeArea(edges:.top))
@@ -281,7 +325,7 @@ struct SessionsPanel<Notices: View>: View {
         ScrollView {
           VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
             notices()
-            recordings(allowed:allowed, checked:checked)
+            recordings(rows:rows,allowed:allowed, checked:checked)
           }.padding(.horizontal,PageLayout.margin).padding(.top,8).padding(.bottom,20)
         }
         .onChange(of:editor?.id) { _, id in
@@ -398,6 +442,9 @@ struct HistoryRow: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
   @State private var detail:Session?
+  @State private var livePreview:[Sample]?
+  @State private var hovering = false
+  private var current:Session? { radio.currentRecording.flatMap { $0.id == entry.id ? $0 : nil } }
   let entry:SessionHeader
   let active:Bool
   @Binding var selected:Bool
@@ -442,6 +489,7 @@ struct HistoryRow: View {
             VStack(alignment:.leading,spacing:2) {
               HStack(spacing:5) {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
+                if studio.favorites.contains(entry.id.uuidString) { Image(systemName:"star.fill").foregroundStyle(gold) }
                 if let editor {
                   InlineRecordingName(edit:editor,save:save,cancel:cancel)
                 } else {
@@ -460,7 +508,7 @@ struct HistoryRow: View {
               }.frame(minHeight:titleHeight)
               HStack(spacing:6) {
                 Text(entry.timestamp)
-                if let length = entry.duration ?? loadedDuration {
+                if let length = current?.duration ?? entry.duration ?? loadedDuration {
                   Text("· " + recordingDuration(length)).monospacedDigit().help("Recording duration")
                 }
               }.font(.callout).foregroundStyle(TileInk.secondary)
@@ -472,7 +520,7 @@ struct HistoryRow: View {
             }
           }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
           if active {
-            RecordingIndicator(status:"Recording",active:true)
+            RecordingIndicator(status:current == nil ? "Protected" : radio.activityLabel,active:current != nil)
               .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
           }
         }
@@ -485,20 +533,32 @@ struct HistoryRow: View {
             .accessibilityLabel(expanded ? "Collapse recording" : "Expand recording")
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
           HStack(spacing:outputGap) {
-            Text("OUT1   " + number(entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
-            Text("OUT2   " + number(entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
-            Text("\(entry.count) samples").foregroundStyle(TileInk.secondary)
+            Text("OUT1   " + number(current?.oneWh ?? entry.oneWh,3) + " Wh").foregroundStyle(aqua).readingColumn(outputWidth,alignment:.leading)
+            Text("OUT2   " + number(current?.twoWh ?? entry.twoWh,3) + " Wh").foregroundStyle(gold).readingColumn(outputWidth,alignment:.leading)
+            Text("\(current?.samples.count ?? entry.count) samples").foregroundStyle(TileInk.secondary)
               .readingColumn(sampleWidth,alignment:.leading)
           }.monospacedDigit().frame(minHeight:22).contentShape(Rectangle())
             .simultaneousGesture(rangeClick)
         }
       }.frame(width:sampleStart + sampleWidth,alignment:.leading)
         .frame(maxWidth:.infinity,alignment:.leading)
-      Sparkline(samples:entry.preview).frame(width:previewWidth,height:34)
-        .contentShape(Rectangle()).simultaneousGesture(rangeClick)
+      Button {
+        if NSEvent.modifierFlags.contains(.shift) { if !active { selected.toggle() } }
+        else { studio.showGraph(entry.id,title:title,timestamp:entry.timestamp) }
+      } label: {
+        Sparkline(samples:current == nil ? entry.preview : livePreview ?? entry.preview)
+          .frame(width:previewWidth,height:34).contentShape(Rectangle())
+          .background(aqua.opacity(hovering ? 0.12 : 0),in:RoundedRectangle(cornerRadius:6))
+      }.buttonStyle(.plain).recordingControl().disabled(entry.count==0)
+        .help("Open recording graph").accessibilityLabel("Open graph for " + title)
+        .onHover { inside in
+          hovering=inside
+          if inside { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+        }
+
       VStack(alignment:.trailing,spacing:2) {
         Text("Combined").font(.caption).foregroundStyle(TileInk.secondary)
-        Text(number(entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
+        Text(number(current?.wattHours ?? entry.wattHours,3) + " Wh").font(.headline).monospacedDigit().foregroundStyle(Ink.output)
       }.frame(width:104,alignment:.trailing).accessibilityElement(children:.combine)
         .simultaneousGesture(rangeClick)
       Button {
@@ -508,7 +568,10 @@ struct HistoryRow: View {
         .disabled(entry.count == 0)
       Button("CSV") {
         Task {
-          do { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
+          do {
+            if let current { studio.export(current,live:true) }
+            else { studio.export(try await studio.load(entry.id),live:entry.isLive == true) }
+          }
           catch { studio.issue = error.localizedDescription }
         }
       }.recordingControl()
@@ -531,12 +594,13 @@ struct HistoryRow: View {
       }
       if expanded {
         VStack(spacing:12) {
-          if let detail {
+          if let detail = current ?? detail {
             if entry.isLive == true { EnergySummary(session:detail) }
             Curve(session:detail,history:true)
           } else { Text("Loading recording…") }
         }.padding(.top,10).task(id:entry.revision) {
           do {
+            guard current == nil else { return }
             let loaded = try await studio.load(entry.id)
             if !Task.isCancelled { detail = loaded }
           } catch {
@@ -553,11 +617,21 @@ struct HistoryRow: View {
         .allowsHitTesting(false)
     }
     .contentShape(.interaction, RoundedRectangle(cornerRadius:20,style:.continuous))
+    .task(id:current != nil) {
+      while !Task.isCancelled, let value=current {
+        livePreview=value.powerPreview()
+        try? await Task.sleep(for:.seconds(6))
+      }
+      if !Task.isCancelled { livePreview=nil }
+    }
     .task(id:entry.revision) { await studio.refreshPreview(entry) }
     .transformAnchorPreference(key:RecordingHitRegions.self,value:.bounds) { regions, bounds in
       regions.append(.init(bounds:bounds,toggle:{ expanded.toggle() }))
     }
     .contextMenu {
+      Button(studio.favorites.contains(entry.id.uuidString) ? "Remove Favourite":"Add Favourite") {
+        studio.toggleFavorite(entry.id)
+      }
       Button("Rename",action:rename).disabled(studio.merging)
       if !active {
         Button("Merge Selected…",action:merge).disabled(!canMerge || studio.sync.busy)
@@ -568,7 +642,7 @@ struct HistoryRow: View {
     .padding(.bottom,expanded ? 12 : 0) // Add to the list’s 8 pt spacing outside the hit area.
   }
 }
-private extension SessionHeader {
+extension SessionHeader {
   func displayTitle(_ names:[String:String]) -> String {
     (trimmedCopy == true ? "Trimmed · " : "") + (merged == true ? "Merged · " : "") + title(names)
   }
@@ -625,6 +699,35 @@ struct SettingsSwitchStyle: ToggleStyle {
   }
 }
 
+private struct SettingsCard<Content:View>:View {
+  let title:String
+  let icon:String
+  let summary:String
+  let content:Content
+  @AppStorage private var open:Bool
+  init(title:String,icon:String,summary:String,content:Content) {
+    self.title=title
+    self.icon=icon
+    self.summary=summary
+    self.content=content
+    _open=AppStorage(wrappedValue:true,"settings."+title)
+  }
+  var body:some View {
+    VStack(alignment:.leading,spacing:12) {
+      Button { open.toggle() } label:{
+        HStack {
+          Image(systemName:icon).foregroundStyle(aqua).frame(width:18)
+          Text(title).font(.headline)
+          Spacer()
+          if !open { Text(summary).foregroundStyle(TileInk.secondary).lineLimit(1) }
+          Image(systemName:open ? "chevron.down":"chevron.right").font(.caption)
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityValue(open ? "Expanded":"Collapsed")
+      if open { Divider(); content }
+    }.card()
+  }
+}
+
 struct PreferencesPanel: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
@@ -633,16 +736,26 @@ struct PreferencesPanel: View {
   @AppStorage("prefs.key") private var keyOpen = false
   @State private var logs = false
   @State private var confirmForget = false
+  private func summary(_ title:String) -> String {
+    switch title {
+    case "Recording activity":
+      let policy=IdlePolicy.read(.standard)
+      return policy.enabled ? number(policy.threshold,2)+" W · "+recordingDuration(policy.timeout)+" idle" : "Idle detection off"
+    case "Recording sync":
+      let sync=studio.sync
+      if sync.needsSignIn { return "Sign in again" }
+      if sync.busy { return "Working…" }
+      return sync.enabled ? (sync.automatic ? "Automatic":"Manual") : "Off"
+    case "Appearance": return appearance
+    case "Storage": return "Recording previews"
+    case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
+    case "Device": return "C2C615U · " + radio.status
+    case "About": return "0.26.40"
+    default: return "Connection log and checks"
+    }
+  }
   private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
-    VStack(alignment:.leading,spacing:12) {
-      Label {
-        Text(title).font(.headline)
-      } icon: {
-        Image(systemName:icon).foregroundStyle(aqua).frame(width:18)
-      }
-      Divider()
-      content()
-    }.card()
+    SettingsCard(title:title,icon:icon,summary:summary(title),content:content())
   }
   var body: some View {
     VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
@@ -693,7 +806,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.39")
+        LabeledContent("Cuktech for macOS",value:"0.26.40")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -1003,6 +1116,8 @@ struct EnergySummary: View {
   @EnvironmentObject var radio: Radio
   let session: Session
   var showLive = false
+  @AppStorage("monitor.sampling") private var monitorSampling = false
+  @State private var detailSampling = false
   private func item(_ label: String, _ value: String, _ ink:Color = .primary) -> some View {
     VStack(alignment:.leading,spacing:5) {
       Text(label).font(.callout).foregroundStyle(TileInk.secondary)
@@ -1039,7 +1154,7 @@ struct EnergySummary: View {
           Text("Output exceeds measured input. Check the timing of the readings.").foregroundStyle(gold)
         }
       }
-      DisclosureGroup {
+      DisclosureGroup(isExpanded:showLive ? $monitorSampling : $detailSampling) {
         SamplingSummary(session:session).padding(.top,8)
       } label: {
         Text("Sampling").recordingControl(leading:20)

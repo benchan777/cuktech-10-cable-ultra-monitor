@@ -41,10 +41,17 @@ final class Studio: ObservableObject {
     historyOrder = (id,result)
     return result
   }
+  @Published var favorites = Set(UserDefaults.standard.stringArray(forKey:"library.stars") ?? []) {
+    didSet { UserDefaults.standard.set(Array(favorites),forKey:"library.stars") }
+  }
+  func toggleFavorite(_ id:UUID) {
+    if !favorites.insert(id.uuidString).inserted { favorites.remove(id.uuidString) }
+  }
   let sync = MacSync()
   @Published var revealSync = false
   func showSyncSettings() {
     UserDefaults.standard.set(true, forKey: "nas.expanded")
+    UserDefaults.standard.set(true,forKey:"settings.Recording sync")
     page = .details
     revealSync = true
   }
@@ -80,6 +87,15 @@ final class Studio: ObservableObject {
           self.history = headers
           self.ready = true
           completion()
+          let defaults=UserDefaults.standard
+          let saved=defaults.stringArray(forKey:"graph.restore") ?? []
+          defaults.removeObject(forKey:"graph.restore")
+          if defaults.bool(forKey:"NSQuitAlwaysKeepsWindows") {
+            for entry in headers where saved.contains(entry.id.uuidString) {
+              let name=self.recordingNames.name(entry.id) ?? entry.displayTitle(self.radio?.names ?? [:])
+              self.showGraph(entry.id,title:name,timestamp:entry.timestamp)
+            }
+          }
         }
       } catch {
         DispatchQueue.main.async {
@@ -226,21 +242,41 @@ final class Studio: ObservableObject {
       io.async { [store] in continuation.resume(with:Result { try store.load(id) }) }
     }
   }
+  func openCurrent(_ recording:Session) {
+    let entry = SessionHeader(recording,bytes:0)
+    showGraph(entry.id,title:recordingNames.name(entry.id) ?? entry.displayTitle(radio?.names ?? [:]),timestamp:entry.timestamp)
+  }
+
+  private func display(_ recording:Session, ticket:UInt, title:String, timestamp:String, following:Bool) {
+    CTShowGraph(ticket,title,timestamp,following,recording.samples.count,{ index, values in
+      recording.graphRow(index,values)
+    },{ url in
+      do { try recording.writeCSV(to:url,live:recording.isLive == true) }
+      catch { DispatchQueue.main.async { self.issue = error.localizedDescription } }
+    })
+  }
+
   func showGraph(_ id:UUID, title:String, timestamp:String) {
-    let ticket = CTBeginGraph()
-    io.async { [store] in
-      do {
-        let recording = try store.load(id)
-        DispatchQueue.main.async {
-          CTShowGraph(ticket, title, timestamp, recording.samples.count, { index, values in
-            recording.graphRow(index, values)
-          }, { url in
-            do { try recording.writeCSV(to: url, live: recording.isLive == true) }
-            catch { DispatchQueue.main.async { self.issue = error.localizedDescription } }
-          })
+    let ticket = CTBeginGraph(id.uuidString)
+    guard ticket != 0 else { return }
+    Task { @MainActor in
+      var count = 0
+      while CTGraphOpen(ticket), let current = radio?.currentRecording, current.id == id {
+        if current.samples.count != count {
+          count = current.samples.count
+          display(current,ticket:ticket,title:title,timestamp:timestamp,following:true)
         }
+        try? await Task.sleep(for:.seconds(1))
+      }
+      guard CTGraphOpen(ticket) else { return }
+      // A finished or rolled-over segment stays attached to its original UUID.
+      do {
+        let recording = try await load(id)
+        display(recording,ticket:ticket,title:title,timestamp:timestamp,following:false)
       } catch {
-        DispatchQueue.main.async { self.issue = error.localizedDescription }
+        if count == 0 { CTCancelGraph(ticket) }
+        else { CTStopFollowing(ticket) }
+        issue = error.localizedDescription
       }
     }
   }

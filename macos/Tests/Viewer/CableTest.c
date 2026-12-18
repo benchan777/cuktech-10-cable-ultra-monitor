@@ -15,6 +15,13 @@ static void adaptiveRanges(void){
         rows[i].value[3]=21;
     }
     kmReset(&g);
+    KMGraph shortGraph=g;
+    shortGraph.count=3;shortGraph.selected=1;shortGraph.start=500;shortGraph.span=1000;
+    kmFollow(&g,&shortGraph,1);
+    assert(g.selected==1 && g.start==500 && g.span==1000);
+    kmFollow(&g,&shortGraph,0);
+    assert(g.selected==4 && g.start==0 && g.span==4000);
+    g.selected=0;
     g.span=1000;
     KMChart c=kmViewerChart(&g,6,KMScaleAuto,760,580,2);
     assert(c.axis[1].high-c.axis[1].low>=.2 && c.axis[1].low>=0);

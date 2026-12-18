@@ -90,6 +90,8 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let targetKey = "verifiedCable"
   var saveHistory: ((Session) -> Bool)?
   private var archive = Session()
+  // Read-only view of accepted recording rows, excluding the provisional idle tail.
+  var currentRecording: Session? { archive.samples.isEmpty ? nil : archive }
   private var elapsedBase = 0.0
   private var recordingCable: UUID?
   private var interrupted = false
@@ -364,7 +366,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.26.39 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.26.40 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }

@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.40
+
+- Monitor remembers zoom, time range and sampling options. The plot grows with taller windows. Open the current recording directly from Monitor or a recording sparkline.
+- Open multiple recordings side by side. Inspect a point to hold the view, then choose Return to live. The active card follows accepted recording samples between saves.
+- Search and sort recordings, mark local favourites from the context menu, and filter by output or sync status.
+- Switch directly from an inactive output to the active one. Battery percentages and zero readings are easier to read.
+- Collapse Settings sections and hide saved Synology connection details. Connection details start hidden.
+
 ## 0.26.39
 
 - Show a green cloud checkmark for synced recordings in light and dark mode.

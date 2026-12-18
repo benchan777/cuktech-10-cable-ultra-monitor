@@ -160,6 +160,17 @@ static void kmMove(KMGraph *g,double start) {
     g->start=kmClamp(kmClamp(start,center-g->span,center),lo,hi);
     g->selected=kmAt(g,kmFraction(g,g->selected));
 }
+// A live segment only appends. Inspection keeps its time window and exact row.
+static void kmFollow(KMGraph *next,const KMGraph *previous,int inspecting) {
+    if(inspecting){
+        next->span=fmin(previous->span,kmFull(next));
+        kmMove(next,previous->start);
+        next->selected=previous->selected<next->count?previous->selected:next->count-1;
+    } else {
+        kmReset(next);
+        next->selected=next->count-1;
+    }
+}
 static void kmZoom(KMGraph *g,double factor,double anchor) {
     if(!isfinite(factor)||factor<=0 || g->count==1)return;
     anchor=kmClamp(anchor,0,1);
