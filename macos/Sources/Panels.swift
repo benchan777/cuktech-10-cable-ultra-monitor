@@ -102,8 +102,13 @@ private struct RecordingBadge: View {
   var body: some View {
     if sync.enabled {
       let badge = sync.badge(entry, active: active)
+      let tint: Color = switch badge.1 {
+      case "Synced": Ink.efficiency
+      case "Sync failed": .orange
+      default: .secondary
+      }
       Image(systemName:badge.0).frame(width:20,height:16)
-        .foregroundStyle(badge.1 == "Sync failed" ? Color.orange : Color.secondary)
+        .foregroundStyle(tint)
         .accessibilityLabel(badge.1).help(badge.1)
     }
   }
@@ -688,7 +693,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.38")
+        LabeledContent("Cuktech for macOS",value:"0.26.39")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -33,6 +34,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
+private fun recordingGreen() = if (LocalDark.current) Color(0xff51e6ad) else Color(0xff197344)
+
+@Composable
 private fun RecordingLock(active: Boolean) {
     Box {
 
@@ -45,7 +49,7 @@ private fun RecordingLock(active: Boolean) {
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
         if(active) Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(
-            if(LocalDark.current) androidx.compose.ui.graphics.Color(0xff51e6ad) else androidx.compose.ui.graphics.Color(0xff197344),
+            recordingGreen(),
             androidx.compose.foundation.shape.CircleShape))
     }
 }
@@ -433,8 +437,12 @@ fun History(scroll: LazyListState) {
                                                             "Pending sync" -> R.drawable.sync_pending
                                                             else -> R.drawable.sync_waiting
                                                         }
-                                                        Icon(painterResource(drawable), state, Modifier.size(18.dp),
-                                                            tint = if (state == "Sync failed") MaterialTheme.colorScheme.error else muted)
+                                                        val tint = when (state) {
+                                                            "Synced" -> recordingGreen()
+                                                            "Sync failed" -> MaterialTheme.colorScheme.error
+                                                            else -> muted
+                                                        }
+                                                        Icon(painterResource(drawable), state, Modifier.size(18.dp), tint = tint)
                                                     }
                                                     Text(
                                                         name,

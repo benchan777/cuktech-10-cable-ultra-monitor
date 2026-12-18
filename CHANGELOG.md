@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.39
+
+- Show a green cloud checkmark for synced recordings in light and dark mode.
+
 ## 0.26.38
 
 - Rename recordings inline. Return saves, Escape cancels, and clicking outside saves. Clear a name to restore its automatic title.
