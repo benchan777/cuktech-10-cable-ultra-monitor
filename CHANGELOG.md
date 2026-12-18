@@ -1,5 +1,12 @@
 # macOS release archive
 
+## 0.26.42
+
+- See gaps directly in recording previews and use the clearer 0–5 W idle power scale. Session efficiency stays blank (—%) until input energy is measurable at the displayed precision.
+- Browse filtered recordings with less repeated work during live readings. See current sort and output choices in the menu and press Escape to clear search.
+- Track and cancel long CSV imports and exports. Cancelling before an export finishes writing preserves the existing file.
+- Refined the graph selector, status contrast, device details, brightness controls and accessibility while keeping the cyan navigation tabs.
+
 ## 0.26.41
 
 - Keep the Recordings filter menu open when live updates arrive while browsing Sort by or Output.
