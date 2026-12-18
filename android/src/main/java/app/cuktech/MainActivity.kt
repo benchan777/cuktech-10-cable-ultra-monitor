@@ -343,11 +343,16 @@ fun Line(content: @Composable RowScope.() -> Unit) =
     )
 
 @Composable
+fun ActivityDetail(text: String) =
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+
+@Composable
 fun Toggle(
     label: String,
     on: Boolean,
     enabled: Boolean = true,
     detail: String? = null,
+    activityDetail: Boolean = false,
     action: (Boolean) -> Unit,
 ) {
     Row(
@@ -365,7 +370,9 @@ fun Toggle(
                     if (enabled) LocalContentColor.current
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
             )
-            if (detail != null) Small(detail)
+            if (detail != null) {
+                if (activityDetail) ActivityDetail(detail) else Small(detail)
+            }
         }
         Switch(checked = on, onCheckedChange = null, enabled = enabled)
     }

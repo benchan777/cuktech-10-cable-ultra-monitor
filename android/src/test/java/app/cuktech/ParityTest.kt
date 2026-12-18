@@ -23,6 +23,29 @@ class ParityTest {
         assertEquals("80.0%", liveEfficiencyText(standby.copy(two = on), recent))
     }
 
+    @Test fun standbyIncludesSmallReadingsButRespectsMissingAndExpiredInput() {
+        val off = Port(0.0, 0.0)
+        val low = Row(0, 0, off, off, Port(5.0, 0.01))
+        val r = Recording().apply { add(low) }
+        assertEquals("0.05 W", liveLossText(r.rolling(0, 0)))
+        assertNull(r.rolling(5000, 0))
+        assertNull(r.rolling(1000, 1))
+        r.add(low.copy(time = 1000, tick = 1000, input = null))
+        assertNull(r.rolling(1000, 0))
+        r.add(low.copy(time = 2000, tick = 2000, input = off))
+        assertEquals("0.00 W", liveLossText(r.rolling(2000, 0)))
+        r.add(low.copy(time = 3000, tick = 3000, one = Port(5.0, 0.01)))
+        assertNull(r.rolling(3000, 0))
+    }
+
+    @Test fun previewPowerUsesTimeWeightsAndExcludesBreaks() {
+        val rows = listOf(Point(0, 0.0, 4.0), Point(1000, 8.0, 4.0),
+            Point(4000, 8.0, 0.0), Point(5000, 50.0, 50.0, true), Point(11000, 0.0, 0.0))
+        assertEquals(7.0 to 2.5, averagePower(rows))
+        assertNull(averagePower(rows.takeLast(2)))
+        assertEquals(50.0, chartCeiling(0, 36.1, false), 0.0)
+    }
+
     @Test fun scaleAndEfficiency() {
         assertEquals(5.0, chartCeiling(0,0.0,true),0.0)
         assertTrue(chartCeiling(0,32.0,true) > 32)

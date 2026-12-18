@@ -200,6 +200,37 @@ class DrawerTest {
     }
 
     @Test
+    fun averageReturnsAfterInspection() {
+        ui.runOnIdle {
+            val m = ui.activity.m
+            val part = Recording()
+            for (t in 0L..12L) {
+                val amps = if (t == 12L) 0.0 else 1.0
+                part.add(Row(1700000000000L + t * 1000, t * 1000, Port(5.0, amps), Port(0.0, 0.0), null))
+            }
+            m.segment = part
+            Assert.assertTrue(m.save())
+            m.segment = Recording()
+        }
+        ui.onNodeWithText("Recordings").performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithContentDescription("Expand session").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithContentDescription("Expand session").performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("OUT1 avg").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Favourite").performClick()
+        ui.onNodeWithContentDescription("Unfavourite").assertIsOn()
+        val graph = ui.onNode(hasContentDescription("Power · Average 4.79 W", substring = true))
+        graph.performScrollTo().assertIsDisplayed()
+        save("expanded-average")
+        graph.performTouchInput { click(center) }
+        ui.mainClock.advanceTimeBy(500)
+        ui.onNode(hasContentDescription("Power · 5.00 W", substring = true)).assertExists()
+        ui.onNodeWithText("Average").performScrollTo().performClick()
+        graph.assertExists()
+    }
+
+    @Test
     fun recordingCardMargins() {
         ui.runOnIdle {
             val m = ui.activity.m

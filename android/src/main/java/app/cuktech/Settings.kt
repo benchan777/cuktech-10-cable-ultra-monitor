@@ -561,8 +561,9 @@ fun History(scroll: LazyListState) {
                                                         measure.measure(timestamp, small.copy(fontFeatureSettings = "tnum"))
                                                             .size.width.toDp() <= scaled(114)
                                                 }
+                                            val cardSpacing = Arrangement.spacedBy(4.dp)
                                             if (showPreview) {
-                                                Column {
+                                                Column(verticalArrangement = cardSpacing) {
                                                     Line {
                                                         Box(Modifier.weight(1f)) { heading() }
                                                         Row(Modifier.width(scaled(150)),
@@ -579,7 +580,7 @@ fun History(scroll: LazyListState) {
                                                             Reading(duration, Modifier.width(scaled(76)), small, muted)
                                                         }
                                                         // Only the text determines the height of this row.
-                                                        Box(Modifier.matchParentSize().padding(start = maxOf(scaled(120), available / 2 + 10.dp), end = scaled(84)),
+                                                        Box(Modifier.matchParentSize().padding(start = maxOf(scaled(120), available / 2 + 14.dp), end = scaled(84)),
                                                             contentAlignment = Alignment.Center) {
                                                             RecordingSparkline(rec.points,
                                                                 Modifier.widthIn(max = 100.dp).fillMaxWidth().heightIn(max = 14.dp).fillMaxHeight()
@@ -606,7 +607,7 @@ fun History(scroll: LazyListState) {
                                                 if (narrow) heading()
                                                 Row(full, verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Column(Modifier.weight(1f)) {
+                                                    Column(Modifier.weight(1f), verticalArrangement = cardSpacing) {
                                                         if (!narrow) heading()
                                                         if (stackedTime) {
                                                             Reading(timestamp, full, small, muted, TextAlign.Start)
@@ -616,7 +617,7 @@ fun History(scroll: LazyListState) {
                                                             Reading(duration, Modifier.width(scaled(76)), small, muted)
                                                         }
                                                     }
-                                                    Column(Modifier.width(combinedWidth),
+                                                    Column(Modifier.width(combinedWidth), verticalArrangement = cardSpacing,
                                                         horizontalAlignment = Alignment.End) {
                                                         Reading("Combined", full, small, muted)
                                                         Reading(total, full, title)
@@ -675,20 +676,28 @@ fun History(scroll: LazyListState) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 HorizontalDivider()
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Button(
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
                                         onClick = {
                                             host.viewSession(file, "$timestamp · $name", recording)
                                         },
                                         modifier = Modifier.semantics { contentDescription = "View graph for $name" },
                                         enabled = recording.rows.isNotEmpty(),
                                     ) { Text("View graph") }
-                                    FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }, Modifier.semantics { contentDescription = "Export $name as CSV" }) {
+                                    FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }, Modifier.semantics { contentDescription = "Export $name as CSV" }, contentPadding = PaddingValues(horizontal = 12.dp)) {
                                         Text("Export CSV")
                                     }
                                     val favorite=m.pref("favorite.$id")
-                                    TextButton({m.set("favorite.$id",!favorite)}) { Text(if (favorite) "Unfavourite" else "Favourite") }
-                                    if(renameId!=id) TextButton({renameId=id},enabled=!m.merging) { Text("Rename") }
+                                    Row {
+                                        IconToggleButton(favorite, { m.set("favorite.$id", it) }) {
+                                            Icon(Icons.Default.Star, if (favorite) "Unfavourite" else "Favourite",
+                                                tint = if (favorite) ink(1) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (renameId != id) IconButton({ renameId = id }, enabled = !m.merging) {
+                                            Icon(painterResource(R.drawable.edit_recording), "Rename", Modifier.size(20.dp))
+                                        }
+                                    }
                                 }
                                 Chart(recording, history = true)
                                 Stats(recording)
@@ -757,6 +766,13 @@ private fun SettingsHeading(text: String) {
 }
 
 @Composable
+private fun PreferenceCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = full) {
+        Column(content = content)
+    }
+}
+
+@Composable
 private fun PreferenceGroup(
     title: String,
     icon: Int,
@@ -768,53 +784,51 @@ private fun PreferenceGroup(
     val key = "drawer.inline"
     val expanded = openPage == null && m.text(key) == title
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer, modifier = full) {
-        Column {
-            ListItem(
-                modifier =
-                    full
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel =
-                                if (openPage != null) "Open"
-                                else if (expanded) "Collapse" else "Expand",
-                        ) {
-                            if (openPage != null) openPage()
-                            else m.set(key, if (expanded) "" else title)
-                        }
-                        .semantics {
-                            if (openPage == null)
-                                stateDescription = if (expanded) "Expanded" else "Collapsed"
-                        },
-                colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
-                leadingContent = { Icon(painterResource(icon), null, tint = colors.primary) },
-                headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
-                supportingContent = {
-                    Text(
-                        summary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                trailingContent = {
-                    Icon(
-                        if (openPage != null) Icons.AutoMirrored.Filled.KeyboardArrowRight
-                        else if (expanded) Icons.Default.KeyboardArrowUp
-                        else Icons.Default.KeyboardArrowDown,
-                        null,
-                    )
-                },
-            )
-            if (expanded)
-                Column(
-                    full.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    HorizontalDivider()
-                    body()
-                }
-        }
+    Column {
+        ListItem(
+            modifier =
+                full
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel =
+                            if (openPage != null) "Open"
+                            else if (expanded) "Collapse" else "Expand",
+                    ) {
+                        if (openPage != null) openPage()
+                        else m.set(key, if (expanded) "" else title)
+                    }
+                    .semantics {
+                        if (openPage == null)
+                            stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    },
+            colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
+            leadingContent = { Icon(painterResource(icon), null, tint = colors.primary) },
+            headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
+            supportingContent = {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailingContent = {
+                Icon(
+                    if (openPage != null) Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    else if (expanded) Icons.Default.KeyboardArrowUp
+                    else Icons.Default.KeyboardArrowDown,
+                    null,
+                )
+            },
+        )
+        if (expanded)
+            Column(
+                full.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HorizontalDivider()
+                body()
+            }
     }
 }
 
@@ -900,12 +914,13 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                 else {
                     val m = model()
                     val enabled = m.pref("idleEnabled", true)
-                    Small(activitySummary(m))
+                    ActivityDetail(activitySummary(m))
                     Panel {
                     SettingsHeading("Automatic recording")
                     Toggle(
                         "Automatic idle detection",
                         enabled,
+                        activityDetail = true,
                         detail =
                             if (enabled) "Start and stop recordings based on power use."
                             else "Record continuously, even when both outputs are idle.",
@@ -930,12 +945,13 @@ fun SettingsDetail(page: SettingsPage, close: () -> Unit, back: () -> Unit) {
                         IdleOption(ActivitySetting.Before)
                         IdleOption(ActivitySetting.After)
                         if (m.policy().after > m.policy().timeout)
-                            Small(
+                            ActivityDetail(
                                 "Live recording ends at the idle timeout."
                             )
                         Toggle(
                             "Discard idle-only recordings",
                             m.pref("idleDiscard", true),
+                            activityDetail = true,
                             detail = "Skip recordings that never reach confirmed activity.",
                         ) {
                             m.set("idleDiscard", it)
@@ -956,159 +972,171 @@ fun Preferences(navigate: (SettingsPage) -> Unit) {
     var forget by remember { mutableStateOf(false) }
     SettingsHeading("Recording")
     BackgroundRecording()
-    PreferenceGroup(
-        "Recording activity",
-        R.drawable.settings_auto_record,
-        activitySummary(m),
-        { navigate(SettingsPage.Activity) },
-    ) {}
-    val nas = host.nas
-    val sync = nas.sync
-    val summary = when {
-        sync.enabled -> sync.summaryLabel()
-        nas.hasSaved -> "Sync off"
-        else -> "Set up Synology NAS"
+    PreferenceCard {
+        PreferenceGroup(
+            "Recording activity",
+            R.drawable.settings_auto_record,
+            activitySummary(m),
+            { navigate(SettingsPage.Activity) },
+        ) {}
+        val nas = host.nas
+        val sync = nas.sync
+        val summary = when {
+            sync.enabled -> sync.summaryLabel()
+            nas.hasSaved -> "Sync off"
+            else -> "Set up Synology NAS"
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        PreferenceGroup(
+            "Recording sync",
+            R.drawable.settings_nas,
+            summary,
+            { navigate(SettingsPage.Sync) },
+        ) {}
     }
-    PreferenceGroup(
-        "Recording sync",
-        R.drawable.settings_nas,
-        summary,
-        { navigate(SettingsPage.Sync) },
-    ) {}
     SettingsHeading("Preferences")
     val theme = m.text("theme", "System")
     val dynamic = m.pref("dynamic", true)
-    PreferenceGroup(
-        "Appearance",
-        R.drawable.settings_theme,
-        theme + " · " + if (dynamic) "Wallpaper colors" else "Cuktech colors",
-    ) {
-        val options = listOf("System", "Light", "Dark")
-        BoxWithConstraints(full) {
-            if (maxWidth < scaled(16) * 16) {
-                Column(full.selectableGroup()) {
-                    options.forEach { option ->
-                        Row(
-                            full
-                                .heightIn(min = 48.dp)
-                                .selectable(
-                                    selected = option == theme,
-                                    role = Role.RadioButton,
-                                    onClick = { m.set("theme", option) },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            RadioButton(selected = option == theme, onClick = null)
-                            Text(option)
+    PreferenceCard {
+        PreferenceGroup(
+            "Appearance",
+            R.drawable.settings_theme,
+            theme + " · " + if (dynamic) "Wallpaper colors" else "Cuktech colors",
+        ) {
+            val options = listOf("System", "Light", "Dark")
+            BoxWithConstraints(full) {
+                if (maxWidth < scaled(16) * 16) {
+                    Column(full.selectableGroup()) {
+                        options.forEach { option ->
+                            Row(
+                                full
+                                    .heightIn(min = 48.dp)
+                                    .selectable(
+                                        selected = option == theme,
+                                        role = Role.RadioButton,
+                                        onClick = { m.set("theme", option) },
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                RadioButton(selected = option == theme, onClick = null)
+                                Text(option)
+                            }
                         }
                     }
-                }
-            } else Choose(options, options.indexOf(theme)) { m.set("theme", options[it]) }
-        }
-        Toggle(
-            "Use wallpaper colors",
-            dynamic,
-            detail = "Wallpaper colors apply to controls. Readings keep their own colors.",
-        ) {
-            m.set("dynamic", it)
-        }
-    }
-    PreferenceGroup(
-        "Connection",
-        R.drawable.settings_bluetooth,
-        if (m.pref("reconnect", true)) "Automatic reconnect on" else "Automatic reconnect off",
-    ) {
-        Toggle("Connect on launch", m.pref("launch", true)) { m.set("launch", it) }
-        Toggle("Automatically reconnect", m.pref("reconnect", true)) {
-            m.set("reconnect", it)
-            if (!it) m.clearCheckpoint() else if (m.radio.active) m.save()
-        }
-        Toggle("Notify on connection loss", m.pref("notify")) { host.alerts(it) }
-        Small(
-            "The ongoing notification displays power while connected. Bluetooth loss does not imply charging has stopped."
-        )
-    }
-    PreferenceGroup("Device", R.drawable.settings_cable, "C2C615U · Firmware ${r.firmware}") {
-        Title("CUKTECH 10 Cable Ultra")
-        Small(r.target?.info ?: "No cable selected")
-        Small(if (r.saved) "Token saved with Android Keystore" else "No saved key for this cable")
-        TextButton({ forget = true }, enabled = r.saved) { Text("Forget saved key") }
-    }
-    if (forget)
-        Confirm(
-            "Forget saved key?",
-            "Removes this cable’s saved token from this phone. You’ll need it again after disconnecting.",
-            "Forget",
-            { forget = false },
-        ) {
-            r.forget()
-        }
-    PreferenceGroup("Storage", R.drawable.settings_report, "Recording previews") {
-        val cacheScope = rememberCoroutineScope()
-        var clearing by remember { mutableStateOf(false) }
-        var result by remember { mutableStateOf("") }
-        Small("Clears generated previews and summaries. Recordings and sync settings are kept.")
-        TextButton({
-            clearing = true
-            result = ""
-            cacheScope.launch {
-                val cleared = withContext(Dispatchers.IO) { m.previews.clear() }
-                result = if (cleared) "Cache cleared" else "Could not clear all previews"
-                clearing = false
+                } else Choose(options, options.indexOf(theme)) { m.set("theme", options[it]) }
             }
-        }, enabled = !clearing) { Text(if (clearing) "Clearing…" else "Clear cache") }
-        if (result.isNotEmpty()) Small(result)
+            Toggle(
+                "Use wallpaper colors",
+                dynamic,
+                detail = "Wallpaper colors apply to controls. Readings keep their own colors.",
+            ) {
+                m.set("dynamic", it)
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        PreferenceGroup(
+            "Connection",
+            R.drawable.settings_bluetooth,
+            if (m.pref("reconnect", true)) "Automatic reconnect on" else "Automatic reconnect off",
+        ) {
+            Toggle("Connect on launch", m.pref("launch", true)) { m.set("launch", it) }
+            Toggle("Automatically reconnect", m.pref("reconnect", true)) {
+                m.set("reconnect", it)
+                if (!it) m.clearCheckpoint() else if (m.radio.active) m.save()
+            }
+            Toggle("Notify on connection loss", m.pref("notify")) { host.alerts(it) }
+            Small(
+                "The ongoing notification displays power while connected. Bluetooth loss does not imply charging has stopped."
+            )
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        PreferenceGroup("Device", R.drawable.settings_cable, "C2C615U · Firmware ${r.firmware}") {
+            Title("CUKTECH 10 Cable Ultra")
+            Small(r.target?.info ?: "No cable selected")
+            Small(if (r.saved) "Token saved with Android Keystore" else "No saved key for this cable")
+            TextButton({ forget = true }, enabled = r.saved) { Text("Forget saved key") }
+        }
+        if (forget)
+            Confirm(
+                "Forget saved key?",
+                "Removes this cable’s saved token from this phone. You’ll need it again after disconnecting.",
+                "Forget",
+                { forget = false },
+            ) {
+                r.forget()
+            }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        PreferenceGroup("Storage", R.drawable.settings_report, "Recording previews") {
+            val cacheScope = rememberCoroutineScope()
+            var clearing by remember { mutableStateOf(false) }
+            var result by remember { mutableStateOf("") }
+            Small("Clears generated previews and summaries. Recordings and sync settings are kept.")
+            TextButton({
+                clearing = true
+                result = ""
+                cacheScope.launch {
+                    val cleared = withContext(Dispatchers.IO) { m.previews.clear() }
+                    result = if (cleared) "Cache cleared" else "Could not clear all previews"
+                    clearing = false
+                }
+            }, enabled = !clearing) { Text(if (clearing) "Clearing…" else "Clear cache") }
+            if (result.isNotEmpty()) Small(result)
+        }
     }
     SettingsHeading("Help")
-    PreferenceGroup("Diagnostics", R.drawable.settings_report, "Connection log and reports") {
-        Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
-        FlowRow(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({
-                m.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("Cuktech", r.report()))
-                host.toast("Report copied")
-            }) {
-                Text("Copy report")
+    PreferenceCard {
+        PreferenceGroup("Diagnostics", R.drawable.settings_report, "Connection log and reports") {
+            Small("The report omits tokens, raw telemetry, device names and Bluetooth addresses.")
+            FlowRow(full, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({
+                    m.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Cuktech", r.report()))
+                    host.toast("Report copied")
+                }) {
+                    Text("Copy report")
+                }
+                TextButton({
+                    m.log.clear()
+                    r.counts.clear()
+                    m.changed()
+                }) {
+                    Text("Clear log")
+                }
             }
-            TextButton({
-                m.log.clear()
-                r.counts.clear()
-                m.changed()
-            }) {
-                Text("Clear log")
+            SelectionContainer {
+                Text(
+                    r.report(),
+                    Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-        }
-        SelectionContainer {
-            Text(
-                r.report(),
-                Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (r.active) {
-            HorizontalDivider()
-            Title("Screen lock checks")
-            Small(
-                "Read one property without changing it. Lock and page may not respond on firmware 2.1.1_0016."
-            )
-            for (k in 213..214) {
-                val label = settings.getValue(k)
-                Line {
-                    Column(Modifier.weight(1f)) {
-                        Text(label)
-                        Small(r.results[k] ?: "—")
+            if (r.active) {
+                HorizontalDivider()
+                Title("Screen lock checks")
+                Small(
+                    "Read one property without changing it. Lock and page may not respond on firmware 2.1.1_0016."
+                )
+                for (k in 213..214) {
+                    val label = settings.getValue(k)
+                    Line {
+                        Column(Modifier.weight(1f)) {
+                            Text(label)
+                            Small(r.results[k] ?: "—")
+                        }
+                        TextButton({ r.refresh(k) }, enabled = !r.busy) { Text("Read") }
                     }
-                    TextButton({ r.refresh(k) }, enabled = !r.busy) { Text("Read") }
                 }
             }
         }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        PreferenceGroup("About", R.drawable.settings_about_app, "Version ${BuildConfig.VERSION_NAME}") {
+            Title("Cuktech for Android")
+            Small("For CUKTECH 10 Cable Ultra · C2C615U")
+        }
     }
-    PreferenceGroup("About", R.drawable.settings_about_app, "Version ${BuildConfig.VERSION_NAME}") {
-        Title("Cuktech for Android")
-        Small("For CUKTECH 10 Cable Ultra · C2C615U")
-    }
+
 }
 
 @Composable
@@ -1132,7 +1160,7 @@ private fun IdleOption(option: ActivitySetting) {
         val watts = option == ActivitySetting.Threshold
         androidx.activity.compose.BackHandler { draft = null }
         Column(full, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Small(description)
+            ActivityDetail(description)
             OutlinedTextField(
                 modifier = full,
                 value = raw,
@@ -1179,7 +1207,7 @@ private fun IdleOption(option: ActivitySetting) {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                Small(description)
+                ActivityDetail(description)
             }
             Text(
                 option.display(current),

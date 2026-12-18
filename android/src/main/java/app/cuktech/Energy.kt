@@ -235,12 +235,15 @@ class Recording(
         var b = 0.0
         var count = 0
         for (r in rows.asReversed()) {
-            if (now - r.tick >= 5000 || r.tick < from || r.input == null || r.input.w < 0.1) break
+            if (now - r.tick >= 5000 || r.tick < from || r.input == null ||
+                (r.w > 0 && r.input.w < 0.1)) break
             a += r.input.w
             b += r.w
             count++
             if (r.interrupted) break
         }
+        // A measured zero is valid at standby. Efficiency is hidden with idle outputs.
+        if (count > 0 && a == 0.0 && b == 0.0) return 0.0 to 0.0
         return if (a > 0 && b <= a) Pair(b * 100 / a, (a - b) / count) else null
     }
 

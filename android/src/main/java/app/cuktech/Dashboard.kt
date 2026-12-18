@@ -537,12 +537,12 @@ fun Controls() {
     val m = model()
     val r = m.radio
     val inline = with(LocalDensity.current) {
-        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() >= 390.dp && fontScale <= 1.1f
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() >= 402.dp && fontScale <= 1.1f
     }
     val count = "${settings.keys.count { r.values[it]!=null }} settings available"
     Group("Cable settings", headerAction = {
         if(inline && !m.demo) Small(count)
-        if (!m.demo) IconButton({ r.loadSettings() }, enabled = !r.busy) {
+        if (!m.demo) IconButton({ r.loadSettings() }, Modifier.padding(end = 12.dp), enabled = !r.busy) {
             Icon(Icons.Default.Refresh, "Refresh cable settings", Modifier.size(20.dp),
                 tint = if (r.busy) LocalContentColor.current else MaterialTheme.colorScheme.primary)
         }
@@ -626,14 +626,14 @@ fun Controls() {
 }
 
 @Composable
-private fun EnergyBlock(label: String, content: @Composable ColumnScope.() -> Unit) {
+private fun EnergyBlock(label: String?, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = full,
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
+            if (label != null) Text(
                 label,
                 Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
@@ -702,7 +702,7 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
                 Title("Sampling",Modifier.weight(1f))
                 Icon(if(expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,if(expanded) "Collapse sampling" else "Expand sampling")
             }
-            if (expanded) EnergyBlock("Sampling details") {
+            if (expanded) EnergyBlock(null) {
                 Line {
                     SampleMetric("Samples", rec.samples.toString(), outputInk(), Modifier.weight(1f))
                     SampleMetric("Duration", recordingDuration(rec.seconds), inputInk(), Modifier.weight(1f))
@@ -834,7 +834,37 @@ internal fun chartCeiling(kind: Int, peak: Double, waiting: Boolean): Double {
         kind == 1 -> 0.001
         else -> 1.0
     }
-    return maxOf(minimum, peak * 1.12)
+    val target = maxOf(minimum, peak * 1.12)
+    val decade = 10.0.pow(floor(log10(target)))
+    return decade * when (target / decade) {
+        in 0.0..1.0 -> 1.0
+        in 1.0..1.5 -> 1.5
+        in 1.5..2.0 -> 2.0
+        in 2.0..2.5 -> 2.5
+        in 2.5..3.0 -> 3.0
+        in 3.0..4.0 -> 4.0
+        in 4.0..5.0 -> 5.0
+        in 5.0..6.0 -> 6.0
+        in 6.0..8.0 -> 8.0
+        else -> 10.0
+    }
+}
+
+// Average the visible power trace using the recorder's integration and gap rules.
+internal fun averagePower(rows: List<Point>): Pair<Double, Double>? {
+    var elapsed = 0L
+    var one = 0.0
+    var two = 0.0
+    for (i in 1 until rows.size) {
+        val left = rows[i - 1]
+        val right = rows[i]
+        val dt = right.time - left.time
+        if (right.interrupted || dt !in 1L..5000L) continue
+        elapsed += dt
+        one += (left.a + right.a) * dt / 2
+        two += (requireNotNull(left.b) + requireNotNull(right.b)) * dt / 2
+    }
+    return if (elapsed > 0) one / elapsed to two / elapsed else null
 }
 
 private val plots = listOf("Power", "Accumulated energy", "Voltage", "Current", "Bluetooth signal")
@@ -1015,6 +1045,10 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
             if (ordered) rows.closest(target) else rows.minByOrNull { abs(it.time - target) }
         }
             ?: rows.lastOrNull()
+    val average = if (history && kind == 0) remember(rows) { averagePower(rows) } else null
+    val showingAverage = cursor == null && average != null
+    val legendA = if (showingAverage) average!!.first else selected?.a
+    val legendB = if (showingAverage) average!!.second else selected?.b
     val grid = MaterialTheme.colorScheme.outlineVariant
     run {
         val narrow = LocalDensity.current.fontScale > 1.15f
@@ -1032,9 +1066,20 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                     Icon(Icons.Default.ArrowDropDown, "Graph type")
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    plots.forEach { s ->
+                    plots.forEachIndexed { index, s ->
                         DropdownMenuItem(
                             text = { Text(s) },
+                            leadingIcon = {
+                                val icon = when (index) {
+                                    0 -> R.drawable.bolt
+                                    1 -> R.drawable.metric_energy
+                                    2 -> R.drawable.metric_voltage
+                                    3 -> R.drawable.metric_current
+                                    else -> R.drawable.settings_bluetooth
+                                }
+                                Icon(androidx.compose.ui.res.painterResource(icon), null)
+                            },
+                            trailingIcon = { if (index == kind) Icon(Icons.Default.Check, "Selected") },
                             onClick = {
                                 m.set("chart", s)
                                 menu = false
@@ -1119,15 +1164,15 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 }
             } else if (selected != null) {
                 BoxWithConstraints(Modifier.weight(1f)) {
-                    val stacked = narrow || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp
+                    val stacked = narrow || showingAverage && maxWidth < 296.dp || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp
                     val labels: @Composable (Modifier) -> Unit = { slot ->
                         Legend(
                             a,
-                            if (kind == 4) "Signal" else "OUT1",
-                            selected.a.f(places) + " $unit",
+                            if (kind == 4) "Signal" else if (showingAverage) "OUT1 avg" else "OUT1",
+                            legendA!!.f(places) + " $unit",
                             slot,
                         )
-                        selected.b?.let { Legend(b, "OUT2", it.f(places) + " $unit", slot) }
+                        legendB?.let { Legend(b, if (showingAverage) "OUT2 avg" else "OUT2", it.f(places) + " $unit", slot) }
                     }
                     if (stacked) Column { labels(full) }
                     else
@@ -1177,11 +1222,13 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
         return
     }
     val max = remember(rows) { rows.maxOf { maxOf(it.a, it.b ?: it.a) } }
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
+    val idle = kind != 4 && max == 0.0
     val hi = chartCeiling(kind, max, !history && !m.demo && !m.recordingActive)
     val lo = if (kind == 4) floor(remember(rows) { rows.minOf { it.a } } / 5) * 5 - 5 else 0.0
     val description =
-        "${plots[kind]} · ${selected.a.f(places)} $unit" +
-            (selected.b?.let { " · ${it.f(places)} $unit" } ?: "")
+        "${plots[kind]} · " + (if (showingAverage) "Average " else "") + "${legendA!!.f(places)} $unit" +
+            (legendB?.let { " · ${it.f(places)} $unit" } ?: "")
     val inspect =
         Modifier.pointerInput(rec.id, history, range, kind) {
                 if (!history)
@@ -1220,7 +1267,13 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 .padding(end = 9.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            val digits = if (kind == 1) 3 else if (kind == 4) 0 else 1
+            val mid = (hi + lo) / 2
+            val digits = when {
+                kind == 1 -> if (abs(mid * 1000 - round(mid * 1000)) > 1e-6) 5 else 3
+                mid == round(mid) -> 0
+                mid * 10 == round(mid * 10) -> 1
+                else -> 2
+            }
             for (v in listOf(hi, (hi + lo) / 2, lo)) Reading(
                 v.f(digits) + " $unit",
                 full,
@@ -1277,7 +1330,8 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                     }
                 }
                 for ((i, trace) in traces.withIndex()) {
-                    val color = if (i == 0) a else b
+                    if (idle && i == 1) continue
+                    val color = if (idle) neutral else if (i == 0) a else b
                     fun value(p: Point) = if (i == 0) p.a else p.b!!
                     val area = trace.area
                     val path = trace.path
@@ -1297,7 +1351,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                                 cap = StrokeCap.Round,
                             ),
                     )
-                    drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
+                    if (!showingAverage) drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
                 }
                 if (cursor != null)
                     drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
@@ -1341,7 +1395,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 }
                 FilledTonalButton({ inspectAt(null) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(18.dp))
-                    Text("Latest")
+                    Text(if (average != null) "Average" else "Latest")
                 }
             } else {
                 Small(date(first, "HH:mm:ss"))

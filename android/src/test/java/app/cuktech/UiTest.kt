@@ -154,7 +154,7 @@ class UiTest {
         // Opening a cached summary now loads the full recording asynchronously.
         ui.waitUntil(5000) { ui.onAllNodesWithText("Export CSV").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Export CSV").assertExists()
-        ui.onNodeWithText("Rename").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Rename").performScrollTo().performClick()
         ui.onNode(hasSetTextAction() and hasText("Recording name"))
             .performTextReplacement("  Overnight test  ")
         ui.onNodeWithText("Save").performScrollTo().performClick()
@@ -395,7 +395,7 @@ class UiTest {
         ui.onNodeWithText("Save").performClick()
         ui.onNodeWithText("Overnight test").assertExists()
         card.performClick()
-        ui.onNodeWithText("Rename").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Rename").performScrollTo().performClick()
         editor.performTextReplacement("Discard")
         ui.onNodeWithText("Cancel").performClick()
         ui.runOnIdle {
