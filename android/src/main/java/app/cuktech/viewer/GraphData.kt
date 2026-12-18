@@ -290,3 +290,10 @@ fun graphScale(values: DoubleArray, reuse: Boolean = false, count: Int = values.
     }
     return GraphScale(v[a], v[b], a, end - b)
 }
+
+internal fun graphReadout(value: Double, unit: String): String = when {
+    !value.isFinite() -> "—"
+    value == 0.0 -> "0"
+    unit == "%" && value == round(value) -> value.toInt().toString()
+    else -> String.format(Locale.US, "%.3f", value)
+}

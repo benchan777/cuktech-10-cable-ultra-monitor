@@ -198,6 +198,8 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
 class GraphModel : ViewModel() {
     data class Snapshot(val views: List<GraphData>, val recording: Recording?)
 
+    // Keep the latest immutable batch across rotation, with stable graph identity.
+    var refreshed: Snapshot? = null
     var graph by mutableStateOf<Snapshot?>(null)
         private set
 
@@ -210,6 +212,7 @@ class GraphModel : ViewModel() {
 
     fun close() {
         job?.cancel()
+        refreshed = null
         graph = null
         busy = false
         error = null
@@ -222,7 +225,9 @@ class GraphModel : ViewModel() {
         job =
             viewModelScope.launch {
                 try {
-                    graph = withContext(Dispatchers.IO) { load() }
+                    val loaded = withContext(Dispatchers.IO) { load() }
+                    refreshed = null
+                    graph = loaded
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

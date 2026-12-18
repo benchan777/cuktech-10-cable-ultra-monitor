@@ -19,6 +19,24 @@ import org.robolectric.annotation.*
 class ViewerTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    @Test fun liveInspectionAndResume() {
+        val first = sampleData()
+        rule.setContent { MaterialTheme { GraphViewer(first, streaming = true) {} } }
+        val last = "Sample ${first.rows.size} of ${first.rows.size}"
+        rule.onNodeWithText(last).assertExists()
+        rule.onNodeWithContentDescription("Zoom in").performClick()
+        rule.onNodeWithText("Go live").performClick()
+        rule.onNodeWithText(last).assertExists()
+        rule.onNodeWithText("Live").assertExists()
+    }
+
+    @Test fun precision() {
+        Assert.assertEquals("50",graphReadout(50.0,"%"))
+        Assert.assertEquals("0",graphReadout(0.0,"W"))
+        Assert.assertEquals("0.123",graphReadout(0.123,"Wh"))
+        Assert.assertEquals("—",graphReadout(Double.NaN,"V"))
+    }
+
     private fun save(tag: String) {
         rule.waitForIdle()
         val bitmap =

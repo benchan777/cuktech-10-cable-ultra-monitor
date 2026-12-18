@@ -83,6 +83,14 @@ private fun RenameEditor(id: String, hint: String, cancel: () -> Unit, saved: ()
     }
 }
 
+private class LibrarySummary(summary:CardSummary) {
+    val seconds = summary.seconds
+    val wh1 = summary.wh1
+    val wh2 = summary.wh2
+    val total = summary.total
+    val productLabels = summary.productLabels
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun History(scroll: LazyListState) {
@@ -90,8 +98,44 @@ fun History(scroll: LazyListState) {
     val m = model()
     val host = LocalHost.current
     val locked = if (m.radio.running || m.demo || m.saveError) m.segment.id else null
-    val files by produceState<List<java.io.File>>(emptyList(), m.historyVersion, locked) {
+    val library by produceState<List<java.io.File>>(emptyList(), m.historyVersion, locked) {
         value = withContext(Dispatchers.IO) { m.orderedHistory(locked) }
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    var order by rememberSaveable { mutableStateOf(m.text("library.order","Newest")) }
+    var favorites by rememberSaveable { mutableStateOf(false) }
+    var unsynced by rememberSaveable { mutableStateOf(false) }
+    var port by rememberSaveable { mutableIntStateOf(0) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var filters by remember { mutableStateOf(false) }
+    val indexed = query.isNotBlank() || port != 0 || order in listOf("Duration","Energy")
+    val index by produceState<Map<String,LibrarySummary>>(emptyMap(),library,indexed,m.historyVersion) {
+        value = if (!indexed) emptyMap() else withContext(Dispatchers.IO) {
+            library.mapNotNull { file ->
+                runCatching { file.nameWithoutExtension to LibrarySummary(m.previews.load(file,m::load)) }.getOrNull()
+            }.toMap()
+        }
+    }
+    val files = if (!indexed && order == "Newest" && !favorites && !unsynced) library else {
+        val filtered = library.filter { file ->
+            val id = file.nameWithoutExtension
+            val row = index[id]
+            val live = if (id == locked) m.segment else null
+            val labels = live?.productLabels?.toList() ?: row?.productLabels.orEmpty()
+            val name = labels.joinToString(" + ") { m.alias(it) }.ifBlank { "Unidentified device" }
+            (!favorites || m.pref("favorite.$id")) &&
+                (!unsynced || !m.sync.enabled || m.sync.badge(id,id==locked || id in m.parts)!="Synced") &&
+                (port!=1 || (live?.wh1 ?: row?.wh1 ?: 0.0)>0) &&
+                (port!=2 || (live?.wh2 ?: row?.wh2 ?: 0.0)>0) &&
+                (query.isBlank() || name.contains(query.trim(),true) || m.recordingName(id).contains(query.trim(),true))
+        }
+        val ordered = when(order) {
+            "Oldest" -> filtered.asReversed()
+            "Energy" -> filtered.sortedByDescending { index[it.nameWithoutExtension]?.total }
+            "Duration" -> filtered.sortedByDescending { index[it.nameWithoutExtension]?.seconds }
+            else -> filtered
+        }
+        ordered.sortedByDescending { it.nameWithoutExtension == locked }
     }
     val eligible =
         remember(files, locked, m.parts.toSet()) {
@@ -122,6 +166,29 @@ fun History(scroll: LazyListState) {
     }
     androidx.activity.compose.BackHandler(enabled = selecting) { cancelSelection() }
     Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+        if (!selecting && searching) Row(full,verticalAlignment=Alignment.CenterVertically) {
+            OutlinedTextField(query,{query=it},singleLine=true,modifier=Modifier.weight(1f),
+                placeholder={ Text("Name or device") },trailingIcon={
+                    IconButton({ query=""; searching=false }) { Icon(Icons.Default.Close,"Close search") }
+                })
+            Box {
+                TextButton({filters=true}) { Text(order) }
+                DropdownMenu(filters,{filters=false}) {
+                    listOf("Newest","Oldest","Duration","Energy").forEach { option ->
+                        DropdownMenuItem({Text(option)},{
+                            order=option; m.set("library.order",option); filters=false
+                        })
+                    }
+                    HorizontalDivider()
+                    listOf("Any output","OUT1","OUT2").forEachIndexed { i,label ->
+                        DropdownMenuItem({Text(if (port==i) "✓ $label" else label)},{port=i;filters=false})
+                    }
+                    DropdownMenuItem({Text(if (favorites) "✓ Favourites only" else "Favourites only")},{favorites=!favorites;filters=false})
+                    if (m.sync.enabled) DropdownMenuItem({Text(if (unsynced) "✓ Unsynced only" else "Unsynced only")},{unsynced=!unsynced;filters=false})
+                    DropdownMenuItem({Text("Clear filters")},{query=""; favorites=false; unsynced=false; port=0;filters=false})
+                }
+            }
+        }
         if (!selecting) {
             BoxWithConstraints(full) {
                 val title = if(files.size==1) "1 recording" else "${files.size} recordings"
@@ -136,14 +203,17 @@ fun History(scroll: LazyListState) {
                 val buttonWidth = labels.sumOf {
                     measure.measure(it, MaterialTheme.typography.labelLarge, softWrap = false).size.width
                 }
-                val padding = (if (sync.enabled) 48 else 0) + (if (canSelect) 52 else 20)
+                val padding = 48 + (if (sync.enabled) 48 else 0) + (if (canSelect) 52 else 20)
                 val compact = titleWidth + buttonWidth + with(androidx.compose.ui.platform.LocalDensity.current) {
                     (padding + 24).dp.roundToPx()
                 } > constraints.maxWidth
                 Row(full.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val iconSpace = 48.dp * ((if (sync.enabled) 1 else 0) + labels.size)
+                    val iconSpace = 48.dp * (1 + (if (sync.enabled) 1 else 0) + labels.size)
                     Text(title, Modifier.widthIn(max = (this@BoxWithConstraints.maxWidth - iconSpace).coerceAtLeast(0.dp)), style = titleStyle,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton({searching=!searching}) {
+                        Icon(Icons.Default.Search,"Search and filter recordings",tint=scheme.primary)
+                    }
                     if (sync.enabled) {
                         IconButton({
                             if (sync.trusted) {
@@ -296,7 +366,9 @@ fun History(scroll: LazyListState) {
             Text(sync.status, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        if (files.isEmpty()) Small("Cable sessions save automatically.")
+        if (!selecting && !searching && (query.isNotEmpty() || favorites || unsynced || port!=0 || order!="Newest"))
+            TextButton({ searching=true }) { Text("$order · Edit filters") }
+        if (files.isEmpty()) Small(if (library.isEmpty()) "Cable sessions save automatically." else "No matching recordings")
         LazyColumn(
             state = scroll,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -305,7 +377,7 @@ fun History(scroll: LazyListState) {
             items(files, key = { it.name }) { file ->
                 val id = file.nameWithoutExtension
                 val active = id == locked
-                var open by remember { mutableStateOf(false) }
+                var open by rememberSaveable(id) { mutableStateOf(false) }
                 var failed by remember { mutableStateOf(false) }
                 val live = if (active) model().segment else null
                 val summary by produceState<CardSummary?>(null, id, active, m.historyVersion) {
@@ -444,6 +516,7 @@ fun History(scroll: LazyListState) {
                                                         }
                                                         Icon(painterResource(drawable), state, Modifier.size(18.dp), tint = tint)
                                                     }
+                                                    if (m.pref("favorite.$id")) Icon(Icons.Default.Star,"Favourite",Modifier.size(16.dp),tint=ink(1))
                                                     Text(
                                                         name,
                                                         Modifier.weight(1f, fill = false),
@@ -493,10 +566,21 @@ fun History(scroll: LazyListState) {
                                                             Reading(duration, Modifier.width(scaled(76)), small, muted)
                                                         }
                                                         // Only the text determines the height of this row.
-                                                        Box(Modifier.matchParentSize().padding(start = scaled(120), end = scaled(84)),
+                                                        Box(Modifier.matchParentSize().padding(start = maxOf(scaled(120), available / 2 + 10.dp), end = scaled(84)),
                                                             contentAlignment = Alignment.Center) {
                                                             RecordingSparkline(rec.points,
-                                                                Modifier.widthIn(max = 100.dp).fillMaxWidth().heightIn(max = 14.dp).fillMaxHeight())
+                                                                Modifier.widthIn(max = 100.dp).fillMaxWidth().heightIn(max = 14.dp).fillMaxHeight()
+                                                                    .then(if (selecting || rec.samples == 0) Modifier else Modifier.combinedClickable(
+                                                                        onClickLabel="View graph",
+                                                                        onLongClick={
+                                                                            if (!m.merging) {
+                                                                                if (protected) renameId=id
+                                                                                else { renameId=null; selecting=true; chosen=chosen+id }
+                                                                            }
+                                                                        }
+                                                                    ) {
+                                                                        host.viewSession(file,"$timestamp · $name",live)
+                                                                    }))
                                                         }
                                                     }
                                                 }
@@ -583,6 +667,8 @@ fun History(scroll: LazyListState) {
                                     FilledTonalButton({ host.export(if (active) recording.snapshot() else recording) }) {
                                         Text("Export CSV")
                                     }
+                                    val favorite=m.pref("favorite.$id")
+                                    TextButton({m.set("favorite.$id",!favorite)}) { Text(if (favorite) "Unfavourite" else "Favourite") }
                                     if(renameId!=id) TextButton({renameId=id},enabled=!m.merging) { Text("Rename") }
                                 }
                                 Chart(recording, history = true)

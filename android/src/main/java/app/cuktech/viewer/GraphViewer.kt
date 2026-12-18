@@ -90,7 +90,7 @@ private fun RowScope.Tile(
     val value =
         if (reading.values[m.column].isFinite())
             remember(reading, m) {
-                String.format(java.util.Locale.US, "%.3f", reading.values[m.column])
+                graphReadout(reading.values[m.column],m.unit)
             } + " " + m.unit
         else "—"
     val height = if (compact) 52.dp else 64.dp
@@ -163,6 +163,7 @@ fun GraphViewer(
     status: String? = null,
     openCsv: (() -> Unit)? = null,
     views: List<GraphData> = listOf(initial),
+    streaming: Boolean = false,
     close: () -> Unit,
 ) {
     var page by rememberSaveable(initial) { mutableIntStateOf(0) }
@@ -183,7 +184,7 @@ fun GraphViewer(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
     val cable = views.size > 1
-    val ports = remember(initial) { if (cable) initial.activePorts() else 0 }
+    val ports = remember(views) { if (cable) views.first().activePorts() else 0 }
     fun keyFor(i: Int) = if (!cable) "traces" else "cable.$i." + if (i == 0) ports else if (i == 3) "input.$ports" else 0
     val masks =
         List(views.size) { i ->
@@ -204,15 +205,20 @@ fun GraphViewer(
     var clipping by remember { mutableStateOf(false) }
     val solos = List(views.size) { rememberSaveable(initial) { mutableIntStateOf(0) } }
     var previous by solos[page]
-    var selected by rememberSaveable(initial) { mutableIntStateOf(initial.peak) }
-    var window by rememberSaveable(initial, stateSaver = windowSaver) { mutableStateOf(data.full) }
+    var inspecting by rememberSaveable(initial) { mutableStateOf(!streaming) }
+    var cursor by rememberSaveable(initial) { mutableIntStateOf(initial.peak) }
+    var viewport by rememberSaveable(initial, stateSaver = windowSaver) { mutableStateOf(data.full) }
+    val selected = if (inspecting) cursor.coerceIn(data.rows.indices) else data.rows.lastIndex
+    val window = if (inspecting) viewport else data.full
     // Share horizontal navigation, but keep independent scales for each series.
     val ranges = List(views.size) { rememberSaveable(initial) { mutableStateOf(ScaleMode.AUTO) } }
     var mode by ranges[page]
     val fullRange = mode != ScaleMode.AUTO
     fun inspect(index: Int) {
         if (index != selected) tick()
-        selected = index
+        viewport = window
+        inspecting = true
+        cursor = index
     }
     val point = remember(data, selected) { data.rows[selected] }
     val visible = remember(data, window) { data.visible(window) }
@@ -230,8 +236,9 @@ fun GraphViewer(
     val custom = bands.items.any { it.fixed }
     fun change(w: Viewport) {
         if (window != w) {
-            window = w
-            selected = selected.coerceIn(data.visible(w))
+            viewport = w
+            inspecting = true
+            cursor = selected.coerceIn(data.visible(w))
         }
     }
     fun zoom(by: Float) {
@@ -432,7 +439,7 @@ fun GraphViewer(
                         IconButton(onClick = close, enabled = !saving) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                "Back to recordings",
+                                "Back",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -452,6 +459,9 @@ fun GraphViewer(
                                     fontSize = 12.sp,
                                     lineHeight = 15.sp,
                                 )
+                        }
+                        if (streaming) TextButton({ inspecting = false }) {
+                            Text(if (inspecting) "Go live" else "Live",color=Trace,maxLines=1)
                         }
                         if (compact && !idle) controls(true)
                         if (inlineSmoothing && !idle)
@@ -589,7 +599,15 @@ fun GraphViewer(
                                 .background(Night),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
+                            if ((page == 1 && ports == 2) || (page == 2 && ports == 1)) {
+                                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                                    Text("No activity on OUT$page",color=PaleText)
+                                    Row {
+                                        TextButton({ page = ports }) { Text("View OUT$ports",color=Trace) }
+                                        TextButton({ page = 0 }) { Text("Both outputs",color=Trace) }
+                                    }
+                                }
+                            } else Text(
                                 if (hidden) "No activity in selected traces"
                                 else if (page in 1..2) "No output activity on OUT$page"
                                 else "No output activity recorded",
@@ -936,18 +954,23 @@ private fun Plot(
         val latestArea by rememberUpdatedState(area)
         val latestWindow by rememberUpdatedState(window)
         val latestSelected by rememberUpdatedState(selected)
+        // A new immutable sample batch must not cancel a drag or pinch.
+        val latestData by rememberUpdatedState(data)
+        val latestSelect by rememberUpdatedState(select)
+        val latestChange by rememberUpdatedState(change)
         val gestures =
-            Modifier.pointerInput(data) {
+            Modifier.pointerInput(Unit) {
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = false)
                     first.consume()
+                    val source = latestData
                     val original = latestSelected
                     var working = latestWindow
                     fun pick(x: Float) {
-                        select(
-                            data
+                        latestSelect(
+                            source
                                 .nearest(working.time(latestArea.fraction(x)))
-                                .coerceIn(data.visible(working))
+                                .coerceIn(source.visible(working))
                         )
                     }
                     pick(first.position.x)
@@ -956,19 +979,19 @@ private fun Plot(
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
                         if (fingers >= 2) {
-                            if (!multi) select(original)
+                            if (!multi) latestSelect(original)
                             multi = true
                             val from = event.calculateCentroid(useCurrent = false)
                             val to = event.calculateCentroid(useCurrent = true)
                             if (from.isSpecified && to.isSpecified) {
                                 working =
-                                    data.transform(
+                                    source.transform(
                                         working,
                                         event.calculateZoom(),
                                         latestArea.fraction(from.x),
                                         latestArea.fraction(to.x),
                                     )
-                                change(working)
+                                latestChange(working)
                             }
                         } else if (!multi && fingers == 1)
                             pick(event.changes.first { it.pressed }.position.x)
@@ -1039,21 +1062,24 @@ private fun Timeline(
                 }
             }
         }
+    val latestData by rememberUpdatedState(data)
+    val latestSelect by rememberUpdatedState(select)
     val touch =
-        Modifier.pointerInput(data) {
+        Modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 down.consume()
+                val source = latestData
                 val w = current
                 val px = size.width.toDouble()
                 val x0 = (down.position.x / px).coerceIn(0.0, 1.0)
-                val a = (w.start - data.full.start) / data.full.width
-                val b = a + w.width / data.full.width
+                val a = (w.start - source.full.start) / source.full.width
+                val b = a + w.width / source.full.width
                 val handle = min(24.dp.toPx() / px, (b - a) * .28)
-                val minWidth = data.minSpan / data.full.width
+                val minWidth = source.minSpan / source.full.width
                 val mode =
                     when {
-                        w == data.full -> 0
+                        w == source.full -> 0
                         abs(x0 - a) <= handle && (b - a) * px > 36.dp.toPx() -> 1
                         abs(x0 - b) <= handle && (b - a) * px > 36.dp.toPx() -> 2
                         x0 in (a - .012)..(b + .012) -> 3
@@ -1069,14 +1095,14 @@ private fun Timeline(
                         if (dragged) {
                             val next =
                                 when (mode) {
-                                    1 -> data.section(min(x, b - minWidth), b)
-                                    2 -> data.section(a, max(x, a + minWidth))
+                                    1 -> source.section(min(x, b - minWidth), b)
+                                    2 -> source.section(a, max(x, a + minWidth))
                                     3 -> {
                                         val start =
                                             (a + x - x0).coerceIn(0.0, max(0.0, 1 - (b - a)))
-                                        data.section(start, start + (b - a))
+                                        source.section(start, start + (b - a))
                                     }
-                                    else -> data.section(x0, x)
+                                    else -> source.section(x0, x)
                                 }
                             latest(next)
                         }
@@ -1084,9 +1110,9 @@ private fun Timeline(
                     event.changes.forEach { it.consume() }
                 } while (event.changes.any { it.pressed })
                 if (!dragged) {
-                    val index = data.nearest(data.full.start + x0 * data.full.width)
-                    latest(data.centered(index, w))
-                    select(index)
+                    val index = source.nearest(source.full.start + x0 * source.full.width)
+                    latest(source.centered(index, w))
+                    latestSelect(index)
                 }
             }
         }

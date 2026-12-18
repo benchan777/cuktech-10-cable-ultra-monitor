@@ -690,9 +690,9 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
             }
         }
     if (rec.samples > 1) {
-        var expanded by remember(rec.id) { mutableStateOf(false) }
+        var expanded by remember(rec.id) { mutableStateOf(!showOutputs && m.pref("monitorSampling")) }
         Column(full.animateContentSize()) {
-            Row(full.heightIn(min=48.dp).clickable { expanded=!expanded },verticalAlignment=Alignment.CenterVertically) {
+            Row(full.heightIn(min=48.dp).clickable { expanded=!expanded; if (!showOutputs) m.set("monitorSampling",expanded) },verticalAlignment=Alignment.CenterVertically) {
                 Title("Sampling",Modifier.weight(1f))
                 Icon(if(expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,if(expanded) "Collapse sampling" else "Expand sampling")
             }
@@ -892,7 +892,10 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
     var menu by remember { mutableStateOf(false) }
     var historyMinutes by remember(rec.id) { mutableIntStateOf(0) }
     val range = if (history) historyMinutes else m.text("window", "1").toInt()
-    var span by remember(rec.id, range) { mutableDoubleStateOf(range * 60.0) }
+    var span by remember(rec.id, range) {
+        val stored = if (history) null else m.text("monitorSpan").toDoubleOrNull()
+        mutableDoubleStateOf(stored?.takeIf { it == 0.0 || it in 10.0..3600.0 } ?: (range * 60.0))
+    }
     if (!history && !m.pref(GRAPH_EXPANDED, true)) {
         Row(
             full.heightIn(min = 48.dp).clickable { m.set(GRAPH_EXPANDED, true) },
@@ -1029,7 +1032,10 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                                     span = minutes * 60.0
                                     inspectAt(null)
                                     if (history) historyMinutes = minutes
-                                    else m.set("window", minutes.toString())
+                                    else {
+                                        m.set("monitorSpan",span.toString())
+                                        m.set("window", minutes.toString())
+                                    }
                                 }
                                 .semantics {
                                     this.selected = picked
@@ -1099,6 +1105,19 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                     if (kind == 4) "No signal readings recorded" else "Waiting for samples",
                     Modifier.weight(1f),
                 )
+            if (!history && m.segment.rows.isNotEmpty() && (m.radio.running || m.demo)) {
+                val host = LocalHost.current
+                IconButton({
+                    val recording = m.segment
+                    if (recording.rows.isNotEmpty()) {
+                        val name = m.recordingName(recording.id).ifBlank {
+                            recording.productLabels.joinToString(" + ") { m.alias(it) }.ifBlank { "Recording" }
+                        }
+                        val title = recordingTimeLabel(recording.rows.first().time) + " · " + name
+                        host.viewSession(java.io.File(m.files, recording.id + ".bin"), title, recording)
+                    }
+                }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Open recording graph") }
+            }
             if (onReset != null)
                 IconButton(
                     onClick = onReset,
@@ -1110,7 +1129,8 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 }
         }
     }
-    val height = if (history) 126.dp else 100.dp
+    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val height = if (history) 126.dp else (100 + (screenHeight - 700) / 4).coerceIn(100,220).dp
     val footerHeight = maxOf(52.dp, scaled(36))
     if (selected == null) {
         if (history)
@@ -1144,6 +1164,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                             }
                             if (pinching) event.changes.forEach { it.consume() }
                         } while (event.changes.any { it.pressed })
+                        if (pinching && !history) m.set("monitorSpan",span.toString())
                     }
             }
             .pointerInput(rec.id, history, range, kind) {

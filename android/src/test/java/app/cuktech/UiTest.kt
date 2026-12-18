@@ -408,7 +408,7 @@ class UiTest {
     }
 
     @Test
-    fun activeGraphSnapshot() {
+    fun activeGraphFollowsCurrentSegment() {
         val m = ui.activity.m
         val port = Port(10.0, 1.0)
         fun append(t: Long) {
@@ -435,7 +435,11 @@ class UiTest {
             val file = m.orderedHistory(m.segment.id).first { it.nameWithoutExtension == m.segment.id }
             Assert.assertEquals(3, m.load(file).rows.size)
         }
-        ui.onNodeWithText("of 2", substring = true).assertExists()
+        ui.mainClock.advanceTimeBy(1200)
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Sample 3 of 3", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Live").assertExists()
     }
 
     @Test

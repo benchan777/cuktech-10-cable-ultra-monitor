@@ -198,11 +198,38 @@ class MainActivity : ComponentActivity() {
                         if (graph == null) holder.SaveableStateProvider("monitor") { Home() }
                         if (graph != null)
                             key(graph) {
+                                val id = graph.recording?.id
+                                var shown by remember { mutableStateOf(graphs.refreshed ?: graph) }
+                                var live by remember { mutableStateOf(id != null && id == m.segment.id) }
+                                LaunchedEffect(graph) {
+                                    if (live && id != null) {
+                                        while (m.segment.id == id && (m.demo || m.radio.running || m.saveError)) {
+                                            if (m.segment.rows.size > (shown.recording?.rows?.size ?: 0)) {
+                                                val copy = m.segment.snapshot()
+                                                shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                    GraphModel.Snapshot(openRecording(copy, graph.views.first().name),copy)
+                                                }
+                                                graphs.refreshed = shown
+                                            }
+                                            kotlinx.coroutines.delay(1000)
+                                        }
+                                        val final = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching {
+                                                val copy = m.load(java.io.File(m.files,"$id.bin"))
+                                                GraphModel.Snapshot(openRecording(copy, graph.views.first().name),copy)
+                                            }.getOrNull()
+                                        }
+                                        if (final != null && final.views.first().rows.size >= shown.views.first().rows.size) shown = final
+                                        graphs.refreshed = shown
+                                        live = false
+                                    }
+                                }
                                 GraphViewer(
                                     initial = graph.views.first(),
-                                    views = graph.views,
+                                    views = shown.views,
+                                    streaming = live,
                                     openCsv = ::openCsv,
-                                    save = graph.recording?.let { data -> { export(data) } },
+                                    save = shown.recording?.let { data -> { export(data) } },
                                     close = graphs::close,
                                 )
                             }
