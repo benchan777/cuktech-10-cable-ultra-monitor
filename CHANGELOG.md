@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.45
+
+- Hover inside a sampling gap to see its bounds, duration and effect on combined energy. Click Coverage to open Sampling and compare estimated and excluded time.
+
 ## 0.26.44
 
 - Enabling two-way sync now turns on automatic sync by default. The confirmation explains this before you proceed. Existing sync preferences are preserved.

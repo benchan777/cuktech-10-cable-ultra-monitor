@@ -118,7 +118,7 @@ class UiTest {
         ui.onNodeWithText("Live · 5 s average").assertExists()
         ui.onNodeWithText("Power loss").assertExists()
         ui.onNodeWithText("Energy by output").assertDoesNotExist()
-        ui.onNodeWithText("Sampling").performScrollTo().performClick()
+        ui.onNodeWithText("Coverage").performScrollTo().performClick()
         listOf(
                 "Demo session · both outputs",
                 "Energy estimated during gaps",

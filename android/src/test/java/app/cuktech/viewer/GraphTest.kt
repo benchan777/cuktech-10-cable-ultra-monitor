@@ -5,6 +5,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GraphTest {
+    @Test fun inspectIntervalsWithoutInventingSamples() {
+        val values = DoubleArray(20)
+        val data = GraphData("test", listOf(
+            Reading(0, emptyList(), values),
+            Reading(2000, emptyList(), values),
+            Reading(7000, emptyList(), values.copyOf().apply { this[16] = .01; this[17] = .02 }, estimated = true),
+            Reading(8000, emptyList(), values, gap = true),
+            Reading(8001, emptyList(), values, gap = true)
+        ))
+        assertNull(data.gapAt(1000.0))
+        assertNull(data.gapAt(2000.0))
+        assertEquals(.03, data.gapAt(3000.0)!!.wh!!, 1e-9)
+        assertNull(data.gapAt(7000.0))
+        assertNull(data.gapAt(7100.0)!!.wh)
+        assertNull(data.gapAt(8000.5))
+    }
+
     val header = "Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)"
 
     fun graph(vararg times: Long) =

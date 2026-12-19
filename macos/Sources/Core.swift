@@ -396,7 +396,9 @@ struct Session: Codable, Identifiable {
     values[10] = sample.input?.amps ?? .nan
     values[11] = sample.input?.watts ?? .nan
     values[12] = seconds
-    values[13] = index > 0 && (sample.interrupted == true || sample.interval(after:samples[index-1]) > 5) ? 1 : 0
+    // Internal chart status. Keep estimates connected and exclusions broken.
+    let interval = index > 0 ? sample.interval(after:samples[index-1]) : 0
+    values[13] = index > 0 && (sample.interrupted == true || interval > 5) ? 1 : (interval > 2 ? 2 : 0)
     values[16] = sample.accumulated1 ?? 0
     values[17] = sample.accumulated2 ?? 0
     values[18] = sample.battery1.map(Double.init) ?? .nan
@@ -689,7 +691,22 @@ enum GraphKind:String, CaseIterable {
   }
 }
 
+struct GraphGap {
+  let start:Date, end:Date
+  let duration:Double
+  let estimatedWh:Double?
+  init?(_ a:Sample,_ b:Sample) {
+    let dt = b.interval(after:a)
+    guard dt > 0, b.time > a.time, b.interrupted == true || dt > 2 else { return nil }
+    start = a.time
+    end = b.time
+    duration = dt
+    estimatedWh = b.interrupted == true || dt > 5 ? nil : (a.total + b.total) * dt / 7200
+  }
+}
+
 struct GraphRow:Identifiable {
+  var gap:GraphGap? = nil
   let time:Date
   let one:Double
   let two:Double?
@@ -734,8 +751,10 @@ struct GraphWindow {
     } else {
       let visible = all ? session.samples.overview { var v = $0; v.interrupted = true; return v } : session.samples.window(from:from,through:finish) { $0.time }
       let points = PlotPoint.points(visible,summarized:all ? session.samples.prefixCount : 0)
-      rows = points.map { p in
-        GraphRow(time:p.reading.time,one:type.value(p.reading,first:true),two:type.value(p.reading,first:false),segment:p.segment)
+      let prefix = all ? session.samples.prefixCount : 0
+      rows = points.enumerated().map { index,p in
+        let gap = index > prefix ? GraphGap(points[index-1].reading,p.reading) : nil
+        return GraphRow(gap:gap,time:p.reading.time,one:type.value(p.reading,first:true),two:type.value(p.reading,first:false),segment:p.segment)
       }
       let peak = rows.reduce(0.0) { max($0,$1.one,$1.two ?? 0) }
       let minScale = type == .energy ? 0.001 : 0.01
@@ -746,6 +765,12 @@ struct GraphWindow {
   }
   func displayBounds(waiting: Bool) -> ClosedRange<Double> {
     waiting && kind == .power ? 0...max(5, bounds.upperBound) : bounds
+  }
+  func gap(at time:Date) -> GraphGap? {
+    rows.first { row in
+      guard let gap = row.gap else { return false }
+      return time > gap.start && time < gap.end
+    }?.gap
   }
   func nearest(_ time:Date) -> GraphRow? {
     guard let row = rows.min(by:{abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time))}),

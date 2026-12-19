@@ -457,11 +457,25 @@ struct MeasurementPlot:View,Equatable {
     }.font(.callout).readingColumn(152,alignment:.leading).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
   }
   var body:some View {
-    let focus = (fixed ?? pointer).flatMap { window.nearest($0) }
+    let target = fixed ?? pointer
+    let gap = target.flatMap { window.gap(at:$0) }
+    let focus = gap == nil ? target.flatMap { window.nearest($0) } : nil
     Chart {
       trace(first:true)
       if kind != .signal { trace(first:false) }
-      if let focus {
+      if let gap, let target {
+        RuleMark(x:.value("Time",target)).foregroundStyle(TileInk.secondary)
+          .annotation(position:target < window.start.addingTimeInterval(window.end.timeIntervalSince(window.start)/2) ? .trailing : .leading,
+                      alignment:.center,spacing:12,overflowResolution:.init(x:.fit(to:.chart),y:.fit(to:.chart))) {
+            VStack(alignment:.leading,spacing:3) {
+              Text(number(gap.duration,3) + " s gap").bold()
+              Text(gap.start.formatted(date:.omitted,time:.standard) + " – " + gap.end.formatted(date:.omitted,time:.standard))
+              if let wh = gap.estimatedWh {
+                Text("Combined · " + number(wh,4) + " Wh estimated and included")
+              } else { Text("Excluded from energy totals") }
+            }.font(.callout).frame(maxWidth:220,alignment:.leading).padding(9).background(TileInk.raised,in:RoundedRectangle(cornerRadius:10))
+          }
+      } else if let focus {
         let roomOnRight = window.end.timeIntervalSince(focus.time) >= focus.time.timeIntervalSince(window.start)
         RuleMark(x:.value("Time",focus.time)).foregroundStyle(TileInk.secondary)
           .annotation(position:roomOnRight ? .trailing : .leading,alignment:.center,spacing:12,
@@ -499,10 +513,10 @@ struct MeasurementPlot:View,Equatable {
           pointer = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self)
         }.onTapGesture { point in
           guard !history, let anchor = proxy.plotFrame, geo[anchor].contains(point),
-            let time = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self),
-            let sample = window.nearest(time) else { return }
+            let time = proxy.value(atX:point.x-geo[anchor].minX,as:Date.self) else { return }
           pointer = nil
-          pin(sample.time)
+          if window.gap(at:time) != nil { pin(time) }
+          else if let sample = window.nearest(time) { pin(sample.time) }
         }
       }
     }.frame(height:history ? 190 : plotHeight)

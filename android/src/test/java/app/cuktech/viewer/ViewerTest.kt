@@ -19,6 +19,22 @@ import org.robolectric.annotation.*
 class ViewerTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    @Test fun tapInsideGapThenReturnToSample() {
+        val rec = app.cuktech.Recording()
+        val port = app.cuktech.Port(9.0, 1.0)
+        for (time in listOf(0L, 1000L, 9000L, 10000L))
+            rec.add(app.cuktech.Row(time, time, port, port, null))
+        val profiles = openRecording(rec, "Gap")
+        rule.setContent { MaterialTheme { GraphViewer(profiles.first(), views = profiles) {} } }
+        val plot = rule.onNodeWithContentDescription("Measurement plot")
+        plot.performTouchInput { click(center) }
+        rule.onNodeWithText("No sample").assertExists()
+        rule.onNodeWithText("Excluded from energy totals", substring = true).assertExists()
+        plot.performTouchInput { click(Offset(1f, center.y)) }
+        rule.onNodeWithText("Sample 1 of 4").assertExists()
+        rule.onNodeWithText("No sample").assertDoesNotExist()
+    }
+
     @Test fun liveInspectionAndResume() {
         val first = sampleData()
         rule.setContent { MaterialTheme { GraphViewer(first, streaming = true) {} } }

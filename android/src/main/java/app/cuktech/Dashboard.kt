@@ -647,6 +647,11 @@ private fun EnergyBlock(label: String?, content: @Composable ColumnScope.() -> U
 @Composable
 fun Stats(rec: Recording, showOutputs: Boolean = true) {
     val m = model()
+    var expanded by remember(rec.id) { mutableStateOf(!showOutputs && m.pref("monitorSampling")) }
+    fun setSampling(open: Boolean) {
+        expanded = open
+        if (!showOutputs) m.set("monitorSampling", open)
+    }
     val paired = rec.pairedTime > 0
     EnergyBlock(if (rec.demo) "Demo session · both outputs" else "Session totals · both outputs") {
         Line {
@@ -664,7 +669,8 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
                 Small("Efficiency")
                 Title(sessionEfficiency(rec.input, rec.paired)?.let { it.f() + "%" } ?: "—%")
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).heightIn(min = 48.dp)
+                .clickable(enabled = rec.samples > 1, onClickLabel = "Open sampling details") { setSampling(true) }) {
                 Small("Coverage")
                 Title(rec.coverage.f() + "%")
             }
@@ -696,9 +702,9 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
             }
         }
     if (rec.samples > 1) {
-        var expanded by remember(rec.id) { mutableStateOf(!showOutputs && m.pref("monitorSampling")) }
+
         Column(full.animateContentSize()) {
-            Row(full.heightIn(min=48.dp).clickable { expanded=!expanded; if (!showOutputs) m.set("monitorSampling",expanded) },verticalAlignment=Alignment.CenterVertically) {
+            Row(full.heightIn(min=48.dp).clickable { setSampling(!expanded) },verticalAlignment=Alignment.CenterVertically) {
                 Title("Sampling",Modifier.weight(1f))
                 Icon(if(expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,if(expanded) "Collapse sampling" else "Expand sampling")
             }
@@ -722,11 +728,11 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
                 )
                 HorizontalDivider()
                 Line {
-                    SampleMetric("Estimated intervals", rec.gaps.toString(), energyInk(), Modifier.weight(1f))
+                    SampleMetric("Estimated intervals", "${rec.gaps} · ${(rec.seconds - rec.covered - rec.excluded).coerceAtLeast(0.0).f()} s", energyInk(), Modifier.weight(1f))
                     SampleMetric("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s",
                         currentInk(), Modifier.weight(1f))
                 }
-                Small("Coverage counts intervals up to 2 s. Gaps through 5 s are estimated. Longer gaps are excluded.")
+                Small("Coverage counts intervals up to 2 s. Intervals over 2 s through 5 s are estimated. Longer gaps and marked interruptions are excluded.")
             }
         }
     }
@@ -754,7 +760,20 @@ internal data class Point(
     val a: Double,
     val b: Double?,
     val interrupted: Boolean = false,
+    val reading: Row? = null,
 )
+
+internal fun List<Point>.gapAt(target: Double, prefix: Int): GapDetail? {
+    val right = -binarySearch { it.time.toDouble().compareTo(target) } - 1
+    // Summarized history can skip ordinary samples. Never classify those as gaps.
+    if (right !in (prefix + 1)..lastIndex) return null
+    val a = this[right - 1].reading ?: return null
+    val b = this[right].reading ?: return null
+    val dt = b.tick - a.tick
+    if (dt <= 0 || (!b.interrupted && dt <= 2000)) return null
+    val wh = if (b.interrupted || dt > 5000) null else (a.w + b.w) * dt / 7200000.0
+    return GapDetail(a.time, b.time, dt, wh)
+}
 
 internal fun List<Point>.closest(target: Double): Point? {
     if (isEmpty()) return null
@@ -1009,10 +1028,10 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 else
                     powerRows.windowPoints(start, !history && !all && rec.orderedPower, { it.time }) {
                             when (kind) {
-                                1 -> Point(it.time, it.wh1, it.wh2, it.interrupted)
-                                2 -> Point(it.time, it.one.v, it.two.v, it.interrupted)
-                                3 -> Point(it.time, it.one.a, it.two.a, it.interrupted)
-                                else -> Point(it.time, it.one.w, it.two.w, it.interrupted)
+                                1 -> Point(it.time, it.wh1, it.wh2, it.interrupted, it)
+                                2 -> Point(it.time, it.one.v, it.two.v, it.interrupted, it)
+                                3 -> Point(it.time, it.one.a, it.two.a, it.interrupted, it)
+                                else -> Point(it.time, it.one.w, it.two.w, it.interrupted, it)
                             }
                         }
             }
@@ -1039,6 +1058,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
     val duration = ((last ?: first) - first).coerceAtLeast(1L)
     // Wall-clock corrections can reverse live timestamps. Keep exact inspection there too.
     val ordered = remember(rows) { (1 until rows.size).all { rows[it - 1].time <= rows[it].time } }
+    val gap = if (ordered && kind != 4) cursor?.let { rows.gapAt(first + duration * it.toDouble(), prefix) } else null
     val selected =
         cursor?.let { x ->
             val target = first + duration * x.toDouble()
@@ -1162,6 +1182,8 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                     }
                     RecordingBadge(rec)
                 }
+            } else if (gap != null) {
+                Small(gap.label)
             } else if (selected != null) {
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val stacked = narrow || showingAverage && maxWidth < 296.dp || maxWidth < 253.dp || kind == 1 && maxWidth < 293.dp
@@ -1223,7 +1245,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
     val idle = kind != 4 && max == 0.0
     val hi = chartCeiling(kind, max, !history && !m.demo && !m.recordingActive)
     val lo = if (kind == 4) floor(remember(rows) { rows.minOf { it.a } } / 5) * 5 - 5 else 0.0
-    val description =
+    val description = if (gap != null) gap.label + " · " + gap.impact else
         "${plots[kind]} · " + (if (showingAverage) "Average " else "") + "${legendA!!.f(places)} $unit" +
             (legendB?.let { " · ${it.f(places)} $unit" } ?: "")
     val inspect =
@@ -1348,23 +1370,29 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                                 cap = StrokeCap.Round,
                             ),
                     )
-                    if (!showingAverage) drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
+                    if (!showingAverage && gap == null) drawCircle(color, 4.dp.toPx(), Offset(x(selected), y(value(selected))))
                 }
                 if (cursor != null)
-                    drawLine(grid, Offset(x(selected), 0f), Offset(x(selected), size.height))
+                    (if (gap == null) x(selected) else size.width * (cursor ?: 0f)).let { at ->
+                        drawLine(grid, Offset(at, 0f), Offset(at, size.height))
+                    }
             }
-            if (!history && cursor != null) {
+            if ((!history || gap != null) && cursor != null) {
                 Surface(
                     modifier =
                         Modifier.align(
                                 if ((cursor ?: 0f) < .5f) Alignment.TopEnd else Alignment.TopStart
                             )
                             .padding(4.dp)
-                            .widthIn(max = 148.dp),
+                            .widthIn(max = if (gap != null) 200.dp else 148.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
-                    Column(Modifier.padding(8.dp)) {
+                    if (gap != null) Column(Modifier.padding(8.dp)) {
+                        Small(date(gap.start, "HH:mm:ss") + " – " + date(gap.end, "HH:mm:ss"))
+                        Small(gap.label)
+                        Small(gap.impact)
+                    } else Column(Modifier.padding(8.dp)) {
                         SeriesKey(
                             a,
                             (if (kind == 4) "Signal" else "OUT1") +
@@ -1388,7 +1416,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
             if (cursor != null) {
                 Column(Modifier.weight(1f)) {
                     if(!history) Small("Viewing history")
-                    Small(date(selected.time, "HH:mm:ss"))
+                    Small(gap?.label ?: date(selected.time, "HH:mm:ss"))
                 }
                 FilledTonalButton({ inspectAt(null) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(18.dp))

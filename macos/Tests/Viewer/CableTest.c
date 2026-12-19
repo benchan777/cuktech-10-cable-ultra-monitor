@@ -56,7 +56,28 @@ static void checkCancel(const char *header,const char *format){
     assert(!readRecordingProgress(&g,data,length,&line,cancelParse,&offset));
     assert(offset>0 && line==128 && !g.text && !g.rows && !g.original && !g.cable);
 }
+static void inspectIntervals(void){
+    KMRow samples[5]={0};
+    CableRow values[5]={0};
+    KMGraph g={.rows=samples,.cable=values};
+    double seconds[]={0,2,7,8,8};
+    values[2].value[13]=2;
+    values[2].value[16]=.01;
+    values[2].value[17]=.02;
+    values[3].value[13]=values[4].value[13]=1;
+    for(int i=0;i<5;i++){
+        values[i].value[12]=seconds[i];
+        assert(cableNativeRow(&g,i));
+    }
+    assert(!cableGapAt(&g,1000) && !cableGapAt(&g,2000));
+    assert(cableGapAt(&g,3000)==2 && !samples[2].gap);
+    assert(fabs(cableEstimatedWh(&g,2)-.03)<1e-9);
+    assert(!cableGapAt(&g,7000) && cableGapAt(&g,7100)==3 && samples[3].gap);
+    assert(!cableGapAt(&g,8000.5));
+}
+
 int main(void){
+    inspectIntervals();
     checkCancel(HEADER,ROW "%d,regular,1,1,0,0,,\n");
     checkCancel("Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n","1,1,1,1,1,1,%d\n");
     puts("CSV cancellation releases partially parsed Cuktech and KM003C graphs.");

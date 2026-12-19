@@ -20,6 +20,7 @@ class Reading(
     val raw: List<String>,
     val values: DoubleArray,
     val gap: Boolean = false,
+    val estimated: Boolean = false,
 )
 
 data class Viewport(val start: Double, val width: Double) {
@@ -49,7 +50,7 @@ class GraphData(val name: String, val samples: List<Reading>, val metrics: List<
             val sample = samples[index]
             val raw = if (sample.raw.isEmpty()) emptyList() else
                 requireNotNull(projection).map { sample.raw[it].ifBlank { "—" } }
-            return Reading(sample.ms, raw, DoubleArray(6) { value(index, it) }, sample.gap)
+            return Reading(sample.ms, raw, DoubleArray(6) { value(index, it) }, sample.gap, sample.estimated)
         }
     }
 
@@ -76,6 +77,17 @@ class GraphData(val name: String, val samples: List<Reading>, val metrics: List<
             if (window.end >= full.end) last - width
             else (window.start / 1000).roundToLong().coerceIn(first, last - width)
         return VisibleTimes(start, start + width)
+    }
+
+    internal fun gapAt(ms: Double): app.cuktech.GapDetail? {
+        val right = -samples.binarySearch { it.ms.toDouble().compareTo(ms) } - 1
+        if (right !in 1..samples.lastIndex) return null
+        val a = samples[right - 1]
+        val b = samples[right]
+        if ((!b.gap && !b.estimated) || b.ms - a.ms <= 1) return null
+        val wh = if (b.gap) null else
+            (b.values[16] - a.values[16]) + (b.values[17] - a.values[17])
+        return app.cuktech.GapDetail(a.ms, b.ms, b.ms - a.ms, wh)
     }
 
     fun nearest(ms: Double): Int {

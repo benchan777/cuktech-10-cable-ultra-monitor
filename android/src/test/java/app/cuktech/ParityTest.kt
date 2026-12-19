@@ -5,6 +5,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ParityTest {
+    @Test fun liveAndSavedGapsAgreeWithRecorder() {
+        val rec = Recording()
+        val port = Port(9.0, 1.0)
+        for (t in listOf(0L, 2000L, 7000L, 8000L, 14000L))
+            rec.add(Row(t, t, port, port, null, interrupted = t == 8000L))
+        val live = rec.rows.map { Point(it.time, it.one.v, it.two.v, it.interrupted, it) }
+        val saved = app.cuktech.viewer.openRecording(rec, "Gaps").first()
+        for (ms in listOf(1000.0, 2000.0, 4000.0, 7000.0, 7500.0, 10000.0)) {
+            val gap = live.gapAt(ms, 0)
+            val imported = saved.gapAt(ms)
+            assertEquals(gap?.duration, imported?.duration)
+            if (gap?.wh != null) assertEquals(gap.wh, imported!!.wh!!, 1e-9)
+            else assertNull(imported?.wh)
+        }
+        assertNull(live.gapAt(4000.0, 2))
+        assertEquals(.025, live.gapAt(4000.0, 0)!!.wh!!, 1e-9)
+        assertEquals(7.0, rec.excluded, 1e-9)
+        assertEquals(5.0, rec.seconds - rec.covered - rec.excluded, 1e-9)
+    }
+
     @Test fun standbyKeepsPowerLossAndHidesEfficiency() {
         val off = Port(0.0, 0.0)
         val on = Port(5.0, 0.01)

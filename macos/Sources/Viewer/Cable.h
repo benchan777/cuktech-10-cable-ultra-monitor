@@ -42,7 +42,7 @@ static int cableNativeRow(KMGraph *g,int i) {
     double ms=values[12]*1000;
     if(!isfinite(ms)||ms<0||ms>9007199254740991.)return 0;
     g->rows[i].ms=llround(ms);
-    g->rows[i].gap=values[13]!=0;
+    g->rows[i].gap=values[13]==1;
     cablePosition(g,i);
     g->count++;
     return 1;
@@ -104,6 +104,7 @@ static int readRecordingProgress(KMGraph *g,const void *bytes,size_t length,int 
         double ms=*v[12]?data->value[12]*1000:utc-origin;
         if(ms<0||ms>9007199254740991.)goto bad;
         KMRow *r=g->rows+i;
+        data->value[13]=!strcmp(v[13],"estimated")?2:0;
         r->gap=!strcmp(v[13],"excluded");r->ms=llround(ms);
         if(r->ms<previous || (r->ms==previous && !r->gap))goto bad;
         previous=r->ms;
@@ -119,4 +120,19 @@ bad:
 
 static inline int readRecording(KMGraph *g,const void *bytes,size_t length,int *lineNumber) {
     return readRecordingProgress(g,bytes,length,lineNumber,NULL,NULL);
+}
+
+// A gap belongs to the interval ending at right. Exact endpoints remain inspectable.
+static int cableGapAt(const KMGraph *g,double ms) {
+    if(!g->cable || g->count<2)return 0;
+    int i=kmNearest(g,ms);
+    int right=i+(g->rows[i].ms<ms);
+    if(right<=0 || right>=g->count)return 0;
+    int64_t a=g->rows[right-1].ms,b=g->rows[right].ms;
+    if(ms<=a || ms>=b || b-a<=1)return 0;
+    return g->rows[right].gap || g->cable[right].value[13]==2 ? right : 0;
+}
+static double cableEstimatedWh(const KMGraph *g,int right) {
+    const double *a=g->cable[right-1].value,*b=g->cable[right].value;
+    return (b[16]-a[16])+(b[17]-a[17]);
 }

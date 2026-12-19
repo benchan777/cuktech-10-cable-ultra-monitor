@@ -779,3 +779,22 @@ do {
   precondition(SessionHeader(restored,bytes:0).title([:]) == "60 W charging session")
   print("PASS • synchronized peak titles, rounding, live updates and reload")
 }
+
+do {
+  var recording = Session()
+  let start = Date(timeIntervalSince1970: 1000)
+  let port = Port(volts: 9, amps: 1)
+  for t in [0,2,7,8,14] {
+    recording.add(Sample(time:start.addingTimeInterval(Double(t)),one:port,two:port,
+                         elapsed:Double(t),interrupted:t == 8))
+  }
+  let plot = GraphWindow(recording,.voltage,seconds:60)
+  func gap(_ t:Double) -> GraphGap? { plot.gap(at:start.addingTimeInterval(t)) }
+  precondition(gap(1) == nil && gap(2) == nil && gap(7) == nil)
+  precondition(gap(4)?.estimatedWh == 0.025 && gap(4)?.duration == 5)
+  precondition(gap(7.5)?.duration == 1 && gap(7.5)?.estimatedWh == nil)
+  precondition(gap(10)?.duration == 6 && gap(10)?.estimatedWh == nil)
+  precondition(recording.duration-recording.covered-recording.skipped == 5)
+  precondition(recording.skipped == 7 && recording.estimatedWh == 0.025)
+  print("PASS • gap inspection uses the same intervals and energy as the recorder")
+}

@@ -102,7 +102,8 @@ fun openRecording(recording: Recording, name: String): List<GraphData> {
         v[17] = r.wh2
         v[18] = r.battery1?.toDouble() ?: Double.NaN
         v[19] = r.battery2?.toDouble() ?: Double.NaN
-        rows.add(Reading(plotted, emptyList(), v, gap))
+        rows.add(Reading(plotted, emptyList(), v, gap,
+            !gap && index > 0 && r.tick - source[index - 1].tick > 2000))
     }
     return profiles(name, rows)
 }
@@ -187,7 +188,7 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
                 previous = time.roundToLong()
                 // Only the plotted position needs a distinct millisecond at a compressed join.
                 plotted = maxOf(previous, plotted + 1)
-                rows.add(Reading(plotted, cells, values, cells[13] == "excluded"))
+                rows.add(Reading(plotted, cells, values, cells[13] == "excluded", cells[13] == "estimated"))
             }
         }
         if (ch < 0) break

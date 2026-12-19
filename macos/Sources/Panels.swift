@@ -765,7 +765,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.44"
+    case "About": return "0.26.45"
     default: return "Connection log and checks"
     }
   }
@@ -821,7 +821,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.44")
+        LabeledContent("Cuktech for macOS",value:"0.26.45")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -1158,7 +1158,11 @@ struct EnergySummary: View {
           item("Session input",number(session.paired > 0 ? session.inputWh : nil,3) + " Wh", Ink.input)
           item("Conversion loss",number(session.loss,3) + " Wh", Ink.loss)
           item("Session efficiency",number(session.displayEfficiency) + "%", Ink.efficiency)
-          item("Coverage",number(session.coverage) + "%")
+          Button {
+            if showLive { monitorSampling = true } else { detailSampling = true }
+          } label: {
+            item("Coverage",number(session.coverage) + "%",Ink.output).contentShape(Rectangle())
+          }.buttonStyle(.plain).help("Show sampling details").accessibilityHint("Opens sampling details")
         }
         Divider()
         HStack {
@@ -1207,10 +1211,13 @@ struct SamplingSummary: View {
       Divider()
       GridRow {
         LabeledContent("Estimated intervals",value:String(session.shortGaps))
+        LabeledContent("Estimated time",value:number(max(0,session.duration-session.covered-session.skipped)) + " s")
+      }
+      GridRow {
         LabeledContent("Excluded intervals",value:String(session.gaps - session.shortGaps))
         LabeledContent("Excluded time",value:number(session.skipped) + " s")
       }
-      Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps are excluded. Input, loss and efficiency use paired readings only.")
+      Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps and marked interruptions are excluded. Input, loss and efficiency use paired readings only.")
         .foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true).gridCellUnsizedAxes(.horizontal)
     }.font(.callout).monospacedDigit()
   }

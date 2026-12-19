@@ -214,13 +214,19 @@ fun GraphViewer(
     val ranges = List(views.size) { rememberSaveable(initial) { mutableStateOf(ScaleMode.AUTO) } }
     var mode by ranges[page]
     val fullRange = mode != ScaleMode.AUTO
+    var gapTime by remember(initial) { mutableStateOf<Double?>(null) }
+    val gap = gapTime?.let { data.gapAt(it) }
+    val cursorMs = if (gap != null) requireNotNull(gapTime).roundToLong() else data.samples[selected].ms
     fun inspect(index: Int) {
+        gapTime = null
         if (index != selected) tick()
         viewport = window
         inspecting = true
         cursor = index
     }
-    val point = remember(data, selected) { data.rows[selected] }
+    val point = remember(data, selected, gap) {
+        if (gap == null) data.rows[selected] else Reading(gap.start, emptyList(), DoubleArray(6) { Double.NaN })
+    }
     val visible = remember(data, window) { data.visible(window) }
 
     val automatic =
@@ -236,13 +242,14 @@ fun GraphViewer(
     val custom = bands.items.any { it.fixed }
     fun change(w: Viewport) {
         if (window != w) {
+            gapTime = null
             viewport = w
             inspecting = true
             cursor = selected.coerceIn(data.visible(w))
         }
     }
     fun zoom(by: Float) {
-        val at = window.fraction(data.samples[selected].ms)
+        val at = window.fraction(cursorMs)
         change(data.transform(window, by, at, at))
     }
     fun switch(m: Metric, solo: Boolean) {
@@ -270,7 +277,7 @@ fun GraphViewer(
             horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(
-                if (point.ms % 1000L == 0L) graphDuration(point.ms / 1000) else elapsed(point.ms),
+                gap?.label ?: if (point.ms % 1000L == 0L) graphDuration(point.ms / 1000) else elapsed(point.ms),
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = with(density) { 15.dp.toSp() },
@@ -278,7 +285,7 @@ fun GraphViewer(
                 maxLines = 1,
             )
             Text(
-                "Sample " + (selected + 1) + " of " + data.rows.size,
+                if (gap != null) "No sample" else "Sample " + (selected + 1) + " of " + data.rows.size,
                 fontSize = with(density) { 11.dp.toSp() },
                 lineHeight = with(density) { 15.dp.toSp() },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -460,7 +467,7 @@ fun GraphViewer(
                                     lineHeight = 15.sp,
                                 )
                         }
-                        if (streaming) TextButton({ inspecting = false }) {
+                        if (streaming) TextButton({ gapTime = null; inspecting = false }) {
                             Text(if (inspecting) "Go live" else "Live",color=Trace,maxLines=1)
                         }
                         if (compact && !idle) controls(true)
@@ -631,10 +638,17 @@ fun GraphViewer(
                                 .onSizeChanged {
                                     divisions = plotDivisions(it.height.toFloat(), density.density)
                                 },
-                            { inspect(it) },
+                            gap, cursorMs,
+                            { time ->
+                                if (data.gapAt(time) != null) {
+                                    viewport = window
+                                    inspecting = true
+                                    gapTime = time
+                                } else inspect(data.nearest(time).coerceIn(visible))
+                            },
                             ::change,
                         )
-                        Timeline(data, plotted, window, selected, ::change) { inspect(it) }
+                        Timeline(data, plotted, window, cursorMs, ::change) { inspect(it) }
                     }
                     if (!idle)
                         Row(
@@ -905,7 +919,9 @@ private fun Plot(
     zero: Boolean,
     smooth: Boolean,
     modifier: Modifier,
-    select: (Int) -> Unit,
+    gap: app.cuktech.GapDetail?,
+    cursorMs: Long,
+    select: (Double) -> Unit,
     change: (Viewport) -> Unit,
 ) {
     BoxWithConstraints(modifier.semantics { contentDescription = "Measurement plot" }) {
@@ -967,11 +983,7 @@ private fun Plot(
                     val original = latestSelected
                     var working = latestWindow
                     fun pick(x: Float) {
-                        latestSelect(
-                            source
-                                .nearest(working.time(latestArea.fraction(x)))
-                                .coerceIn(source.visible(working))
-                        )
+                        latestSelect(working.time(latestArea.fraction(x)))
                     }
                     pick(first.position.x)
                     var multi = false
@@ -979,7 +991,7 @@ private fun Plot(
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
                         if (fingers >= 2) {
-                            if (!multi) latestSelect(original)
+                            if (!multi) latestSelect(source.samples[original].ms.toDouble())
                             multi = true
                             val from = event.calculateCentroid(useCurrent = false)
                             val to = event.calculateCentroid(useCurrent = true)
@@ -1005,23 +1017,27 @@ private fun Plot(
                 !data.hasSignal(mask, data.visible(window))
         }
         Canvas(Modifier.fillMaxSize().then(gestures).then(bg)) {
-            val row = data.samples[selected]
             val x =
-                area.x(if (data.rows.size == 1) .5f else window.fraction(row.ms).coerceIn(0f, 1f))
+                area.x(if (data.rows.size == 1) .5f else window.fraction(cursorMs).coerceIn(0f, 1f))
             drawLine(
                 PaleText.copy(alpha = .85f),
                 Offset(x, area.top),
                 Offset(x, area.bottom),
                 1.dp.toPx(),
             )
-            area.traces.forEach { a ->
+            if (gap == null) area.traces.forEach { a ->
                 if (!data.value(selected, a.metric.column).isFinite()) return@forEach
                 val p = Offset(x, area.y(a.y(data.value(selected, a.metric.column))))
                 drawCircle(Night, 5 * d, p)
                 drawCircle(a.metric.tint, 3.3f * d, p)
             }
         }
-        if (quiet) Text(
+        if (gap != null) Text(
+            "${elapsed(gap.start)} – ${elapsed(gap.end)}\n${gap.label} · ${gap.impact}",
+            modifier = Modifier.align(if (window.fraction(cursorMs) < .5f) Alignment.TopEnd else Alignment.TopStart)
+                .padding(6.dp).widthIn(max = maxWidth * .68f).background(Night, MaterialTheme.shapes.small).padding(8.dp),
+            color = PaleText, fontSize = 12.sp, lineHeight = 16.sp,
+        ) else if (quiet) Text(
             "No activity in this range",
             modifier = Modifier.align(Alignment.Center).background(Night, MaterialTheme.shapes.small).padding(8.dp),
             color = PaleText,
@@ -1034,7 +1050,7 @@ private fun Timeline(
     data: GraphData,
     mask: Int,
     window: Viewport,
-    selected: Int,
+    cursorMs: Long,
     change: (Viewport) -> Unit,
     select: (Int) -> Unit,
 ) {
@@ -1128,7 +1144,7 @@ private fun Timeline(
         val right = left + (window.width / data.full.width).toFloat() * size.width
         val x =
             if (data.rows.size == 1) center.x
-            else data.full.fraction(data.samples[selected].ms) * size.width
+            else data.full.fraction(cursorMs) * size.width
         drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
         if (window.width < data.full.width) {
             drawRect(Night.copy(alpha = .76f), size = Size(left, size.height))

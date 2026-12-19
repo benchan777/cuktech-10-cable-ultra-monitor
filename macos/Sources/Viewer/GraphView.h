@@ -166,6 +166,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSBezierPath *_trace[6],*_markers[6],*_overview[6];
     NSSize _cacheSize;
     BOOL _dirty,_hover,_cardsDirty;
+    int _gapRight;
+    double _gapMS;
     NSArray<NSString *> *_ticks[6];
     double _tickLow[6],_tickHigh[6],_tickStep[6],_tickWidth[6];
     int _tickPage[6];
@@ -317,7 +319,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _ports=ports;
     _highlight=-1;
     for(int i=0;i<6;i++)_overview[i]=nil;
+    BOOL wasGap=_gapRight && _hover;
     [self updateSelection];[self setStreaming:live];
+    if(wasGap && _gapMS>=_g.start && _gapMS<=_g.start+_g.span)
+        _gapRight=cableGapAt(&_g,_gapMS);
 }
 - (NSString *)traceKey {
     if(_page==4)return [NSString stringWithFormat:@"CableTraces.input.%d",_ports];
@@ -361,7 +366,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     return NSMakeRect(s.origin.x+s.size.width*a,s.origin.y,s.size.width*_g.span/kmFull(&_g),s.size.height);
 }
 - (void)refresh:(BOOL)redraw {
-    if(redraw)_dirty=YES;
+    if(redraw){_dirty=YES;_gapRight=0;}
     _cardsDirty=YES;
     self.needsDisplay=YES;
 }
@@ -387,7 +392,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         card.page=_page;
         card.metricName=titles[_page][i];
         card.chosen=(_shown&(1u<<i))!=0;
-        card.reading=[NSString stringWithFormat:@"%@ %@",sampleText(kmValue(&_g,_g.selected,i),units[_page][i]),units[_page][i]];
+        card.reading=_gapRight?@"—":[NSString stringWithFormat:@"%@ %@",sampleText(kmValue(&_g,_g.selected,i),units[_page][i]),units[_page][i]];
         card.accessibilityLabel=[NSString stringWithFormat:@"%@, %@, %@",titles[_page][i],card.reading,card.chosen?@"plotted":@"hidden"];
         card.toolTip=[NSString stringWithFormat:@"%@  ·  %@\nClick to toggle (%d). Option-click to isolate or restore.",titles[_page][i],card.reading,k+1];
         if(card.chosen && !(_plotted&(1u<<i))){
@@ -559,7 +564,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_beforeSolo)[NSUserDefaults.standardUserDefaults setInteger:_shown forKey:self.traceKey];
     [self refresh:YES];[self.window makeFirstResponder:self];
 }
-- (void)zoomIn:(id)sender {[self inspect];kmZoom(&_g,2,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
+- (void)zoomIn:(id)sender {[self inspect];kmZoom(&_g,2,_gapRight?(_gapMS-_g.start)/_g.span:kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)zoomOut:(id)sender {[self inspect];kmZoom(&_g,.5,kmFraction(&_g,_g.selected));[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)resetZoom:(id)sender {kmReset(&_g);[self refresh:YES];[self.window makeFirstResponder:self];}
 - (void)keyDown:(NSEvent *)e {
@@ -604,18 +609,26 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     int col=metric.intValue;
     if(!(_shown&(1u<<col)))return;
     _highlight=(_plotted&(1u<<col))?col:_duplicate;
-    _hover=NO;self.needsDisplay=YES;
+    _hover=NO;_gapRight=0;[self refresh:NO];
 }
-- (void)mouseExited:(NSEvent *)e { _highlight=-1;_hover=NO;self.needsDisplay=YES; }
+- (void)mouseExited:(NSEvent *)e { _highlight=-1;_hover=NO;_gapRight=0;[self refresh:NO]; }
 - (void)mouseMoved:(NSEvent *)e {
     if(_idle)return;
     if(!NSPointInRect([self location:e],NSInsetRect(self.plot,-2,-2))){
-        if(_hover){_hover=NO;self.needsDisplay=YES;}
+        if(_hover){_hover=NO;_gapRight=0;[self refresh:NO];}
         return;
     }
     [self inspect];
+    double ms=_g.start+_g.span*[self fraction:e];
+    int gap=cableGapAt(&_g,ms);
+    if(gap){
+        _gapMS=ms;_hover=YES;
+        if(gap!=_gapRight){_gapRight=gap;[self refresh:NO];}
+        else self.needsDisplay=YES;
+        return;
+    }
     int i=kmAt(&_g,[self fraction:e]);
-    if(!_hover || i!=_g.selected){_hover=YES;_g.selected=i;[self refresh:NO];}
+    if(!_hover || _gapRight || i!=_g.selected){_gapRight=0;_hover=YES;_g.selected=i;[self refresh:NO];}
 }
 - (void)mouseDown:(NSEvent *)e {
     if(_idle)return;
@@ -848,7 +861,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         fill(NSMakeRect(s.origin.x,s.origin.y,MAX(0,NSMinX(v)-NSMinX(s)),s.size.height),0,shade);
         fill(NSMakeRect(NSMaxX(v),s.origin.y,MAX(0,NSMaxX(s)-NSMaxX(v)),s.size.height),0,shade);
     }
-    CGFloat x=NSMinX(s)+s.size.width*(_g.count==1?.5:(_g.rows[_g.selected].ms-_g.rows[0].ms)/kmFull(&_g));
+    CGFloat x=NSMinX(s)+s.size.width*(_g.count==1?.5:((_gapRight?_gapMS:_g.rows[_g.selected].ms)-_g.rows[0].ms)/kmFull(&_g));
     graphLine(NSMakePoint(x,NSMinY(s)),NSMakePoint(x,NSMaxY(s)),rgb(0xf1f6fe),1);
     kmOutline(s,4,rgb(0x49586b),1);
     if(_g.span<kmFull(&_g)){
@@ -861,9 +874,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
 }
 - (void)drawCursor {
-    CGFloat x=_c.x+kmFraction(&_g,_g.selected)*_c.w;
+    CGFloat x=_c.x+(_gapRight?(_gapMS-_g.start)/_g.span:kmFraction(&_g,_g.selected))*_c.w;
     graphLine(NSMakePoint(x,_c.y),NSMakePoint(x,_c.y+_c.h),[rgb(0xf6faff) colorWithAlphaComponent:.75],1.1);
-    for(int k=0;k<_c.count;k++){
+    if(!_gapRight)for(int k=0;k<_c.count;k++){
         int col=_c.column[k];if(!isfinite(kmValue(&_g,_g.selected,col)))continue;NSPoint p=[self point:_g.selected column:col];
         fill(NSMakeRect(p.x-5,p.y-5,10,10),5,rgb(0x111922));
         fill(NSMakeRect(p.x-3.5,p.y-3.5,7,7),3.5,kmColor(_page,col));
@@ -872,7 +885,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     // Anchor the inspector to the side with more space. Its values are
     // readings from a single row, including out-of-range values.
     CGFloat width=MIN(250,floor(_c.w*.5)-16);
-    CGFloat height=46+25*_c.count;
+    CGFloat height=_gapRight?104:46+25*_c.count;
     CGFloat left=x>NSMidX(self.plot)?x-width-12:x+12;
     CGFloat top=_c.y+10;
     NSRect box=NSMakeRect(left,top,width,height);
@@ -880,6 +893,18 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     BOOL solid=contrast || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
     fill(box,14,[rgb(0x080e16) colorWithAlphaComponent:solid?1:.94]);
     kmOutline(box,14,contrast?pale():rgb(0x475363),1);
+    if(_gapRight){
+        int64_t a=_g.rows[_gapRight-1].ms,b=_g.rows[_gapRight].ms;
+        BOOL excluded=_g.rows[_gapRight].gap;
+        NSString *lines[]={
+            [NSString stringWithFormat:@"%.3f s gap",(b-a)/1000.0],
+            [NSString stringWithFormat:@"%@ – %@",exactTime(a),exactTime(b)],
+            excluded?@"Excluded from energy totals":[NSString stringWithFormat:@"Combined · %.4f Wh",cableEstimatedWh(&_g,_gapRight)],
+            excluded?@"No energy added":@"Estimated and included"
+        };
+        for(int j=0;j<4;j++)graphLabel(lines[j],left+12,top+9+22*j,width-24,kmFit(lines[j],width-24,13,9),NSFontWeightMedium,j==0?accent():pale(),NSTextAlignmentLeft);
+        return;
+    }
     KMRow row=_g.rows[_g.selected];
     NSString *time=[NSString stringWithFormat:@"Elapsed   %@",exactTime(row.ms)];
     graphLabel(time,left+13,top+10,width-26,kmFit(time,width-26,13,9),NSFontWeightMedium,rgb(0xf0f5fc),NSTextAlignmentLeft);
@@ -911,7 +936,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         return;
     }
     KMRow row=_g.rows[_g.selected];
-    NSString *readout=[NSString stringWithFormat:@"%@    ·    Sample %d of %d",exactTime(row.ms),_g.selected+1,_g.count];
+    NSString *readout=_gapRight?@"Sampling gap    ·    No sample":[NSString stringWithFormat:@"%@    ·    Sample %d of %d",exactTime(row.ms),_g.selected+1,_g.count];
     BOOL zoomed=_g.span<kmFull(&_g);
     KMVisibleTimes times=kmVisibleTimes(&_g);
     NSString *values[]={kmDurationText(times.start),kmDurationText(times.end),kmDurationText(times.width)};
