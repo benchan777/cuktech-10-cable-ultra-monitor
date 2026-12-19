@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.44
+
+- Enabling two-way sync now turns on automatic sync by default. The confirmation explains this before you proceed. Existing sync preferences are preserved.
+
 ## 0.26.43
 
 - Unidentified devices now get recording titles such as **27 W charging session**. The title uses the highest combined output measured at one instant, including brief peaks.

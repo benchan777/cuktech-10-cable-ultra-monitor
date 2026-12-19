@@ -14,6 +14,19 @@ class RecordingSyncTest {
     private val app
         get() = RuntimeEnvironment.getApplication() as Monitor
 
+    @Test fun lastSyncSurvivesDisconnectAndRestartUntilForgotten() {
+        val prefs = app.getSharedPreferences("fileStation", 0)
+        prefs.edit().putLong("lastSync", 123456L).apply()
+        val controller = SyncController(app)
+        controller.disconnect()
+        assertFalse(controller.enabled)
+        assertEquals(123456L, controller.last)
+        assertEquals(123456L, SyncController(app).last)
+        prefs.edit().clear().apply()
+        controller.reloadLastSync()
+        assertEquals(0L, controller.last)
+    }
+
     @Test fun signInNoticeClearsAndIgnoresTimeouts() {
         for (code in listOf(106, 107, 119, 150)) assertFalse(requiresNasSignIn(code))
         for (code in listOf(400, 403, 404, 406)) assertTrue(requiresNasSignIn(code))

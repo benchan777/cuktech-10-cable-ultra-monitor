@@ -2,7 +2,7 @@
 
 Watch both charging ports live, record a full charge automatically and explore the results on your phone or Mac. Cuktech is an independent app for the **CUKTECH 10 Cable Ultra 2-in-1 (C2C615U)**.
 
-**[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest)** · **[Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.12)** · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
+**[Download for macOS](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/latest)** · **[Download for Android](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.13)** · [All releases](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases)
 
 ## What Cuktech adds beyond Mi Home
 
@@ -61,7 +61,7 @@ Requires **Android 12 or later** or **macOS 27.2.1 or later on Apple silicon**. 
 3. On both devices, enter the same NAS IPv4 address, HTTPS port (usually 5001) and File Station path, such as `/home/Cuktech`. If prompted, verify the certificate fingerprint against DSM before accepting it.
 4. Enter the DSM account, password and authenticator code. Select **Remember connection** and **Test connection**. Once the test succeeds, enter a fresh code and choose **Enable two-way sync** on each device.
 
-Completed recordings, names and deletions sync both ways. **Deleting a synced recording also removes it from the NAS and other devices on their next sync.**
+With a trusted connection, automatic sync is on by default when you enable two-way sync. Turn off **Automatic sync** for manual transfers. Completed recordings, names and deletions sync both ways. **Deleting a synced recording also removes it from the NAS and other devices on their next sync.**
 
 [Mac setup details](macos/README.md#synology-file-station-sync) · [Android setup details](android/README.md#synology-file-station-connection-test)
 

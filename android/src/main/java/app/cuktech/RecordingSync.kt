@@ -674,6 +674,10 @@ internal class SyncController(private val app: Monitor) {
         if (value) wake() else pause()
     }
 
+    fun reloadLastSync() {
+        last = prefs.getLong("lastSync", 0)
+    }
+
     fun disconnect() {
         check(!busy)
         signInNeeded(false)
@@ -683,7 +687,6 @@ internal class SyncController(private val app: Monitor) {
         failed = null
         interrupted = false
         trusted = false
-        last = 0
         pending = 0
         pause()
         localDue = 0
@@ -692,7 +695,6 @@ internal class SyncController(private val app: Monitor) {
             .remove("device")
             .remove("blocked")
             .remove("sync")
-            .remove("lastSync")
             .remove("status")
             .remove("auto")
             .apply()

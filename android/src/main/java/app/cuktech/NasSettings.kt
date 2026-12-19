@@ -80,6 +80,7 @@ internal class NasStore(private val prefs: SharedPreferences) {
             prefs
                 .edit()
                 .remove("device")
+                .apply { if (target != this@NasStore.target()) remove("lastSync") }
                 .putString("target", encoded)
                 .putString("secret", Base64.encodeToString(payload, Base64.NO_WRAP))
                 .commit()
@@ -198,6 +199,7 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
         busy = true
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { store.clear() }.isSuccess }
+            sync.reloadLastSync()
             saved = null
             certificateStatus = ""
             target = initialNas
@@ -250,7 +252,10 @@ internal class NasModel(app: Application) : AndroidViewModel(app) {
                         }
                         response
                     }
-                if (result.success && rememberPassword) saved = dest
+                if (result.success && rememberPassword) {
+                    saved = dest
+                    sync.reloadLastSync()
+                }
                 message =
                     result.message +
                         if (result.success && rememberPassword) " Connection saved." else ""

@@ -396,7 +396,10 @@ final class MacSync: ObservableObject {
           if secret.device.isEmpty || !did.isEmpty { try await secret.store(destination) }
           trusted = !secret.device.isEmpty
           signInNeeded(false)
-          if !enabled { offerAlerts() }
+          if !enabled {
+            automatic = true
+            offerAlerts()
+          }
           enabled = true
           studio.objectWillChange.send()
           status = "Syncing completed recordings…"
@@ -652,7 +655,7 @@ struct SyncPanel: View {
             }
           } message: {
             Text(
-              "Deletions on one device apply to every connected device. DSM may register this Mac as a trusted device."
+              "Automatic sync will be on by default. Deletions on one device apply to every connected device. DSM may register this Mac as a trusted device."
             )
           }
         if model.enabled {
