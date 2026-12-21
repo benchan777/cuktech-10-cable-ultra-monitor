@@ -136,3 +136,53 @@ static double cableEstimatedWh(const KMGraph *g,int right) {
     const double *a=g->cable[right-1].value,*b=g->cable[right].value;
     return (b[16]-a[16])+(b[17]-a[17]);
 }
+
+// Visible power statistics are independent of trace smoothing and axis clipping.
+typedef struct {
+    double low,high,seconds,wh;
+    int samples;
+} CTWindowPower;
+static double ctPower(const KMGraph *g,int i,int page){
+    if(!g->cable)return g->rows[i].value[2];
+    const int source[]={8,8,4,7,11};
+    return g->cable[i].value[source[page]];
+}
+static CTWindowPower ctWindowPower(const KMGraph *g,int page){
+    CTWindowPower s={.low=INFINITY,.high=-INFINITY};
+    double lo=g->start,hi=lo+g->span;
+    // Include the adjacent samples for partial intervals at both boundaries.
+    int first=kmNearest(g,lo),last=kmNearest(g,hi);
+    if(first>0)first--;
+    if(last+1<g->count)last++;
+    for(int i=first;i<=last;i++){
+        double t=g->rows[i].ms,p=ctPower(g,i,page);
+        if(!isfinite(p))continue;
+        if(t>=lo && t<=hi){
+            s.samples++;
+            s.low=fmin(s.low,p);
+            s.high=fmax(s.high,p);
+        }
+        if(!i || g->rows[i].gap)continue;
+        double prev=g->rows[i-1].ms,a=fmax(lo,prev),b=fmin(hi,t);
+        if(b<=a)continue;
+        double prior=ctPower(g,i-1,page);
+        if(!isfinite(prior))continue;
+        double slope=(p-prior)/(t-prev);
+        double left=prior+(a-prev)*slope,right=prior+(b-prev)*slope;
+        s.seconds+=(b-a)/1000;
+        s.wh+=(left+right)*(b-a)/7200000;
+    }
+    return s;
+}
+
+// Exclude synthetic one-millisecond separators at compressed joins.
+static int ctExclusion(const KMGraph *g,int i){
+    return i>0 && i<g->count && g->rows[i].gap && g->rows[i].ms-g->rows[i-1].ms>1;
+}
+static void ctFrameGap(KMGraph *g,int i){
+    if(!ctExclusion(g,i))return;
+    double a=g->rows[i-1].ms,b=g->rows[i].ms;
+    g->span=fmin(kmFull(g),fmax(30000,2*(b-a)));
+    kmMove(g,(a+b-g->span)/2);
+    g->selected=i;
+}

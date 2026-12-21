@@ -485,7 +485,11 @@ struct HistoryRow: View {
   // Center the trailing controls against all three summary lines, even while details are open.
   private func summary(_ title:String, tooltip:String, outputWidth:CGFloat, previewWidth:CGFloat) -> some View {
     let disclosureWidth: CGFloat = 12
-    let sampleWidth: CGFloat = 112
+    let sampleWidth: CGFloat = 132
+    let previous = current == nil && radio.segments.contains(entry.id) && entry.id != radio.activeArchive
+    let lockHelp = previous
+      ? "This segment belongs to an ongoing recording. It will unlock automatically when the session ends."
+      : (current == nil ? "This recording is protected for recovery." : "This recording is still in progress.")
     let titleHeight: CGFloat = 22
     // Both lines use the same leading edge, including in the compact layout.
     let sampleStart = disclosureWidth + 2 * (outputWidth + outputGap)
@@ -501,7 +505,7 @@ struct HistoryRow: View {
               .overlay {
                 if active {
                   Image(systemName:"lock.fill").foregroundStyle(Ink.efficiency)
-                    .accessibilityLabel("Recording locked")
+                    .accessibilityLabel("Recording locked").help(lockHelp)
                 }
               }
             VStack(alignment:.leading,spacing:2) {
@@ -538,8 +542,9 @@ struct HistoryRow: View {
             }
           }.frame(width:active ? sampleStart - headerGap : nil,alignment:.leading)
           if active {
-            RecordingIndicator(status:current == nil ? "Protected" : radio.activityLabel,active:current != nil)
+            RecordingIndicator(status:current == nil ? (previous ? "Previous segment" : "Protected") : radio.activityLabel,active:current != nil)
               .frame(width:sampleWidth,height:titleHeight,alignment:.leading)
+              .help(lockHelp).accessibilityHint(lockHelp)
           }
         }
         HStack(spacing:0) {
@@ -765,7 +770,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.45"
+    case "About": return "0.26.46"
     default: return "Connection log and checks"
     }
   }
@@ -821,7 +826,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.45")
+        LabeledContent("Cuktech for macOS",value:"0.26.46")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -1177,7 +1182,7 @@ struct EnergySummary: View {
         }
       }
       DisclosureGroup(isExpanded:showLive ? $monitorSampling : $detailSampling) {
-        SamplingSummary(session:session).padding(.top,8)
+        SamplingSummary(session:session,monitor:showLive).id(session.id).padding(.top,8)
       } label: {
         Text("Sampling").recordingControl(leading:20)
       }
@@ -1193,7 +1198,26 @@ struct EnergySummary: View {
 }
 
 struct SamplingSummary: View {
+  @EnvironmentObject private var studio: Studio
   let session: Session
+  let monitor: Bool
+  @State private var nextGap = 0
+  private var excluded:Int { session.gaps - session.shortGaps }
+  @ViewBuilder private var excludedCount:some View {
+    if excluded > 0 {
+      Button {
+        studio.inspectExclusion(session,monitor:monitor,index:nextGap % excluded)
+        nextGap = (nextGap + 1) % excluded
+      } label: {
+        HStack(spacing:5) {
+          Text("Excluded intervals")
+          Text(String(excluded)).foregroundStyle(Ink.output)
+          Image(systemName:"chart.xyaxis.line").foregroundStyle(Ink.output)
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).help("Show excluded interval \(nextGap % excluded + 1) of \(excluded) in the graph")
+        .accessibilityHint("Open the graph. Click again to advance through the gaps.")
+    } else { LabeledContent("Excluded intervals",value:"0") }
+  }
   var body: some View {
     Grid(alignment:.leading,horizontalSpacing:32,verticalSpacing:10) {
       GridRow {
@@ -1214,7 +1238,7 @@ struct SamplingSummary: View {
         LabeledContent("Estimated time",value:number(max(0,session.duration-session.covered-session.skipped)) + " s")
       }
       GridRow {
-        LabeledContent("Excluded intervals",value:String(session.gaps - session.shortGaps))
+        excludedCount
         LabeledContent("Excluded time",value:number(session.skipped) + " s")
       }
       Text("Coverage counts intervals up to 2 s between the first and latest samples. Totals include estimates for intervals over 2 s through 5 s. Longer gaps and marked interruptions are excluded. Input, loss and efficiency use paired readings only.")

@@ -166,6 +166,11 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSBezierPath *_trace[6],*_markers[6],*_overview[6];
     NSSize _cacheSize;
     BOOL _dirty,_hover,_cardsDirty;
+    NSButton *_summaryToggle,*_gapBack,*_gapNext;
+    NSTextField *_summaryText,*_gapCount;
+    BOOL _summaryOpen,_jumped;
+    NSArray<NSNumber *> *_exclusions;
+    NSInteger _gapIndex;
     int _gapRight;
     double _gapMS;
     NSArray<NSString *> *_ticks[6];
@@ -178,6 +183,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (instancetype)initWithGraph:(KMGraph)graph title:(NSString *)title timestamp:(NSString *)timestamp;
 - (void)setStreaming:(BOOL)live;
+- (void)focusExclusion:(NSInteger)ordinal;
 - (void)replaceGraph:(KMGraph)graph live:(BOOL)live;
 @end
 
@@ -286,9 +292,79 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         [_timeZoom setToolTip:@"Zoom in on the timeline (+)" forSegment:1];
         [_timeZoom setToolTip:@"Show the entire timeline (0)" forSegment:2];
         place(controls,_timeZoom,-9,5,156,30);
+        _summaryToggle=[NSButton buttonWithTitle:@"▸ Range stats" target:self action:@selector(toggleRange:)];
+        _summaryToggle.toolTip=@"Power and energy for the visible time range";
+        _summaryToggle.controlSize=NSControlSizeSmall;
+        place(self,_summaryToggle,16,-3,116,22);
+        _summaryText=text(@"",12,NSFontWeightMedium,pale());
+        _summaryText.hidden=YES;
+        _summaryText.alignment=NSTextAlignmentCenter;
+        place(self,_summaryText,22,-38,-22,24);
+        _gapBack=[NSButton buttonWithTitle:@"‹" target:self action:@selector(stepGap:)];
+        _gapNext=[NSButton buttonWithTitle:@"›" target:self action:@selector(stepGap:)];
+        _gapCount=text(@"",11,NSFontWeightMedium,pale());
+        _gapCount.alignment=NSTextAlignmentCenter;
+        _gapBack.toolTip=_gapBack.accessibilityLabel=@"Previous excluded interval";
+        _gapNext.toolTip=_gapNext.accessibilityLabel=@"Next excluded interval";
+        _gapBack.controlSize=_gapNext.controlSize=NSControlSizeSmall;
+        place(self,_gapBack,-164,-3,30,22);
+        place(self,_gapCount,-48,-5,114,18);
+        place(self,_gapNext,-16,-3,30,22);
+        [self indexGaps];
         [self refresh:YES];
     }
     return self;
+}
+- (CGFloat)graphHeight { return NSHeight(self.bounds)-(_summaryOpen?36:0); }
+- (void)toggleRange:(id)sender {
+    _summaryOpen=!_summaryOpen;
+    _summaryToggle.title=_summaryOpen?@"▾ Range stats":@"▸ Range stats";
+    _summaryText.hidden=!_summaryOpen;
+    _summaryToggle.accessibilityValue=_summaryOpen?@"Expanded":@"Collapsed";
+    for(int i=0;i<6;i++)_overview[i]=nil;
+    _dirty=YES;self.needsDisplay=YES;
+}
+- (void)updateRange {
+    if(!_summaryOpen)return;
+    CTWindowPower s=ctWindowPower(&_g,_page);
+    NSString *source=@[@"Power",@"Combined",@"OUT1",@"OUT2",@"Input"][_page];
+    NSString *lo=s.samples?sampleText(s.low,@"W"):@"—";
+    NSString *hi=s.samples?sampleText(s.high,@"W"):@"—";
+    NSString *average=s.seconds>0?sampleText(3600*s.wh/s.seconds,@"W"):@"—";
+    NSString *energy=s.seconds>0?[NSString stringWithFormat:@"%.6g",s.wh]:@"—";
+    _summaryText.stringValue=[NSString stringWithFormat:@"%@    ·    Min %@ W    ·    Avg %@ W    ·    Peak %@ W    ·    Energy %@ Wh",source,lo,average,hi,energy];
+    _summaryText.toolTip=[NSString stringWithFormat:@"Raw samples in view. Time-weighted average and energy include estimates and skip missing intervals. %.3f s included.",s.seconds];
+}
+- (void)updateGapCount {
+    _gapCount.stringValue=_gapIndex<0?[NSString stringWithFormat:@"%ld excluded",(long)_exclusions.count]:
+        [NSString stringWithFormat:@"Gap %ld of %ld",(long)_gapIndex+1,(long)_exclusions.count];
+}
+- (void)indexGaps {
+    NSMutableArray *list=[NSMutableArray array];
+    for(int i=1;i<_g.count;i++)if(ctExclusion(&_g,i))[list addObject:@(i)];
+    if(!_exclusions || _gapIndex>=(NSInteger)list.count)_gapIndex=-1;
+    _exclusions=list;
+    _gapBack.hidden=_gapNext.hidden=_gapCount.hidden=!list.count;
+    [self updateGapCount];
+}
+- (void)stepGap:(NSButton *)sender {
+    NSInteger count=_exclusions.count;
+    if(!count)return;
+    NSInteger j=sender==_gapNext?_gapIndex+1:(_gapIndex<0?count-1:_gapIndex-1);
+    [self focusExclusion:1+(j+count)%count];
+}
+- (void)focusExclusion:(NSInteger)ordinal {
+    if(ordinal<1 || ordinal>(NSInteger)_exclusions.count)return;
+    [self inspect];
+    _gapIndex=ordinal-1;
+    int right=_exclusions[_gapIndex].intValue;
+    ctFrameGap(&_g,right);
+    [self refresh:YES];
+    _highlight=-1;
+    _gapRight=right;
+    _gapMS=(_g.rows[right-1].ms+_g.rows[right].ms)*.5;
+    _hover=_jumped=YES;
+    [self updateGapCount];
 }
 - (void)setStreaming:(BOOL)live {
     _streaming=live;_follow.hidden=!live;
@@ -319,10 +395,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _ports=ports;
     _highlight=-1;
     for(int i=0;i<6;i++)_overview[i]=nil;
+    [self indexGaps];
+    BOOL wasJumped=_jumped;
     BOOL wasGap=_gapRight && _hover;
     [self updateSelection];[self setStreaming:live];
     if(wasGap && _gapMS>=_g.start && _gapMS<=_g.start+_g.span)
         _gapRight=cableGapAt(&_g,_gapMS);
+    _jumped=wasJumped && _gapRight;
 }
 - (NSString *)traceKey {
     if(_page==4)return [NSString stringWithFormat:@"CableTraces.input.%d",_ports];
@@ -357,8 +436,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (BOOL)isOpaque{return YES;}
 - (NSRect)plot {return NSMakeRect(_c.x,_c.y,_c.w,_c.h);}
 - (NSRect)strip {
-    CGFloat height=kmStripHeight(NSHeight(self.bounds));
-    return NSMakeRect(24,NSHeight(self.bounds)-38-height,NSWidth(self.bounds)-48,height);
+    CGFloat height=kmStripHeight(self.graphHeight);
+    return NSMakeRect(24,self.graphHeight-38-height,NSWidth(self.bounds)-48,height);
 }
 - (NSRect)viewport {
     NSRect s=self.strip;
@@ -366,7 +445,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     return NSMakeRect(s.origin.x+s.size.width*a,s.origin.y,s.size.width*_g.span/kmFull(&_g),s.size.height);
 }
 - (void)refresh:(BOOL)redraw {
-    if(redraw){_dirty=YES;_gapRight=0;}
+    if(redraw){_dirty=YES;_gapRight=0;_jumped=NO;}
     _cardsDirty=YES;
     self.needsDisplay=YES;
 }
@@ -377,10 +456,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)updateCards {
     _cardsDirty=NO;
-    BOOL other=_idle && ((_page==2 && _ports==2)||(_page==3 && _ports==1));
+    BOOL other=_idle && !_jumped && ((_page==2 && _ports==2)||(_page==3 && _ports==1));
     _alternate.hidden=_both.hidden=!other;
     _alternate.title=_ports==1?@"View OUT1":@"View OUT2";
-    _timeZoom.hidden=_idle;
+    _timeZoom.hidden=_idle && !_jumped;
     _axisButton.enabled=!_idle;
     _smooth.enabled=!_idle;
     [_timeZoom setEnabled:_g.span>_g.minSpan forSegment:1];
@@ -499,7 +578,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (void)editLimits:(id)sender {
     if(self.window.attachedSheet || _editor.shown)return;
     [self prepareChart];
-    KMChart automatic=kmAxisLabels(kmViewerChart(&_g,_plotted,0,_cacheSize.width,_cacheSize.height,_page),kmWatts(_page));
+    KMChart automatic=kmAxisLabels(kmViewerChart(&_g,_plotted,0,_cacheSize.width,self.graphHeight,_page),kmWatts(_page));
     _clearHidden=NO;
     for(int i=0;i<6;i++){_minimum[i]=nil;_maximum[i]=nil;}
     CGFloat height=173+40*automatic.count;
@@ -586,7 +665,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)resetCursorRects {
     [super resetCursorRects];
-    if(_idle)return;
+    if(_idle && !_jumped)return;
     [self addCursorRect:self.plot cursor:NSCursor.crosshairCursor];
     [self addCursorRect:self.strip cursor:NSCursor.crosshairCursor];
     NSRect v=self.viewport;
@@ -605,20 +684,21 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)mouseEntered:(NSEvent *)e {
     NSNumber *metric=e.trackingArea.userInfo[@"metric"];
-    if(!metric)return;
+    if(!metric || _jumped)return;
     int col=metric.intValue;
     if(!(_shown&(1u<<col)))return;
     _highlight=(_plotted&(1u<<col))?col:_duplicate;
     _hover=NO;_gapRight=0;[self refresh:NO];
 }
-- (void)mouseExited:(NSEvent *)e { _highlight=-1;_hover=NO;_gapRight=0;[self refresh:NO]; }
+- (void)mouseExited:(NSEvent *)e { if(_jumped)return; _highlight=-1;_hover=NO;_gapRight=0;[self refresh:NO]; }
 - (void)mouseMoved:(NSEvent *)e {
-    if(_idle)return;
+    if(_idle && !_jumped)return;
     if(!NSPointInRect([self location:e],NSInsetRect(self.plot,-2,-2))){
-        if(_hover){_hover=NO;_gapRight=0;[self refresh:NO];}
+        if(_hover && !_jumped){_hover=NO;_gapRight=0;[self refresh:NO];}
         return;
     }
     [self inspect];
+    if(!_idle)_jumped=NO;
     double ms=_g.start+_g.span*[self fraction:e];
     int gap=cableGapAt(&_g,ms);
     if(gap){
@@ -631,7 +711,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_hover || _gapRight || i!=_g.selected){_gapRight=0;_hover=YES;_g.selected=i;[self refresh:NO];}
 }
 - (void)mouseDown:(NSEvent *)e {
-    if(_idle)return;
+    if(_idle && !_jumped)return;
     [self inspect];[self.window makeFirstResponder:self];_drag=KMDragNone;
     NSPoint pt=[self location:e];
     if(NSPointInRect(pt,self.strip) && _g.count>1) {
@@ -679,7 +759,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     self.needsDisplay=YES;
 }
 - (void)scrollWheel:(NSEvent *)e {
-    if(_idle)return;
+    if(_idle && !_jumped)return;
     if(!NSPointInRect([self location:e],self.plot))return;
     [self inspect];
     double dx=e.scrollingDeltaX,dy=e.scrollingDeltaY;
@@ -691,7 +771,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     _g.selected=kmAt(&_g,[self fraction:e]);[self refresh:YES];
 }
 - (void)magnifyWithEvent:(NSEvent *)e {
-    if(_idle)return;
+    if(_idle && !_jumped)return;
     if(!NSPointInRect([self location:e],self.plot))return;
     [self inspect];
     kmZoom(&_g,exp(e.magnification),[self fraction:e]);
@@ -754,16 +834,17 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     if(!_dirty)return;
     _dirty=NO;
-    if(_idle){
+    [self updateRange];
+    if(_idle && !_jumped){
         _offScale.hidden=YES;
         [self.window invalidateCursorRectsForView:self];
         return;
     }
-    _c=kmViewerChart(&_g,_plotted,_scaleMode,_cacheSize.width,_cacheSize.height,_page);
+    _c=kmViewerChart(&_g,_plotted,_scaleMode,_cacheSize.width,self.graphHeight,_page);
     _quietRange=_page>=1 && _page<=3 && kmQuiet(&_g,_c.first,_c.last,_plotted);
     if(!_overview[_c.column[0]]){
         KMGraph all=_g;kmReset(&all);
-        _navigator=kmViewerChart(&all,_plotted,KMScaleNavigator,_cacheSize.width,_cacheSize.height,_page);
+        _navigator=kmViewerChart(&all,_plotted,KMScaleNavigator,_cacheSize.width,self.graphHeight,_page);
     }
     BOOL fixed=NO;
     for(int k=0;k<_c.count;k++)if(kmCustom(_limits[_c.column[k]]))fixed=YES;
@@ -928,7 +1009,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSRect panel=NSMakeRect(14,161,w-28,h-189);
     fill(panel,18,rgb(0x181f28));
     kmOutline(panel,18,rgb(0x293643),1);
-    if(_idle){
+    if(_idle && !_jumped){
         NSString *message=_page==2 || _page==3?[NSString stringWithFormat:@"No output activity on OUT%d",_page-1]:@"No output activity recorded";
         if(_alternate && !_alternate.hidden)
             message=_ports==1?@"No activity on OUT2. This recording has activity on OUT1.":@"No activity on OUT1. This recording has activity on OUT2.";
@@ -979,9 +1060,11 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     [NSGraphicsContext restoreGraphicsState];
     [self drawOverview];
     [self drawCursor];
-    if(_quietRange)graphLabel(@"No activity in this range",_c.x,_c.y+_c.h*.5-8,_c.w,14,NSFontWeightSemibold,pale(),NSTextAlignmentCenter);
-    NSString *help=w>=855?@"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Scroll or pinch to zoom  ·  Drag below the plot to select a range":
+    if(_quietRange && !_gapRight)graphLabel(@"No activity in this range",_c.x,_c.y+_c.h*.5-8,_c.w,14,NSFontWeightSemibold,pale(),NSTextAlignmentCenter);
+    CGFloat available=w-146-(_exclusions.count?204:16);
+    NSString *help=available>=785?@"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Scroll or pinch to zoom  ·  Drag below the plot to select a range":
                            @"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Drag the timeline to zoom";
-    graphLabel(help,14,h-23,w-28,11,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
+    if(available<650)help=@"Hover to inspect  ·  Scroll to zoom  ·  Drag timeline to select";
+    graphLabel(help,140,h-23,available,11,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
 }
 @end

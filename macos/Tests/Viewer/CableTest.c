@@ -73,10 +73,48 @@ static void inspectIntervals(void){
     assert(cableGapAt(&g,3000)==2 && !samples[2].gap);
     assert(fabs(cableEstimatedWh(&g,2)-.03)<1e-9);
     assert(!cableGapAt(&g,7000) && cableGapAt(&g,7100)==3 && samples[3].gap);
-    assert(!cableGapAt(&g,8000.5));
+    assert(!cableGapAt(&g,8000.5) && !ctExclusion(&g,4));
+}
+
+static void rangeStatistics(void){
+    KMRow rows[6]={0};
+    CableRow data[6]={0};
+    KMGraph g={.rows=rows,.cable=data};
+    double times[]={0,1,5,55,56,57};
+    double watts[]={0,10,20,30,40,50};
+    for(int i=0;i<6;i++){
+        double *v=data[i].value;
+        v[12]=times[i]; v[13]=i==2?2:i==3 || i==5?1:0;
+        v[4]=watts[i]*.75; v[7]=watts[i]*.25; v[8]=watts[i];
+        v[11]=i==1?NAN:60;
+        assert(cableNativeRow(&g,i));
+    }
+    kmReset(&g);
+    CTWindowPower all=ctWindowPower(&g,1);
+    assert(all.samples==6 && all.low==0 && all.high==50);
+    assert(all.seconds==6 && fabs(3600*all.wh-100)<1e-9);
+    assert(fabs(ctWindowPower(&g,2).wh+ctWindowPower(&g,3).wh-all.wh)<1e-10);
+    assert(ctWindowPower(&g,4).seconds==1);
+    g.start=500; g.span=2500;
+    CTWindowPower cut=ctWindowPower(&g,1);
+    assert(cut.low==10 && cut.high==10 && cut.samples==1 && cut.seconds==2.5);
+    assert(fabs(cut.wh*3600-28.75)<1e-9);
+    g.start=5000; g.span=50000;
+    assert(ctWindowPower(&g,1).seconds==0);
+    assert(ctExclusion(&g,3) && ctExclusion(&g,5) && !ctExclusion(&g,2));
+    for(int i=3;i<=5;i+=2){
+        ctFrameGap(&g,i);
+        assert(g.start<=rows[i-1].ms && g.start+g.span>=rows[i].ms);
+        assert(g.selected==i && cableGapAt(&g,(rows[i-1].ms+rows[i].ms)*.5)==i);
+    }
+    assert(g.span==30000);
+    g.count=1;kmReset(&g);
+    assert(ctWindowPower(&g,1).samples==1 && ctWindowPower(&g,1).seconds==0);
+    puts("PASS • visible power statistics, partial intervals, missing input and gap navigation");
 }
 
 int main(void){
+    rangeStatistics();
     inspectIntervals();
     checkCancel(HEADER,ROW "%d,regular,1,1,0,0,,\n");
     checkCancel("Voltage(V),Current(A),Power(W),Resistance(R),Energy(Wh),Capacity(Ah),Time(ms)\n","1,1,1,1,1,1,%d\n");

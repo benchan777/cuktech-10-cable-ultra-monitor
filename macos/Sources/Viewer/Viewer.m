@@ -143,6 +143,7 @@ static int csvContinue(void *context,size_t offset){
 @interface CTViewer:NSWindowController<NSWindowDelegate,NSToolbarDelegate>
 @property(nonatomic,copy) CTExport snapshot;
 @property(nonatomic) NSUInteger generation;
+@property(nonatomic) NSInteger pendingGap;
 @property(nonatomic,copy) NSString *key;
 @property(nonatomic) NSUInteger ticket;
 @end
@@ -150,15 +151,21 @@ static NSMutableDictionary<NSNumber *,CTViewer *> *windows;
 static NSUInteger serial;
 BOOL CTGraphOpen(NSUInteger ticket){return windows[@(ticket)]!=nil;}
 void CTCancelGraph(NSUInteger ticket){[windows removeObjectForKey:@(ticket)];}
-NSUInteger CTBeginGraph(NSString *key){
+NSUInteger CTBeginGraph(NSString *key){return CTBeginGraphAtGap(key,0);}
+NSUInteger CTBeginGraphAtGap(NSString *key,NSInteger gap){
     if(!windows)windows=[NSMutableDictionary new];
     for(CTViewer *existing in windows.allValues){
         if([existing.key isEqualToString:key]){
+            if(gap>0){
+                if(existing.window)[(KMGraphView *)existing.window.contentView focusExclusion:gap];
+                else existing.pendingGap=gap;
+            }
             [existing.window makeKeyAndOrderFront:nil];
             return 0;
         }
     }
     CTViewer *viewer=[[CTViewer alloc] initWithWindow:nil];
+    viewer.pendingGap=gap;
     viewer.key=key;viewer.ticket=++serial;
     windows[@(serial)]=viewer;
     return serial;
@@ -230,6 +237,7 @@ NSUInteger CTBeginGraph(NSString *key){
     if(!hasSave && data)[bar insertItemWithItemIdentifier:@"save" atIndex:bar.items.count];
     KMGraphView *view=[[KMGraphView alloc] initWithGraph:graph title:name timestamp:timestamp];
     [view setStreaming:live];
+    if(self.pendingGap){[view focusExclusion:self.pendingGap];self.pendingGap=0;}
     self.window.contentView=view;[self.window.toolbar validateVisibleItems];
     [self.window makeKeyAndOrderFront:nil];[self.window makeFirstResponder:view];
 }

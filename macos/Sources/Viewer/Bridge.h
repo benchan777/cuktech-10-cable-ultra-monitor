@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 NSUInteger CTBeginGraph(NSString * _Nonnull key);
+NSUInteger CTBeginGraphAtGap(NSString * _Nonnull key, NSInteger gap);
 BOOL CTGraphOpen(NSUInteger ticket);
 void CTCancelGraph(NSUInteger ticket);
 typedef void (^CTExport)(NSURL * _Nonnull url, NSProgress * _Nonnull progress);

@@ -264,8 +264,47 @@ final class Studio: ObservableObject {
     },csvWriter(recording,live:recording.isLive == true))
   }
 
-  func showGraph(_ id:UUID, title:String, timestamp:String) {
-    let ticket = CTBeginGraph(id.uuidString)
+  // The monitor counts the whole run, including sealed segments. Resolve the
+  // requested ordinal in order without combining or rewriting any files.
+  @MainActor func inspectExclusion(_ session:Session, monitor:Bool, index:Int) {
+    let current = radio?.currentRecording
+    let previous = monitor ? (radio?.segments ?? []).filter { $0 != current?.id } : []
+    Task { @MainActor in
+      do {
+        var remaining = index
+        func open(_ part:Session) -> Bool {
+          let count = part.gaps - part.shortGaps
+          guard remaining < count else { remaining -= count; return false }
+          let entry = SessionHeader(part,bytes:0)
+          let name = recordingNames.name(part.id) ?? entry.displayTitle(radio?.names ?? [:])
+          showGraph(part.id,title:name,timestamp:entry.timestamp,gap:remaining + 1)
+          return true
+        }
+        if !monitor { _ = open(session); return }
+        for id in previous {
+          let part = try await load(id)
+          if open(part) { return }
+        }
+        if let current, open(current) { return }
+        // Waiting and uncommitted idle-tail readings may only exist in memory.
+        var snapshot = Session()
+        snapshot.isLive = true
+        for sample in session.samples { snapshot.add(sample) }
+        let local = index - (session.gaps - session.shortGaps - (snapshot.gaps - snapshot.shortGaps))
+        guard local >= 0, local < snapshot.gaps - snapshot.shortGaps else {
+          issue = "This interval is outside the available live readings."
+          return
+        }
+        let ticket = CTBeginGraphAtGap("snapshot:" + snapshot.id.uuidString,local + 1)
+        if ticket != 0 {
+          display(snapshot,ticket:ticket,title:"Monitor snapshot",timestamp:SessionHeader(snapshot,bytes:0).timestamp,following:false)
+        }
+      } catch { issue = error.localizedDescription }
+    }
+  }
+
+  func showGraph(_ id:UUID, title:String, timestamp:String, gap:Int = 0) {
+    let ticket = CTBeginGraphAtGap(id.uuidString,gap)
     guard ticket != 0 else { return }
     Task { @MainActor in
       var count = 0

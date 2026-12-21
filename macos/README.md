@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.45 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.46 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Signed updates
 
@@ -153,6 +153,10 @@ The monitor shows combined output in cyan, input in blue, efficiency in mint and
 ## Version 0.11
 
 The Monitor toolbar and range controls use SwiftUI glass. Appearance defaults to System. Settings lets you choose Light or Dark. The app respects macOS contrast, transparency and motion preferences. Hover over a chart to read the nearest sample for both ports. Its vertical range follows the visible peak. Gaps longer than five seconds break the curves.
+
+**Range stats** below the graph starts collapsed. It follows zooming and panning. Minimum and peak use raw readings inside the visible range. Average power and Wh include only the visible fraction of each valid interval, with linear interpolation at the edges. They include estimated intervals and skip exclusions and intervals missing a required reading. Both uses combined output power. The individual output and input pages use their respective power. Changing trace visibility or smoothing leaves these calculations unchanged.
+
+Click **Excluded intervals** under **Sampling** to inspect a gap. Repeated clicks advance through the session, opening the corresponding segment. The graph arrows cycle within the open recording. A live interval still awaiting storage can open in a temporary Monitor snapshot. Earlier saved segments of an ongoing recording show **Previous segment** and unlock when the session ends.
 
 Recordings shows device names and small power charts. Expand each recording for measured energy, sampling and the full chart. Use the checkboxes or Select All, then Delete Selected. Review the count before confirming. The active recording is locked. The history lists each saved segment separately. Identifiers and names represent USB product pairs and may be shared across devices. Older sessions without identifiers show Unidentified device.
 
