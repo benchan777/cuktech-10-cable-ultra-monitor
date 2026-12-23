@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.47
+
+- Reduced the size of the app icon while keeping every standard and Retina resolution.
+
 ## 0.26.46
 
 - **Previous segment** explains why an earlier part of an ongoing recording stays locked. Hover over the label for details.
