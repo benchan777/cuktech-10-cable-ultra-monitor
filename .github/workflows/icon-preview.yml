@@ -1,0 +1,28 @@
+name: Compile Mac preview icon
+on:
+  push:
+    branches: [mac-icon-preview-50]
+permissions:
+  contents: read
+jobs:
+  icon:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -eu
+          xcodebuild -version
+          mkdir -p compiled
+          xcrun actool macos/Cuktech.icon --compile compiled --platform macosx --target-device mac --minimum-deployment-target 26.0 --app-icon Cuktech --output-partial-info-plist compiled/partial.plist --output-format human-readable-text --warnings --errors
+          plutil -p compiled/partial.plist
+          test -s compiled/Assets.car
+          xcrun assetutil --info compiled/Assets.car > compiled/metadata.json
+          ls -la compiled
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-icon
+          path: compiled/
+          retention-days: 2
