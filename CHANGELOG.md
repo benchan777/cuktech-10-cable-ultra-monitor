@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.49
+
+- Updated the Mac icon with a rounded graphite background, a larger cable meter and cyan and yellow readouts.
+
 ## 0.26.48
 
 - Right-click a recording to copy its ID or the last verified Synology filename for the current destination.
