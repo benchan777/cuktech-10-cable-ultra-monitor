@@ -46,7 +46,14 @@ resources=z.read(root+'_CodeSignature/CodeResources')
 check(-3,resources)
 check(-5,blobs[5])
 assert plistlib.loads(blobs[5][8:])==plistlib.loads((here.parent/'Cuktech.entitlements').read_bytes())
-assert plistlib.loads(resources)['files2']['Resources/Cuktech.icns']['hash2']==hashlib.sha256(z.read(root+'Resources/Cuktech.icns')).digest()
+# Without the compiled icon stack macOS may place the legacy icon in a white tile.
+assert info.get('CFBundleIconName') == 'Cuktech', "Missing native Cuktech icon"
+assert info.get('CFBundleIconFile') in ('Cuktech', 'Cuktech.icns')
+sealed = plistlib.loads(resources)['files2']
+for asset in ('Resources/Cuktech.icns', 'Resources/Assets.car'):
+    payload = z.read(root + asset)
+    assert payload.startswith(b'icns' if asset.endswith('.icns') else b'BOMStore'), asset
+    assert sealed[asset]['hash2'] == hashlib.sha256(payload).digest(), asset
 print('All checks passed',k,sp)
 
 # Apple's requirement bytecode uses the SHA-1 leaf/root fingerprint for

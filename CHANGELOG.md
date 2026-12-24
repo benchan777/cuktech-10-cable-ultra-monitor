@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.50
+
+- Fixed the white border around the Mac app icon by using a native Icon Composer asset with separate cable and graphite layers.
+
 ## 0.26.49
 
 - Updated the Mac icon with a rounded graphite background, a larger cable meter and cyan and yellow readouts.
