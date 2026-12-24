@@ -266,6 +266,9 @@ class Monitor : Application() {
             .filter { it.extension == "bin" }
 
     private val ordering = mutableMapOf<String, RecordingOrder>()
+    internal var lastIndex = emptyMap<String, LibrarySummary>()
+    @Volatile internal var lastHistory: List<File> = emptyList()
+        private set
     fun orderedHistory(active: String?): List<File> {
         val files = history()
         previews.pruneOnce(files)
@@ -282,7 +285,7 @@ class Monitor : Application() {
         }
         return files.sortedWith(compareByDescending<File> { it.nameWithoutExtension == active }
             .thenByDescending { keys[it]?.start ?: Long.MIN_VALUE }
-            .thenByDescending { keys[it]?.merged == true }.thenBy { it.name })
+            .thenByDescending { keys[it]?.merged == true }.thenBy { it.name }).also { lastHistory = it }
     }
 
     fun load(f: File) =

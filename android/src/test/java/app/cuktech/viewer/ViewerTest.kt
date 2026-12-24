@@ -35,6 +35,23 @@ class ViewerTest {
         rule.onNodeWithText("No sample").assertDoesNotExist()
     }
 
+    @Test fun reviewExcludedIntervalsAndStats() {
+        val rec = app.cuktech.Recording()
+        val port = app.cuktech.Port(9.0, 1.0)
+        for (time in listOf(0L, 1000L, 9000L, 10000L, 18000L))
+            rec.add(app.cuktech.Row(time, time, port, port, null))
+        val profiles = openRecording(rec, "Gaps")
+        rule.setContent { MaterialTheme { GraphViewer(profiles.first(), views = profiles, reviewGaps = true) {} } }
+        rule.onNodeWithText("Gap 1 of 2").assertExists()
+        rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithText("Gap 2 of 2").assertExists()
+        rule.onNodeWithText("Previous").performClick()
+        rule.onNodeWithText("Gap 1 of 2").assertExists()
+        rule.onNodeWithText("Range stats").performClick()
+        rule.onNodeWithText("Time-weighted", substring = true).assertExists()
+        rule.onNodeWithText("Done").performClick()
+    }
+
     @Test fun liveInspectionAndResume() {
         val first = sampleData()
         rule.setContent { MaterialTheme { GraphViewer(first, streaming = true) {} } }

@@ -69,7 +69,7 @@ class UiTest {
         ui.onNodeWithContentDescription("Settings").performClick()
         ui.onNodeWithText("Background recording").assertIsDisplayed()
         ui.onNodeWithText("Stopped").assertExists()
-        ui.onNodeWithText("Stop recording").assertDoesNotExist()
+        ui.onNodeWithText("Stop recording & disconnect").assertDoesNotExist()
         val background = ui.onNodeWithText("Background recording")
         ui.onNodeWithText("Stop when removed from Recents").assertDoesNotExist()
         background.assertIsOn().performClick().assertIsOff().performClick().assertIsOn()
@@ -77,9 +77,9 @@ class UiTest {
             ui.activity.m.radio.running = true
             ui.activity.m.changed()
         }
-        ui.onNodeWithText("Stop recording").performScrollTo().assertIsEnabled().performClick()
+        ui.onNodeWithText("Stop recording & disconnect").performScrollTo().assertIsEnabled().performClick()
         ui.onNodeWithText("Stopped").assertExists()
-        ui.onNodeWithText("Stop recording").assertDoesNotExist()
+        ui.onNodeWithText("Stop recording & disconnect").assertDoesNotExist()
     }
 
     @Test
@@ -316,7 +316,7 @@ class UiTest {
             click(center)
         }
         ui.mainClock.advanceTimeBy(500) // Single tap waits for the double-tap window.
-        ui.onNodeWithText("Latest").assertExists()
+        ui.onNodeWithText("Go live").assertExists()
         Assert.assertEquals(before, bounds())
     }
 
@@ -352,7 +352,7 @@ class UiTest {
         ui.runOnIdle { ui.activity.m.foreground = false }
         val graph = ui.onNode(hasContentDescription("Power ·", substring = true))
         graph.performTouchInput { swipeLeft() }
-        ui.onNodeWithText("Latest").assertExists()
+        ui.onNodeWithText("Go live").assertExists()
         fun reading() = graph.fetchSemanticsNode().config[
             androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first()
         val held = reading()
@@ -364,7 +364,7 @@ class UiTest {
             m.changed()
         }
         Assert.assertEquals(held, reading())
-        ui.onNodeWithText("Latest").performClick()
+        ui.onNodeWithText("Go live").performClick()
         Assert.assertNotEquals(held, reading())
         graph.performTouchInput { swipeLeft() }
         ui.onNodeWithText("Viewing history").assertExists()
@@ -372,7 +372,7 @@ class UiTest {
         ui.waitForIdle()
         ui.onNodeWithText("Monitor").performClick()
         ui.onNodeWithText("Viewing history").assertDoesNotExist()
-        ui.onNodeWithText("Latest").assertDoesNotExist()
+        ui.onNodeWithText("Go live").assertDoesNotExist()
     }
 
     @Test
@@ -448,6 +448,18 @@ class UiTest {
             ui.onAllNodesWithText("Sample 3 of 3", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithText("Live").assertExists()
+        ui.onAllNodesWithText("OUT2").onFirst().performClick()
+        ui.onNodeWithContentDescription("Zoom in").performClick()
+        ui.onNodeWithText("Go live").assertExists()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("View graph").performScrollTo().performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Go live").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onAllNodesWithText("OUT2").onFirst().assertIsSelected()
+        ui.onNodeWithText("Reset").assertIsEnabled()
+        ui.onNodeWithText("Go live").performClick()
+        ui.onNodeWithText("Sample 3 of 3").assertExists()
     }
 
     @Test
@@ -489,7 +501,7 @@ class UiTest {
         ui.onNode(hasContentDescription("Power ·", substring = true)).performTouchInput {
             swipeLeft()
         }
-        ui.onNodeWithText("Latest").assertExists().performClick()
+        ui.onNodeWithText("Go live").assertExists().performClick()
         ui.onRoot().performTouchInput {
             swipe(
                 androidx.compose.ui.geometry.Offset(width * 0.90f, height * 0.20f),

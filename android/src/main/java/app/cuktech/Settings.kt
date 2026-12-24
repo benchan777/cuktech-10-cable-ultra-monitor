@@ -89,7 +89,7 @@ private fun RenameEditor(id: String, hint: String?, cancel: () -> Unit, saved: (
     }
 }
 
-private class LibrarySummary(summary:CardSummary) {
+internal class LibrarySummary(summary:CardSummary) {
     val seconds = summary.seconds
     val wh1 = summary.wh1
     val wh2 = summary.wh2
@@ -104,7 +104,7 @@ fun History(scroll: LazyListState) {
     val m = model()
     val host = LocalHost.current
     val locked = if (m.radio.running || m.demo || m.saveError) m.segment.id else null
-    val library by produceState<List<java.io.File>>(emptyList(), m.historyVersion, locked) {
+    val library by produceState<List<java.io.File>>(m.lastHistory, m.historyVersion, locked) {
         value = withContext(Dispatchers.IO) { m.orderedHistory(locked) }
     }
     var query by rememberSaveable { mutableStateOf("") }
@@ -115,12 +115,13 @@ fun History(scroll: LazyListState) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
     val indexed = query.isNotBlank() || port != 0 || order in listOf("Duration","Energy")
-    val index by produceState<Map<String,LibrarySummary>>(emptyMap(),library,indexed,m.historyVersion) {
+    val index by produceState<Map<String,LibrarySummary>>(m.lastIndex,library,indexed,m.historyVersion) {
         value = if (!indexed) emptyMap() else withContext(Dispatchers.IO) {
             library.mapNotNull { file ->
                 runCatching { file.nameWithoutExtension to LibrarySummary(m.previews.load(file,m::load)) }.getOrNull()
             }.toMap()
         }
+        if (indexed) m.lastIndex = value
     }
     // Derive membership from observable filters and sync badges. A new live
     // sample only matters when a label changes or the selected port first delivers energy.
@@ -399,7 +400,7 @@ fun History(scroll: LazyListState) {
                 var open by rememberSaveable(id) { mutableStateOf(false) }
                 var failed by remember { mutableStateOf(false) }
                 val live = if (active) model().segment else null
-                val summary by produceState<CardSummary?>(null, id, active, m.historyVersion) {
+                val summary by produceState<CardSummary?>(m.previews.peek(file), id, active, m.historyVersion) {
                     if (!active) {
                         value = withContext(Dispatchers.IO) {
                             runCatching { m.previews.load(file, m::load) }.getOrNull()
@@ -409,8 +410,7 @@ fun History(scroll: LazyListState) {
                 }
                 val rec = if (live != null) remember(live, live.samples) { CardSummary(live) } else summary
                 val protected = active || id in m.parts
-                val fallback = remember(file) { file.lastModified() }
-                val time = rec?.time ?: fallback
+                val time = rec?.time ?: remember(file) { file.lastModified() }
                 val timestamp = remember(time) { recordingTimeLabel(time) }
                 val custom = model().recordingName(id).trim()
                 val automatic = when {
@@ -653,6 +653,12 @@ fun History(scroll: LazyListState) {
                                 }
                             }
                         }
+                        if (protected && !active) {
+                            Column(full.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                                Text("Previous segment", style = MaterialTheme.typography.labelMedium)
+                                if (expanded) Small("Part of the current session. Selection and deletion unlock when recording ends.")
+                            }
+                        }
                         // Keep the editor keyed to this ID even if a checkpoint or rollover
                         // changes the card from active to saved while the user is typing.
                         if (!selecting && renameId == id) {
@@ -661,7 +667,7 @@ fun History(scroll: LazyListState) {
                             }
                         }
                         if (expanded) {
-                            val detail by produceState<Recording?>(null, id, active) {
+                            val detail by produceState<Recording?>(null, id, active, m.historyVersion) {
                                 if (!active) value = withContext(Dispatchers.IO) {
                                     runCatching { m.load(file) }.getOrNull()
                                 }
@@ -713,7 +719,17 @@ fun History(scroll: LazyListState) {
                                                     onClick = { copy("Recording ID", id.lowercase()) },
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("Copy Synology Filename") },
+                                                    text = {
+                                                        Column(Modifier.widthIn(max = 224.dp)) {
+                                                            Text("Copy Synology Filename")
+                                                            if (sync.syncedFilename(id) == null) Small(when {
+                                                                !sync.enabled -> "Recording sync is disabled"
+                                                                active -> "Available after recording finishes and syncs"
+                                                                sync.badge(id, protected) == "Sync failed" -> "Available after a successful retry"
+                                                                else -> "Waiting for synchronization"
+                                                            })
+                                                        }
+                                                    },
                                                     enabled = sync.syncedFilename(id) != null,
                                                     onClick = {
                                                         showing = false
@@ -875,7 +891,7 @@ private fun BackgroundRecording() {
             }
             if (m.canStop) {
                 FilledTonalButton(onClick = { m.radio.stop() }, modifier = full,colors=ButtonDefaults.filledTonalButtonColors(containerColor=colors.errorContainer,contentColor=colors.onErrorContainer)) {
-                    Text("Stop recording")
+                    Text("Stop recording & disconnect")
                 }
                 Small("Saves and disconnects. Charging continues.")
             }
@@ -1101,6 +1117,7 @@ fun Preferences(navigate: (SettingsPage) -> Unit) {
                 clearing = true
                 result = ""
                 cacheScope.launch {
+                    m.lastIndex = emptyMap()
                     val cleared = withContext(Dispatchers.IO) { m.previews.clear() }
                     result = if (cleared) "Cache cleared" else "Could not clear all previews"
                     clearing = false

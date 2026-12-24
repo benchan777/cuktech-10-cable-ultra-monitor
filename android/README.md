@@ -92,7 +92,11 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 ## Monitor
 
-The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Latest** or double-tap to return to live readings. Changing the metric, time range or tab also releases the hold. **Viewing history** indicates an inspected reading.
+The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Go live** or double-tap to return to live readings. Changing the metric, time range or tab also releases the hold. **Viewing history** indicates an inspected reading.
+
+Open **Range stats** below the recording graph to inspect the visible time range. The app uses raw readings for minimum, time-weighted average and peak, and integrates watts into Wh. It interpolates at the edges, includes estimated intervals and skips excluded gaps. Smooth only affects the display. Returning to a recent graph restores its output, traces, scales and inspection position. **Go live** resumes following an active recording.
+
+Under **Sampling**, tap **Review excluded intervals** to inspect a snapshot. **Previous** and **Next** cycle through gaps. A **Previous segment** label marks earlier parts of an ongoing recording. They unlock when the session ends. The recording menu explains when a verified Synology filename becomes available.
 
 The monitor uses cyan for combined power, purple for combined session energy, blue for input power, green for input voltage and orange for input current.
 
@@ -117,7 +121,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.15) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.16) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
@@ -128,7 +132,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 - **Monitor** shows output power and energy per port and in total, input, five-second efficiency and loss, USB product aliases and battery percentages when reported. On each output card, read watts and watt-hours on the left, with voltage in green and current in orange on the right. Tap a known product to rename it. Product IDs may be shared between devices. Charging switches indicate enabled modes. The app cannot identify the negotiated protocol.
 - **Cable settings** compares Safe charging and UFCS across OUT1 and OUT2. SCP is available only on OUT2. Tap the refresh icon to read the cable settings again. Drag between the sun icons to adjust brightness from 10% to 100%, then tap **Apply**. Choose the rotation interval using the segmented buttons or select a locked page when interface lock is enabled. Changing modes can briefly interrupt power.
-- **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Latest to resume following. Signal readings are collected about every five seconds over Bluetooth.
+- **Chart** offers power, cumulative energy, voltage, current and signal. Spread two fingers on the live chart to zoom in or pinch to zoom out. The time window follows the latest sample and ranges from 10 seconds to 60 minutes. Tap a time preset to reset it. Tap or drag to inspect a reading. Tap Go live to resume following. Signal readings are collected about every five seconds over Bluetooth.
 - Tap a session row to expand the chart, statistics and CSV export. Tap **Select** to show checkboxes, select all, merge or delete. When space is limited, the folder icon opens a CSV and the checkbox icon enters selection mode. Back exits selection mode. A lock marks protected recordings.
 - **Recordings** records locally, saving the first confirmed batch, approximately every 30 seconds while visible or 15 seconds in the background, on backgrounding and when disconnected. Every 3,600 samples starts another segment with one shared boundary sample. Reset saves the recording before clearing totals and keeps authentication. Export CSV from a saved recording. Select multiple recordings to delete them. Segments belonging to the live session are locked until reset or disconnect.
 - **Energy** integrates power with elapsed time using the trapezoidal rule. Intervals above two through five seconds are estimated. Longer gaps and reconnect boundaries are excluded. Efficiency and conversion loss only use paired input/output readings. New readings use the cable’s voltage and current directly. Earlier recordings retain their original wattage and energy values.
@@ -139,10 +143,10 @@ Session files, preferences and keys are local to each installation. An APK signe
 
 ## Background recording
 
-Open **Settings → Background recording** to check service status or tap **Stop recording**. Stopping saves the current session, disconnects Bluetooth and leaves the app open. Charging continues. To start another session, return to Monitor and scan again.
+Open **Settings → Background recording** to check service status or tap **Stop recording & disconnect**. Stopping saves the current session, disconnects Bluetooth and leaves the app open. Charging continues. To start another session, return to Monitor and scan again.
 
 - **Keep recording in background** is on by default. Turn it off to save and disconnect when the app leaves the screen, including when you lock the phone. Rotating the screen keeps the session running.
-- With background recording enabled, swiping Cuktech away from Recents keeps monitoring active, even if you previously chose to stop on dismissal. Tap **Disconnect** in the notification or **Stop recording** in Settings to end the session.
+- With background recording enabled, swiping Cuktech away from Recents keeps monitoring active, even if you previously chose to stop on dismissal. Tap **Disconnect** in the notification or **Stop recording & disconnect** in Settings to end the session.
 
 Connect and wait for live power before locking your phone or switching apps. Allow notifications to see combined power, both outputs and session energy. Expand the recording notification for color-coded output readings and elapsed time. Tap the notification to reopen Monitor or use **Disconnect** to stop. Denying notification permission hides these controls from the notification drawer. Connection loss alerts are optional.
 

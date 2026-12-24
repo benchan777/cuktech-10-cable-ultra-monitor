@@ -164,6 +164,7 @@ fun GraphViewer(
     openCsv: (() -> Unit)? = null,
     views: List<GraphData> = listOf(initial),
     streaming: Boolean = false,
+    reviewGaps: Boolean = false,
     close: () -> Unit,
 ) {
     var page by rememberSaveable(initial) { mutableIntStateOf(0) }
@@ -201,11 +202,11 @@ fun GraphViewer(
         remember(data, plotted) {
             cable && (page in 1..2 || page == 0 && ports == 0) && !data.hasSignal(plotted)
         }
-    var smooth by remember { mutableStateOf(prefs.getBoolean("smooth", false)) }
+    var smooth by rememberSaveable(initial) { mutableStateOf(prefs.getBoolean("smooth", false)) }
     var clipping by remember { mutableStateOf(false) }
     val solos = List(views.size) { rememberSaveable(initial) { mutableIntStateOf(0) } }
     var previous by solos[page]
-    var inspecting by rememberSaveable(initial) { mutableStateOf(!streaming) }
+    var inspecting by rememberSaveable(initial) { mutableStateOf(!streaming || reviewGaps) }
     var cursor by rememberSaveable(initial) { mutableIntStateOf(initial.peak) }
     var viewport by rememberSaveable(initial, stateSaver = windowSaver) { mutableStateOf(data.full) }
     val selected = if (inspecting) cursor.coerceIn(data.rows.indices) else data.rows.lastIndex
@@ -214,7 +215,15 @@ fun GraphViewer(
     val ranges = List(views.size) { rememberSaveable(initial) { mutableStateOf(ScaleMode.AUTO) } }
     var mode by ranges[page]
     val fullRange = mode != ScaleMode.AUTO
-    var gapTime by remember(initial) { mutableStateOf<Double?>(null) }
+    val gaps = remember(data.samples) {
+        (1..data.samples.lastIndex).filter { data.samples[it].gap && data.samples[it].ms - data.samples[it-1].ms > 1 }
+    }
+    fun middle(i: Int) = (data.samples[i-1].ms.toDouble() + data.samples[i].ms) / 2
+    var gapTime by rememberSaveable(initial) {
+        mutableStateOf(if (reviewGaps) gaps.firstOrNull()?.let(::middle) else null)
+    }
+    var stats by rememberSaveable { mutableStateOf(false) }
+    if (stats) RangeStats(data, window, mask) { stats = false }
     val gap = gapTime?.let { data.gapAt(it) }
     val cursorMs = if (gap != null) requireNotNull(gapTime).roundToLong() else data.samples[selected].ms
     fun inspect(index: Int) {
@@ -467,8 +476,10 @@ fun GraphViewer(
                                     lineHeight = 15.sp,
                                 )
                         }
-                        if (streaming) TextButton({ gapTime = null; inspecting = false }) {
-                            Text(if (inspecting) "Go live" else "Live",color=Trace,maxLines=1)
+                        if (streaming) TextButton({ gapTime = null; inspecting = false }, enabled = inspecting) {
+                            Text(if (inspecting) "Go live" else "Live",
+                                color = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Trace else Color(0xff197344),
+                                maxLines = 1)
                         }
                         if (compact && !idle) controls(true)
                         if (inlineSmoothing && !idle)
@@ -694,15 +705,32 @@ fun GraphViewer(
                                     }
                                 }
                             }
-                            if (compact) Spacer(Modifier.width(24.dp))
-                            if (compact)
-                                Text(
-                                    "Drag the timeline to zoom",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            TextButton({ stats = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("Range stats", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
-                    if (!idle && !compact && height >= 658.dp) {
+                    if (!idle && gaps.isNotEmpty()) {
+                        val current = gaps.indexOfFirst { data.samples[it].ms == gap?.end }
+                        fun jump(index: Int) {
+                            val i = gaps[(index + gaps.size) % gaps.size]
+                            val center = middle(i)
+                            val span = maxOf(window.width, (data.samples[i].ms - data.samples[i-1].ms) * 1.25)
+                                .coerceAtMost(data.full.width)
+                            viewport = Viewport((center - span / 2).coerceIn(data.full.start,
+                                maxOf(data.full.start, data.full.end - span)), span)
+                            inspecting = true
+                            cursor = i
+                            gapTime = center
+                            tick()
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            TextButton({ jump(if (current < 0) gaps.lastIndex else current - 1) }) { Text("Previous") }
+                            Text(if (current < 0) "Excluded gaps · ${gaps.size}" else "Gap ${current+1} of ${gaps.size}",
+                                style = MaterialTheme.typography.labelMedium)
+                            TextButton({ jump(current + 1) }) { Text("Next") }
+                        }
+                    } else if (!idle && !compact && height >= 658.dp) {
                         Text(
                             "Tap a tile to toggle its trace. Hold to isolate or restore.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

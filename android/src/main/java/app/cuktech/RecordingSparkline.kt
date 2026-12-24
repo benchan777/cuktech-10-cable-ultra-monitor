@@ -72,7 +72,12 @@ internal class CardSummary(
 internal class PreviewCache(root: File) {
     private val directory = File(root, "recording-previews-v1")
     private val recent = object : LinkedHashMap<String, CardSummary>(64, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CardSummary>) = size > 64
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CardSummary>): Boolean {
+            if (size <= 64) return false
+            val name = eldest.key.substringBeforeLast('-').substringBeforeLast('-')
+            if (displayed[name] === eldest.value) displayed.remove(name)
+            return true
+        }
     }
     private var generation = 0L
 
@@ -89,13 +94,18 @@ internal class PreviewCache(root: File) {
     @Synchronized fun clear(): Boolean {
         generation++
         recent.clear()
+        displayed.clear()
         return directory.deleteRecursively()
     }
+
+    // Seed Compose from memory only. load() validates the file version on IO.
+    private val displayed = java.util.concurrent.ConcurrentHashMap<String, CardSummary>()
+    fun peek(file: File) = displayed[file.name]
 
     fun load(file: File, decode: (File) -> Recording): CardSummary {
         val key = "${file.name}-${file.length()}-${file.lastModified()}"
         val target = File(directory, key)
-        val epoch = synchronized(this) { recent[key]?.let { return it }; generation }
+        val epoch = synchronized(this) { recent[key]?.let { displayed[file.name] = it; return it }; generation }
         val disk = runCatching {
             DataInputStream(target.inputStream().buffered()).use {
                 with(it) {
@@ -123,6 +133,7 @@ internal class PreviewCache(root: File) {
         synchronized(this) {
             if (generation != epoch) return summary
             recent[key] = summary
+            displayed[file.name] = summary
             if (disk == null) runCatching {
                 directory.mkdirs()
                 DataOutputStream(target.outputStream().buffered()).use {

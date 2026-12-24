@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SparklineTest {
+    @Test fun immediatePreviewRefreshAndClear() {
+        val dir = java.nio.file.Files.createTempDirectory("preview").toFile()
+        try {
+            val file = dir.resolve("test.bin").apply { writeText("a") }
+            val cache = PreviewCache(dir)
+            val rec = Recording()
+            val port = Port(5.0, 1.0)
+            rec.add(Row(0,0,port,port,null))
+            assertNull(cache.peek(file))
+            val first = cache.load(file) { rec }
+            assertSame(first, cache.peek(file))
+            file.appendText("b")
+            rec.add(Row(1000,1000,port,port,null))
+            assertEquals(2, cache.load(file) { rec }.samples)
+            assertEquals(2, cache.peek(file)?.samples)
+            cache.clear()
+            assertNull(cache.peek(file))
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test
     fun preservesPeaksAndDiscontinuitiesWithinBudget() {
         val rows = List(10000) { i ->

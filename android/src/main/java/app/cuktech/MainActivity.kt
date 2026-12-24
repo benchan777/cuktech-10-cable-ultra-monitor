@@ -100,6 +100,26 @@ class MainActivity : ComponentActivity() {
             )
         )
 
+    fun reviewGaps(recording: Recording) {
+        val current = recording === m.live
+        val prior = if (current && recording.samples > recording.rows.size)
+            m.parts.filter { it in m.sealedSegments } else emptyList()
+        val tail = recording.snapshot()
+        val title = m.graphTitle(recording)
+        graphs.open {
+            // The Monitor deque rolls over. Recover the earlier full-resolution
+            // rows from immutable segments and skip the shared boundary sample.
+            val data = if (prior.isEmpty()) tail else Recording(merged = true).apply {
+                fun append(part: Recording) {
+                    for (row in part.rows) if (rows.isEmpty() || row.tick > rows.last().tick) add(row)
+                }
+                for (id in prior) append(m.load(java.io.File(m.files, "$id.bin")))
+                append(tail)
+            }
+            GraphModel.Snapshot(openRecording(data, title), data, true)
+        }
+    }
+
     fun viewSession(file: java.io.File, title: String, active: Recording? = null) {
         // Row values are immutable. Capture the segment on the UI thread before dispatching IO.
         val snapshot = if (active === m.segment) active.snapshot() else active
@@ -173,12 +193,13 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         val graph = graphs.graph
                         val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                        val recentGraphs = rememberSaveable { arrayListOf<String>() }
                         if (graph == null) holder.SaveableStateProvider("monitor") { Home() }
                         if (graph != null)
-                            key(graph) {
+                            key(graph.recording?.id ?: graph, graph.reviewGaps) {
                                 val id = graph.recording?.id
                                 var shown by remember { mutableStateOf(graphs.refreshed ?: graph) }
-                                var live by remember { mutableStateOf(id != null && id == m.segment.id) }
+                                var live by remember { mutableStateOf(!graph.reviewGaps && id != null && id == m.segment.id) }
                                 LaunchedEffect(graph) {
                                     if (live && id != null) {
                                         while (m.segment.id == id && (m.demo || m.radio.running || m.saveError)) {
@@ -202,14 +223,27 @@ class MainActivity : ComponentActivity() {
                                         live = false
                                     }
                                 }
-                                GraphViewer(
-                                    initial = graph.views.first(),
-                                    views = shown.views,
-                                    streaming = live,
-                                    openCsv = ::openCsv,
-                                    save = shown.recording?.let { data -> { export(data) } },
-                                    close = graphs::close,
-                                )
+                                val viewer: @Composable () -> Unit = {
+                                    GraphViewer(
+                                        reviewGaps = graph.reviewGaps,
+                                        initial = graph.views.first(),
+                                        views = shown.views,
+                                        streaming = live,
+                                        openCsv = ::openCsv,
+                                        save = shown.recording?.let { data -> { export(data) } },
+                                        close = graphs::close,
+                                    )
+                                }
+                                if (id == null || graph.reviewGaps) viewer()
+                                else {
+                                    val key = "recording-$id"
+                                    LaunchedEffect(key) {
+                                        recentGraphs.remove(key)
+                                        recentGraphs.add(key)
+                                        if (recentGraphs.size > 16) holder.removeState(recentGraphs.removeAt(0))
+                                    }
+                                    holder.SaveableStateProvider(key, viewer)
+                                }
                             }
                         val task = graphs.transfer
                         if (task != null) {

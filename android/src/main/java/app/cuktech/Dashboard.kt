@@ -652,6 +652,7 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
         expanded = open
         if (!showOutputs) m.set("monitorSampling", open)
     }
+    val host = LocalHost.current
     val paired = rec.pairedTime > 0
     EnergyBlock(if (rec.demo) "Demo session · both outputs" else "Session totals · both outputs") {
         Line {
@@ -730,8 +731,10 @@ fun Stats(rec: Recording, showOutputs: Boolean = true) {
                 Line {
                     SampleMetric("Estimated intervals", "${rec.gaps} · ${(rec.seconds - rec.covered - rec.excluded).coerceAtLeast(0.0).f()} s", energyInk(), Modifier.weight(1f))
                     SampleMetric("Excluded intervals", "${rec.skipped} · ${rec.excluded.f()} s",
-                        currentInk(), Modifier.weight(1f))
+                        currentInk(), Modifier.weight(1f).clickable(enabled = rec.skipped > 0,
+                            onClickLabel = "Review excluded intervals") { host.reviewGaps(rec) })
                 }
+                if (rec.skipped > 0) TextButton({ host.reviewGaps(rec) }) { Text("Review excluded intervals") }
                 Small("Coverage counts intervals up to 2 s. Intervals over 2 s through 5 s are estimated. Longer gaps and marked interruptions are excluded.")
             }
         }
@@ -1393,6 +1396,7 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                         Small(gap.label)
                         Small(gap.impact)
                     } else Column(Modifier.padding(8.dp)) {
+                        Small(date(selected.time, "HH:mm:ss"))
                         SeriesKey(
                             a,
                             (if (kind == 4) "Signal" else "OUT1") +
@@ -1420,11 +1424,16 @@ fun Chart(rec: Recording, history: Boolean = false, visible: Boolean = true, onR
                 }
                 FilledTonalButton({ inspectAt(null) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(18.dp))
-                    Text(if (average != null) "Average" else "Latest")
+                    Text(if (average != null) "Average" else if (history) "Latest" else "Go live")
                 }
             } else {
                 Small(date(first, "HH:mm:ss"))
-                if (!history) Small(scale)
+                if (!history) {
+                    if (m.radio.active && rec.rows.lastOrNull()?.let { tick() - it.tick < 15000 } == true)
+                        Text("Live · $scale", color = if (LocalDark.current) Color(0xff51e6ad) else Color(0xff197344),
+                            style = MaterialTheme.typography.labelSmall)
+                    else Small(scale)
+                }
                 Small(date(last ?: rows.last().time, "HH:mm:ss"))
             }
         }

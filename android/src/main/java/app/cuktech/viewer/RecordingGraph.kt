@@ -198,7 +198,7 @@ fun openRecording(input: Reader, name: String): List<GraphData> {
 }
 
 class GraphModel : ViewModel() {
-    data class Snapshot(val views: List<GraphData>, val recording: Recording?)
+    data class Snapshot(val views: List<GraphData>, val recording: Recording?, val reviewGaps: Boolean = false)
 
     // Keep the latest immutable batch across rotation, with stable graph identity.
     var refreshed: Snapshot? = null
