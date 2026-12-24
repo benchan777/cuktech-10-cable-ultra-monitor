@@ -180,6 +180,15 @@ struct SyncLedger {
       String(
         max(Int64(Date().timeIntervalSince1970 * 1000), previous + 1, number("dirty." + id) + 1)))
   }
+  // Title changes do not invalidate a verified recording file.
+  func syncedFilename(_ header: SessionHeader) -> String? {
+    let id = header.id.uuidString.lowercased()
+    guard !deleted(id), value("revision." + id) == header.revision.uuidString else { return nil }
+    let name = value("key." + id)
+    guard name.hasSuffix(".bin"), recordingID(name) == id else { return nil }
+    return name
+  }
+
   func pending(_ header:SessionHeader) -> Bool {
     let id = header.id.uuidString.lowercased()
     return value("revision." + id) != header.revision.uuidString || number("dirty." + id) > 0

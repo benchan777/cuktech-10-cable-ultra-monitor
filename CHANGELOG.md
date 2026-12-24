@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.48
+
+- Right-click a recording to copy its ID or the last verified Synology filename for the current destination.
+
 ## 0.26.47
 
 - Reduced the size of the app icon while keeping every standard and Retina resolution.

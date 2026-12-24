@@ -696,6 +696,32 @@ fun History(scroll: LazyListState) {
                                         if (renameId != id) IconButton({ renameId = id }, enabled = !m.merging) {
                                             Icon(painterResource(R.drawable.edit_recording), "Rename", Modifier.size(20.dp))
                                         }
+                                        Box {
+                                            var showing by remember(id) { mutableStateOf(false) }
+                                            fun copy(label: String, value: String) {
+                                                showing = false
+                                                m.getSystemService(ClipboardManager::class.java)
+                                                    .setPrimaryClip(ClipData.newPlainText(label, value))
+                                                if (android.os.Build.VERSION.SDK_INT < 33) host.toast("$label copied")
+                                            }
+                                            IconButton({ showing = true }) {
+                                                Icon(Icons.Default.MoreVert, "Recording options")
+                                            }
+                                            DropdownMenu(showing, { showing = false }) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Copy Recording ID") },
+                                                    onClick = { copy("Recording ID", id.lowercase()) },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Copy Synology Filename") },
+                                                    enabled = sync.syncedFilename(id) != null,
+                                                    onClick = {
+                                                        showing = false
+                                                        sync.syncedFilename(id)?.let { copy("Synology filename", it) }
+                                                    },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 Chart(recording, history = true)

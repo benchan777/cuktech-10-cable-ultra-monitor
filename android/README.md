@@ -21,6 +21,8 @@ DSM **106** means timeout, **107** means another login interrupted the session, 
 
 Recording sync now shows status and the last successful sync together. Expand Connection details to view the server, folder and account. Tap the info icon for sync intervals. Forget connection is in the overflow menu and requires confirmation.
 
+In **Recordings**, expand a recording and tap **⋮** beside Rename. **Copy Recording ID** copies its lowercase UUID. **Copy Synology Filename** copies the last verified .bin filename for the enabled sync destination. It stays unavailable until the recording has synced. Paste either value into File Station search.
+
 Android sync is opt-in. After a successful File Station test with **Remember connection**, open **☰ → Recording sync**, enter a fresh six-digit authenticator code and tap **Enable two-way sync**. A connection saved in 0.29 works without another test. The first sync exchanges all completed recordings in both directions, including merged and trimmed copies. The current segment waits until it closes. Completed segments can upload and remain protected during recovery. Only use a folder whose writers you trust.
 
 **Delete in Cuktech to delete everywhere.** Deleting a synced recording queues deletion from the NAS and other devices using the same folder. Other devices apply the deletion on their next sync. This includes devices that were offline. Back up important recordings separately before testing. The NAS recycle bin may retain removed files. A missing file alone never tells Cuktech to delete local data. Manually removing a file in File Station can cause it to be uploaded again.
@@ -115,7 +117,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.14) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.15) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

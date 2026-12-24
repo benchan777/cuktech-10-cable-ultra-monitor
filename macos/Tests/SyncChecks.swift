@@ -231,6 +231,17 @@ final class FolderMock: SyncFolder {
       precondition(ledger.pending(header))
       try await ledger.run(folder,test)
       precondition(!ledger.pending(header))
+      let id = header.id.uuidString.lowercased()
+      let name = folder.files.keys.first { $0.hasSuffix(".bin") }!
+      precondition(ledger.syncedFilename(header) == name && y.syncedFilename(header) == nil)
+      ledger.renamed(id)
+      precondition(ledger.syncedFilename(header) == name)
+      ledger.save("key." + id, name.replacingOccurrences(of: id, with: UUID().uuidString.lowercased()))
+      precondition(ledger.syncedFilename(header) == nil)
+      ledger.save("key." + id, name)
+      ledger.save("revision." + id, UUID().uuidString)
+      precondition(ledger.syncedFilename(header) == nil)
+      print("PASS • copy filename checks recording, destination and revision independently of title")
       print("PASS • locked and completed segments, upload status, title clearing and destination isolation")
     }
     do {

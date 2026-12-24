@@ -79,6 +79,13 @@ internal class RecordingSync(
 
     fun pending(id: String) = !ledger.contains("data.$id") || ledger.contains("dirty.$id")
 
+    // Use the last verified data file even while a title change is pending.
+    fun syncedFilename(id: String): String? {
+        if (deleted(id)) return null
+        val name = ledger.getString("data.$id", null) ?: return null
+        return name.takeIf { it.endsWith(".bin") && managed.matchEntire(it)?.groupValues?.get(1) == id }
+    }
+
     private fun candidates() = app.history().mapNotNullTo(linkedSetOf()) {
         it.nameWithoutExtension.takeIf(validId::matches)
     }
@@ -516,6 +523,11 @@ internal class SyncController(private val app: Monitor) {
     private var interrupted by mutableStateOf(false)
     private var queued = false
     private var statusVersion by mutableIntStateOf(0)
+    fun syncedFilename(id: String): String? {
+        statusVersion
+        return if (enabled) library?.syncedFilename(id) else null
+    }
+
     fun badge(id: String, protected: Boolean): String {
         statusVersion
         if (protected && id !in app.sealedSegments) return "Waiting for recording to finish"

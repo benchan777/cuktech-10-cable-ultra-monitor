@@ -44,6 +44,23 @@ class RecordingSyncTest {
     private fun library(key: String = "ledger") =
         RecordingSync(app, app.getSharedPreferences(key, 0))
 
+    @Test fun copyUsesVerifiedFilenameForThisRecordingAndDestination() {
+        val sync = library()
+        val id = record()
+        assertNull(sync.syncedFilename(id))
+        sync.run(remote)
+        val name = remote.names().single { it.endsWith(".bin") }
+        assertEquals(name, sync.syncedFilename(id))
+        assertNull(library("elsewhere").syncedFilename(id))
+        sync.rename(id)
+        assertEquals(name, sync.syncedFilename(id))
+        val prefs = app.getSharedPreferences("ledger", 0)
+        prefs.edit().putString("data.$id", name.replace(id, java.util.UUID.randomUUID().toString())).apply()
+        assertNull(sync.syncedFilename(id))
+        prefs.edit().putString("data.$id", name + ".name").apply()
+        assertNull(sync.syncedFilename(id))
+    }
+
     private val remote =
         object : SyncFolder {
             val data = linkedMapOf<String, ByteArray>()

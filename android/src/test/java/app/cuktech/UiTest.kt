@@ -154,6 +154,14 @@ class UiTest {
         // Opening a cached summary now loads the full recording asynchronously.
         ui.waitUntil(5000) { ui.onAllNodesWithText("Export CSV").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Export CSV").assertExists()
+        ui.onNodeWithContentDescription("Recording options").performScrollTo().performClick()
+        ui.onNodeWithText("Copy Synology Filename").assertIsNotEnabled()
+        ui.onNodeWithText("Copy Recording ID").performClick()
+        ui.runOnIdle {
+            val app = ui.activity.application as Monitor
+            val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
+            Assert.assertEquals(app.history().single().nameWithoutExtension, clipboard.primaryClip!!.getItemAt(0).text.toString())
+        }
         ui.onNodeWithContentDescription("Rename").performScrollTo().performClick()
         ui.onNode(hasSetTextAction() and hasText("Recording name"))
             .performTextReplacement("  Overnight test  ")

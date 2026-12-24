@@ -456,6 +456,28 @@ private struct RecordingClicks: NSViewRepresentable {
   }
 }
 
+private struct RecordingCopyActions: View {
+  @ObservedObject var sync: MacSync
+  let entry: SessionHeader
+
+  private var filename: String? {
+    sync.enabled ? sync.ledger.syncedFilename(entry) : nil
+  }
+
+  private func copy(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+  }
+
+  var body: some View {
+    Button("Copy Recording ID") { copy(entry.id.uuidString.lowercased()) }
+    Button("Copy Synology Filename") {
+      if let filename { copy(filename) }
+    }
+    .disabled(filename == nil)
+  }
+}
+
 struct HistoryRow: View {
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
@@ -659,6 +681,8 @@ struct HistoryRow: View {
         studio.toggleFavorite(entry.id)
       }
       Button("Rename",action:rename).disabled(studio.merging)
+      Divider()
+      RecordingCopyActions(sync: studio.sync, entry: entry)
       if !active {
         Button("Merge Selected…",action:merge).disabled(!canMerge || studio.sync.busy)
         Divider()
@@ -770,7 +794,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.47"
+    case "About": return "0.26.48"
     default: return "Connection log and checks"
     }
   }
@@ -826,7 +850,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.47")
+        LabeledContent("Cuktech for macOS",value:"0.26.48")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
