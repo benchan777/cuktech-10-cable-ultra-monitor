@@ -748,31 +748,44 @@ private struct SettingsCard<Content:View>:View {
   let icon:String
   let summary:String
   let content:Content
-  @AppStorage private var open:Bool
+  @Environment(\.settingsSearch) private var search
+  @AppStorage private var expanded:Bool
+  private var open: Bool { expanded || SettingsQuery(search).active }
   init(title:String,icon:String,summary:String,content:Content) {
     self.title=title
     self.icon=icon
     self.summary=summary
     self.content=content
-    _open=AppStorage(wrappedValue:true,"settings."+title)
+    _expanded=AppStorage(wrappedValue:true,"settings."+title)
   }
   var body:some View {
     VStack(alignment:.leading,spacing:12) {
-      Button { open.toggle() } label:{
-        HStack {
-          Image(systemName:icon).foregroundStyle(aqua).frame(width:18)
-          Text(title).font(.headline)
-          Spacer()
-          if !open { Text(summary).foregroundStyle(TileInk.secondary).lineLimit(1) }
-          Image(systemName:open ? "chevron.down":"chevron.right").font(.caption)
-        }.contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityValue(open ? "Expanded":"Collapsed")
+      HStack {
+        Button { if !SettingsQuery(search).active { expanded.toggle() } } label:{
+          HStack {
+            Image(systemName:icon).foregroundStyle(aqua).frame(width:18)
+            SettingsText(title).font(.headline)
+            Spacer()
+            if !open { Text(summary).foregroundStyle(TileInk.secondary).lineLimit(1) }
+            if title != "Connection" { Image(systemName:open ? "chevron.down":"chevron.right").font(.caption) }
+          }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityValue(open ? "Expanded":"Collapsed")
+          .allowsHitTesting(!SettingsQuery(search).active)
+          .accessibilityRespondsToUserInteraction(!SettingsQuery(search).active)
+        if title == "Connection" {
+          ConnectionDefaults()
+          Button { expanded.toggle() } label: {
+            Image(systemName:open ? "chevron.down":"chevron.right").font(.caption)
+          }.buttonStyle(.plain).accessibilityLabel("Toggle connection settings").disabled(SettingsQuery(search).active)
+        }
+      }
       if open { Divider(); content }
     }.card()
   }
 }
 
 struct PreferencesPanel: View {
+  let query: SettingsQuery
   @EnvironmentObject var studio: Studio
   @EnvironmentObject var radio: Radio
   @AppStorage("appearance") private var appearance = "System"
@@ -794,15 +807,18 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.50"
+    case "About": return "0.26.51"
     default: return "Connection log and checks"
     }
   }
-  private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
-    SettingsCard(title:title,icon:icon,summary:summary(title),content:content())
+  @ViewBuilder private func section<Content:View>(_ title:String,_ icon:String,@ViewBuilder content:()->Content) -> some View {
+    if query.matches(title) { SettingsCard(title:title,icon:icon,summary:summary(title),content:content()) }
   }
   var body: some View {
     VStack(alignment:.leading,spacing:PageLayout.cardSpacing) {
+      if !SettingsQuery.sections.keys.contains(where:query.matches) {
+        ContentUnavailableView("No matching settings", systemImage:"magnifyingglass",description:Text("Try another term or clear the search."))
+      }
       section("Recording activity","waveform") { IdleSettings() }
       section("Recording sync","externaldrive.connected.to.line.below") { SyncPanel(model:studio.sync) }.id("nas.settings")
       section("Appearance","display") {
@@ -815,19 +831,14 @@ struct PreferencesPanel: View {
         }
       }
       section("Storage","internaldrive") {
-        HStack {
-          SettingTitle("Recording previews", "Clears generated previews. Recordings and sync settings are kept.")
-          Spacer()
-          Text(studio.cacheStatus).font(.caption).foregroundStyle(.secondary)
-          Button("Clear Cache") { studio.clearPreviews() }.disabled(studio.cacheStatus == "Clearing…")
-        }
+        StorageSettings()
       }
       section("Connection","antenna.radiowaves.left.and.right") {
-        Toggle("Connect to the saved cable on launch", isOn: $radio.autoLaunch)
+        Toggle(isOn: $radio.autoLaunch) { SettingsText("Connect to the saved cable on launch") }
         Divider()
-        Toggle("Automatically reconnect", isOn: $radio.retry)
+        Toggle(isOn: $radio.retry) { SettingsText("Automatically reconnect") }
         Divider()
-        Toggle("Notify on unexpected disconnect", isOn: $radio.alerts)
+        Toggle(isOn: $radio.alerts) { SettingsText("Notify on unexpected disconnect") }
           .onChange(of: radio.alerts) { _, enabled in
             if enabled {
               UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
@@ -850,7 +861,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.50")
+        LabeledContent("Cuktech for macOS",value:"0.26.51")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }
@@ -1280,8 +1291,8 @@ private struct SettingTitle: View {
   }
   var body: some View {
     VStack(alignment:.leading,spacing:3) {
-      Text(label)
-      Text(detail).font(.callout).foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
+      SettingsText(label)
+      SettingsText(detail).font(.callout).foregroundStyle(TileInk.secondary).fixedSize(horizontal:false,vertical:true)
     }.accessibilityElement(children:.combine)
   }
 }
@@ -1294,19 +1305,59 @@ private struct IdleSettings: View {
   @AppStorage("idleTimeout") private var timeout = 120.0
   @AppStorage("idleBefore") private var before = 5.0
   @AppStorage("idleAfter") private var after = 5.0
+  @State private var info = false
+  @State private var undo: (old:IdlePolicy,new:IdlePolicy)?
+  private var policy: IdlePolicy {
+    IdlePolicy(enabled:enabled,discard:discard,threshold:threshold,timeout:timeout,before:before,after:after,confirmation:confirmation)
+  }
+  private var currentName: String {
+    guard let match = ActivityPreset.matching(policy) else { return "Custom" }
+    return match == .standard ? "Defaults" : match.rawValue
+  }
+  private func apply(_ p: IdlePolicy) {
+    threshold = p.threshold; confirmation = p.confirmation; timeout = p.timeout
+    before = p.before; after = p.after; discard = p.discard
+  }
   var body:some View {
     Text(enabled ? "\(threshold.formatted(.number.precision(.fractionLength(2...3)))) W threshold · \(recordingDuration(timeout)) idle timeout" : "Continuous recording")
       .font(.callout.weight(.medium)).foregroundStyle(aqua)
-    Toggle(isOn:$enabled) {
+    HStack {
       SettingTitle("Automatic idle detection",enabled ? "Record charging activity and skip long idle periods." : "Record continuously, including idle periods.")
-    }.toggleStyle(SettingsSwitchStyle())
+      Button { info.toggle() } label: { Image(systemName:"info.circle") }
+        .buttonStyle(.plain).accessibilityLabel("How automatic idle detection works")
+        .popover(isPresented:$info) {
+          VStack(alignment:.leading,spacing:10) {
+            Text("Automatic idle detection").font(.headline)
+            Text("Either output can start a recording. Power must stay above the threshold for the confirmation period. Zero starts immediately.")
+            Text("Both outputs must stay idle for the timeout. Shorter pauses stay in the recording. The buffers keep readings before and after activity.")
+            Text("Discard idle-only recordings skips sessions without confirmed activity. Turning off idle detection records continuously.")
+          }.padding().frame(width:350)
+        }
+      Spacer()
+      if let undo {
+        Button("Undo") { apply(undo.old); self.undo = nil }
+          .disabled(policy != undo.new).help("Undo recording preset")
+      }
+      Menu("Presets") {
+        Text("Current · " + currentName)
+        Divider()
+        ForEach([ActivityPreset.short,.sensitive,.extended,.standard],id:\.self) { preset in
+          Button(preset.rawValue) {
+            let old = policy, new = preset.applying(to:old)
+            apply(new)
+            undo = (old,new)
+          }.disabled(preset.applying(to:policy) == policy)
+        }
+      }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(SettingsMenuButton()).help("Current settings · " + currentName)
+      Toggle("Automatic idle detection",isOn:$enabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+    }.onChange(of:policy) { _, p in if undo?.new != p { undo = nil } }
     if enabled {
       Divider()
       ActivityMenu(option:.threshold,value:$threshold,detail:"Either output can start a recording.")
       ActivityMenu(option:.confirmation,value:$confirmation,detail:"How long power must stay above the threshold. Set to zero for an immediate start.")
       ActivityMenu(option:.timeout,value:$timeout,detail:"Stop after both outputs stay idle this long. Shorter pauses stay in the recording.")
       Divider()
-      Text("Recording buffers").font(.subheadline.weight(.semibold))
+      SettingsText("Recording buffers").font(.subheadline.weight(.semibold))
       ActivityMenu(option:.before,value:$before,detail:"Keep readings leading up to the first active sample.")
       ActivityMenu(option:.after,value:$after,detail:after > timeout
         ? "Live recording stops at the idle timeout."
@@ -1397,6 +1448,128 @@ private struct ActivityMenu: View {
             }.keyboardShortcut(.defaultAction).disabled(parsed == nil)
           }
         }.frame(width:275).padding().onAppear { focused = true }
+      }
+    }
+  }
+}
+
+private enum SettingsSearchKey: EnvironmentKey { static let defaultValue = "" }
+extension EnvironmentValues {
+  var settingsSearch: String {
+    get { self[SettingsSearchKey.self] }
+    set { self[SettingsSearchKey.self] = newValue }
+  }
+}
+
+struct SettingsText: View {
+  @Environment(\.settingsSearch) private var search
+  let text: String
+  init(_ text: String) { self.text = text }
+  var body: some View {
+    var result = AttributedString(text)
+    for term in SettingsQuery(search).terms {
+      var start = text.startIndex
+      while start < text.endIndex,
+            let range = text.range(of:term, options:[.caseInsensitive,.diacriticInsensitive],range:start..<text.endIndex),
+            range.upperBound > start {
+        if let span = Range(range,in:result) { result[span].backgroundColor = aqua.opacity(0.28) }
+        start = range.upperBound
+      }
+    }
+    return Text(result)
+  }
+}
+
+struct SettingsToolbar: View {
+  @Environment(\.colorScheme) private var scheme
+  @Binding var search: String
+  @FocusState private var focused: Bool
+  private func expand(_ value: Bool) {
+    for title in SettingsQuery.sections.keys {
+      UserDefaults.standard.set(value,forKey:"settings."+title)
+    }
+  }
+  var body: some View {
+    HStack {
+      Button { focused = true } label: { Image(systemName:"magnifyingglass") }
+        .buttonStyle(.plain).keyboardShortcut("f",modifiers:.command).accessibilityLabel("Find settings")
+      TextField("Search settings",text:$search).textFieldStyle(.plain).focused($focused)
+        .onExitCommand { if search.isEmpty { focused = false } else { search = "" } }
+      if !search.isEmpty {
+        Button { search = ""; focused = true } label: { Image(systemName:"xmark.circle.fill") }
+          .buttonStyle(.plain).accessibilityLabel("Clear settings search")
+      }
+      Divider().frame(height:16)
+      Group {
+        Button("Expand All") { expand(true) }
+        Button("Collapse All") { expand(false) }
+      }.disabled(SettingsQuery(search).active)
+    }.padding(10).background(scheme == .dark ? Midnight.raised : Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:10))
+  }
+}
+
+private struct ConnectionDefaults: View {
+  @EnvironmentObject var radio: Radio
+  @State private var previous: (Bool,Bool)?
+  private var defaults: Bool { radio.autoLaunch && radio.retry }
+  var body: some View {
+    Menu {
+      Button("Restore connection defaults") {
+        previous = (radio.autoLaunch,radio.retry)
+        radio.autoLaunch = true
+        radio.retry = true
+      }.disabled(defaults)
+      if let previous {
+        Button("Undo restore") {
+          radio.autoLaunch = previous.0
+          radio.retry = previous.1
+          self.previous = nil
+        }.disabled(!defaults)
+      }
+      Divider()
+      Text("Restores launch and reconnect only.")
+    } label: { Image(systemName:"ellipsis") }
+      .menuStyle(.button).menuIndicator(.hidden).buttonStyle(SettingsMenuButton(iconOnly:true)).accessibilityLabel("Connection options")
+      .onChange(of:defaults) { _, value in if !value { previous = nil } }
+  }
+}
+
+private struct StorageSettings: View {
+  @EnvironmentObject var studio: Studio
+  @State private var cache: DiskUsage?
+  @State private var local: DiskUsage?
+  private func describe(_ usage: DiskUsage?, _ noun: String) -> String {
+    guard let usage else { return "Size unavailable" }
+    if usage.count == 0 { return "No " + noun + "s" }
+    let size = ByteCountFormatter.string(fromByteCount:usage.bytes,countStyle:.file)
+    return String(usage.count) + " " + noun + (usage.count == 1 ? "" : "s") + " · " + size
+  }
+  var body: some View {
+    VStack(alignment:.leading,spacing:12) {
+      HStack {
+        SettingTitle("Recording previews",describe(cache,"cached preview"))
+        Spacer()
+        Text(studio.cacheStatus).font(.caption).foregroundStyle(.secondary)
+        Button("Clear Cache") { studio.clearPreviews() }
+          .disabled(cache?.count == 0 || studio.cacheStatus == "Clearing…")
+          .help("Clears generated previews. Recordings and sync settings are kept.")
+      }
+      Divider()
+      HStack {
+        SettingTitle("Local recordings",describe(local,"local recording"))
+        Spacer()
+        Button("Show in Finder") { NSWorkspace.shared.open(studio.store.directory) }
+          .disabled(local == nil)
+      }
+    }.task(id:studio.cacheStatus) {
+      let folder = studio.store.directory, previews = studio.previews.directory
+      while !Task.isCancelled {
+        let usage = await Task.detached(priority:.utility) {
+          (try? DiskUsage.read(folder,extension:"ctz"),try? DiskUsage.read(previews,extension:"json"))
+        }.value
+        guard !Task.isCancelled else { return }
+        local = usage.0; cache = usage.1
+        do { try await Task.sleep(for:.seconds(10)) } catch { return }
       }
     }
   }

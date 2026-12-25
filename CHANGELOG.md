@@ -1,5 +1,13 @@
 # macOS release archive
 
+## 0.26.51
+
+- Press ⌘F in Settings to find controls. Expand All and Collapse All manage the main sections while keeping nested disclosures independent.
+- Choose Short sessions, Sensitive, Extended idle or Restore defaults. Undo a preset from the same panel. The info button explains how both outputs affect recording.
+- Review recent syncs on this Mac, including transfer counts and partial failures. History starts with this update and stays local.
+- Check preview and recording storage, open the recording folder in Finder and see when the preview cache is empty.
+- Restore launch and reconnect defaults from the Connection menu, with Undo. Saved keys and notification preferences stay intact.
+
 ## 0.26.50
 
 - Fixed the white border around the Mac app icon by using a native Icon Composer asset with separate cable and graphite layers.

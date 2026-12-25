@@ -107,6 +107,11 @@ final class MacSync: ObservableObject {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _,_ in }
   }
 
+  @Published private(set) var recent = [SyncEvent]()
+  func clearHistory() {
+    SyncJournal(dest.identity).clear()
+    recent = []
+  }
   @Published var dest: Destination
   @Published var busy = false
   @Published var status = ""
@@ -188,12 +193,14 @@ final class MacSync: ObservableObject {
     cached = nil
     checking = true
     let epoch = generation
+    let started = Date()
     Task { @MainActor in
       let changed = try? await pair.1.needsSync()
       checking = false
       defer { scheduleCheck() }
       guard epoch == generation, watching, !busy else { await pair.0.close(); return }
       guard let changed else {
+        recent = SyncJournal(dest.identity).append(start:started,automatic:true,counts:SyncCounts(),issue:.check)
         testFailed = true
         status = "Could not check the NAS for updates. Sync will retry automatically."
         delayChecks()
@@ -217,6 +224,7 @@ final class MacSync: ObservableObject {
     automatic = p.bool(forKey: "nas.automatic")
     trusted = p.bool(forKey: "nas.trusted")
     last = p.object(forKey: "nas.last") as? Date
+    if let d { recent = SyncJournal(d.identity).read() }
   }
   @MainActor func start(_ studio: Studio) {
     guard self.studio == nil else { return }
@@ -233,7 +241,7 @@ final class MacSync: ObservableObject {
     guard watching, Date() >= retryAt else { return }
     if busy { queued = true; return }
     if studio?.merging == true { changed(); return }
-    run()
+    run(background:true)
   }
   func renamed(_ id: UUID) {
     if enabled {
@@ -348,7 +356,7 @@ final class MacSync: ObservableObject {
   }
 
   @MainActor func run(
-    password: String = "", code: String = "", test: Bool = false, remember: Bool = false, cleanup: Bool = false
+    password: String = "", code: String = "", test: Bool = false, remember: Bool = false, cleanup: Bool = false, background: Bool = false
   ) {
     guard !cleanup || enabled else { return }
     guard let studio, !studio.merging else {
@@ -357,77 +365,95 @@ final class MacSync: ObservableObject {
     }
     perform { [self] in
       let destination = dest
-      var secret = saved ? try await Secrets.read(destination) : Secrets(password: password, device: "")
-      guard dest == destination else { throw SyncFailure("The sync destination changed. Try again.") }
-      if !trusted || !code.isEmpty { secret.device = "" }
-      try checkedSync(
-        !secret.password.isEmpty
-          && (!secret.device.isEmpty
-            || code.range(of: "^[0-9]{6}$", options: .regularExpression) != nil),
-        "Enter your DSM password and a fresh six-digit code.")
-      let progress: @MainActor (String) -> Void = { [weak self] step in self?.status = step + "…" }
-      status = "Connecting to DSM and checking File Station support…"
-      generation += 1
-      let retained = !test && code.isEmpty && watching ? cached : nil
-      if retained == nil { retire() }
-      cached = nil
-      let client = try retained?.0 ?? Station(dest)
-      let folder = retained?.1 ?? RevisionFolder(client)
-      do {
-        let did = retained != nil ? "" : try await client.open(
-          secret.password, otp: code, device: secret.device, enroll: !test && secret.device.isEmpty,
-          progress: progress)
-        if test {
-          try await client.test(progress: progress)
-          if remember {
-            status = "Connection verified. Saving to Keychain…"
-            try await secret.store(destination)
-            prefs.set(try JSONEncoder().encode(dest), forKey: "nas.destination")
-            saved = true
-          }
-          let stamp = Date().formatted(date: .omitted, time: .standard)
-          status =
-            "Test passed at " + stamp
-            + ". Sign-in, folder access, upload, download and cleanup verified. "
-            + (remember
-              ? "Connection saved. Enter a fresh code to enable sync." : "Connection not saved.")
-        } else {
-          if !did.isEmpty { secret.device = did }
-          if secret.device.isEmpty || !did.isEmpty { try await secret.store(destination) }
-          trusted = !secret.device.isEmpty
-          signInNeeded(false)
-          if !enabled {
-            automatic = true
-            offerAlerts()
-          }
-          enabled = true
-          studio.objectWillChange.send()
-          status = "Syncing completed recordings…"
-          try await folder.exchange { remote in
-            try await ledger.run(remote, studio, sealed: studio.sealedSegments, deferCompaction: cleanup) { self.transferring = $0 }
-          }
-          if cleanup {
-            status = "Cleaning up NAS metadata…"
-            var result: MetadataCleanup?
-            try await folder.exchange { remote in
-              result = try await ledger.cleanup(remote)
-            }
-            cleanupResult = result
-          }
-          retryAt = .distantPast
-          backoff = 5
-          last = Date()
-          status =
-            trusted ? "Sync complete." : "Sync complete. DSM requires a new code for each sync."
+      let started = Date()
+      let report = SyncProgress()
+      var problem: SyncEvent.Issue?
+      defer {
+        if !test && destination == dest {
+          recent = SyncJournal(destination.identity).append(start:started,automatic:background,counts:report.counts,issue:problem)
         }
+      }
+      do {
+        var secret = saved ? try await Secrets.read(destination) : Secrets(password: password, device: "")
+        guard dest == destination else { throw SyncFailure("The sync destination changed. Try again.") }
+        if !trusted || !code.isEmpty { secret.device = "" }
+        try checkedSync(
+          !secret.password.isEmpty
+            && (!secret.device.isEmpty
+              || code.range(of: "^[0-9]{6}$", options: .regularExpression) != nil),
+          "Enter your DSM password and a fresh six-digit code.")
+        let progress: @MainActor (String) -> Void = { [weak self] step in self?.status = step + "…" }
+        status = "Connecting to DSM and checking File Station support…"
+        generation += 1
+        let retained = !test && code.isEmpty && watching ? cached : nil
+        if retained == nil { retire() }
+        cached = nil
+        let client = try retained?.0 ?? Station(dest)
+        let folder = retained?.1 ?? RevisionFolder(client)
+        do {
+          let did = retained != nil ? "" : try await client.open(
+            secret.password, otp: code, device: secret.device, enroll: !test && secret.device.isEmpty,
+            progress: progress)
+          if test {
+            try await client.test(progress: progress)
+            if remember {
+              status = "Connection verified. Saving to Keychain…"
+              try await secret.store(destination)
+              prefs.set(try JSONEncoder().encode(dest), forKey: "nas.destination")
+              saved = true
+            }
+            let stamp = Date().formatted(date: .omitted, time: .standard)
+            status =
+              "Test passed at " + stamp
+              + ". Sign-in, folder access, upload, download and cleanup verified. "
+              + (remember
+                ? "Connection saved. Enter a fresh code to enable sync." : "Connection not saved.")
+          } else {
+            if !did.isEmpty { secret.device = did }
+            if secret.device.isEmpty || !did.isEmpty { try await secret.store(destination) }
+            trusted = !secret.device.isEmpty
+            signInNeeded(false)
+            if !enabled {
+              automatic = true
+              offerAlerts()
+            }
+            enabled = true
+            studio.objectWillChange.send()
+            status = "Syncing completed recordings…"
+            try await folder.exchange { remote in
+              try await ledger.run(remote, studio, sealed: studio.sealedSegments, deferCompaction: cleanup, report:report) { self.transferring = $0 }
+            }
+            if cleanup {
+              status = "Cleaning up NAS metadata…"
+              var result: MetadataCleanup?
+              try await folder.exchange { remote in
+                result = try await ledger.cleanup(remote)
+              }
+              cleanupResult = result
+            }
+            retryAt = .distantPast
+            backoff = 5
+            last = Date()
+            status =
+              trusted ? "Sync complete." : "Sync complete. DSM requires a new code for each sync."
+          }
+        } catch {
+          if !test { delayChecks() }
+          await client.close()
+          throw error
+        }
+        if watching && !test && !cleanup {
+          cached = (client,folder)
+        } else { await client.close() }
       } catch {
-        if !test { delayChecks() }
-        await client.close()
+        switch error {
+        case is Station.LoginFailure: problem = .login
+        case is URLError: problem = .network
+        case is SyncFailure, is CocoaError: problem = .files
+        default: problem = .other
+        }
         throw error
       }
-      if watching && !test && !cleanup {
-        cached = (client,folder)
-      } else { await client.close() }
     }
   }
   @MainActor func stop(forget: Bool) {
@@ -445,6 +471,8 @@ final class MacSync: ObservableObject {
         s.device = ""
         try await s.store(destination)
       }
+      SyncJournal(destination.identity).clear()
+      recent = []
       trusted = false
       automatic = false
       signInNeeded(false)
@@ -536,6 +564,7 @@ struct SyncPanel: View {
             }
             if model.enabled { detail("Last synced", lastSynced(model.last)) }
           }
+          RecentSyncs(model:model)
         } else {
           setup
         }
@@ -573,7 +602,7 @@ struct SyncPanel: View {
       }.textFieldStyle(.roundedBorder).disabled(model.busy).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
     } label: {
       HStack {
-        Text("Synology File Station")
+        SettingsText("Synology File Station")
         Spacer()
         syncState
       }
@@ -617,9 +646,9 @@ struct SyncPanel: View {
         Divider()
         HStack {
           VStack(alignment: .leading, spacing: 4) {
-            Text("Automatic sync").font(.headline)
+            SettingsText("Automatic sync").font(.headline)
             HStack(spacing: 5) {
-              Text("Automatically sync recordings, names and deletions.").foregroundStyle(.secondary)
+              SettingsText("Automatically sync recordings, names and deletions.").foregroundStyle(.secondary)
               Image(systemName: "info.circle").foregroundStyle(.secondary)
                 .help(intervals).accessibilityLabel(intervals)
             }.font(.callout)
@@ -689,5 +718,40 @@ struct SyncPanel: View {
         Spacer(minLength:0)
       }
     }
+  }
+}
+
+private struct RecentSyncs: View {
+  @ObservedObject var model: MacSync
+  @State private var more = false
+  var body: some View {
+    DisclosureGroup {
+      VStack(alignment:.leading,spacing:8) {
+        if model.recent.isEmpty { Text("No recent syncs on this Mac.").foregroundStyle(.secondary) }
+        ForEach(model.recent.prefix(more ? 50 : 5)) { event in
+          HStack {
+            Text(event.date.formatted(date:.abbreviated,time:.standard))
+            Text(event.automatic ? "Automatic" : "Manual").foregroundStyle(.secondary)
+            Text(String(format:"%.1f s",event.duration)).monospacedDigit()
+            Spacer()
+            Text(event.result).foregroundStyle(event.issue == nil ? Color.primary : Color.orange)
+          }
+          if event.counts.changed {
+            let c = event.counts
+            Text("Uploads \(c.uploads) · Downloads \(c.downloads) · Name changes \(c.names) · Deletions \(c.deletions)")
+              .font(.callout).foregroundStyle(TileInk.secondary)
+          }
+          Divider()
+        }
+        HStack {
+          if model.recent.count > 5 {
+            Button(more ? "Show less" : "Show more") { more.toggle() }
+          }
+          Spacer()
+          Button("Clear History") { model.clearHistory(); more = false }
+            .disabled(model.recent.isEmpty).help("Remove this Mac’s sync history only")
+        }
+      }.padding(.top,8)
+    } label: { SettingsText("Recent syncs on this Mac") }
   }
 }

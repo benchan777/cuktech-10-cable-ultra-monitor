@@ -203,7 +203,7 @@ struct PreviewCache {
 // header length, binary plist summary, and lossless zlib-compressed session JSON.
 struct SessionStore: Sendable {
   let root: URL
-  private var directory: URL { root.appendingPathComponent("Recordings-v1") }
+  var directory: URL { root.appendingPathComponent("Recordings-v1") }
   private func path(_ id:UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".ctz") }
   private var fm: FileManager { .default }
   enum Failure: Error { case corrupt, compression, unavailable }
@@ -381,5 +381,25 @@ extension Array where Element == Sample {
       guard left >= 0, right <= 1, right > left else { return nil }
       return left..<right
     }
+  }
+}
+
+struct DiskUsage: Equatable {
+  var count = 0
+  var bytes: Int64 = 0
+  static func read(_ directory: URL, extension suffix: String) throws -> Self {
+    let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
+    let files: [URL]
+    do {
+      files = try FileManager.default.contentsOfDirectory(at:directory, includingPropertiesForKeys:Array(keys))
+    } catch CocoaError.fileReadNoSuchFile { return Self() }
+    var result = Self()
+    for url in files where url.pathExtension == suffix {
+      let attrs = try url.resourceValues(forKeys:keys)
+      guard attrs.isRegularFile == true, attrs.isSymbolicLink != true else { continue }
+      result.count += 1
+      result.bytes += Int64(attrs.fileSize ?? 0)
+    }
+    return result
   }
 }

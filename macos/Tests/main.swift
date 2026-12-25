@@ -798,3 +798,27 @@ do {
   precondition(recording.skipped == 7 && recording.estimatedWh == 0.025)
   print("PASS • gap inspection uses the same intervals and energy as the recorder")
 }
+
+do {
+  let p = IdlePolicy(enabled:false,discard:false,threshold:0.07,timeout:80,before:8,after:7,confirmation:1)
+  let short = ActivityPreset.short.applying(to:p)
+  precondition(short == IdlePolicy(enabled:false,discard:false,threshold:0.07,timeout:15,before:8,after:7,confirmation:2))
+  precondition(ActivityPreset.standard.applying(to:p) == IdlePolicy(enabled:false))
+  for preset in ActivityPreset.allCases {
+    let result = preset.applying(to:p)
+    precondition(!result.enabled && ActivityPreset.matching(result) == preset)
+  }
+  precondition(ActivityPreset.matching(p) == nil)
+  precondition(SettingsQuery("  náS  history ").matches("Recording sync"))
+  precondition(!SettingsQuery("USB key").matches("Connection"))
+  precondition(SettingsQuery("USB key").matches("Device"))
+  precondition(!SettingsQuery("  ").active)
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+  defer { try? FileManager.default.removeItem(at:folder) }
+  try Data([1,2,3]).write(to:folder.appendingPathComponent("a.ctz"))
+  try Data([4]).write(to:folder.appendingPathComponent("b.json"))
+  let usage = try DiskUsage.read(folder,extension:"ctz")
+  precondition(usage == DiskUsage(count:1,bytes:3))
+  print("PASS • activity presets, custom settings, search aliases and storage totals")
+}

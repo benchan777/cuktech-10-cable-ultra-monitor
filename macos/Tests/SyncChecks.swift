@@ -249,7 +249,9 @@ final class FolderMock: SyncFolder {
       let ledger = SyncLedger("inline",prefs:prefs)
       let id = s.id.uuidString.lowercased()
       try await local.install(s)
-      try await ledger.run(folder,local)
+      let upload = SyncProgress()
+      try await ledger.run(folder,local,report:upload)
+      precondition(upload.counts == SyncCounts(uploads:1))
       var events = [UUID?]()
       try await ledger.run(folder,local) { events.append($0) }
       precondition(events == [nil])
@@ -263,7 +265,21 @@ final class FolderMock: SyncFolder {
       precondition(ledger.pending(local.history[0]))
       folder.duringTitleUpload = nil
       try await ledger.run(folder,local)
-      try await SyncLedger("recipient",prefs:prefs).run(folder,other)
+      let download = SyncProgress()
+      try await SyncLedger("recipient",prefs:prefs).run(folder,other,report:download)
+      precondition(download.counts == SyncCounts(downloads:1,names:1))
+      let journal = SyncJournal("sample",prefs:prefs)
+      for _ in 0..<55 {
+        _ = journal.append(start:Date(),automatic:false,counts:download.counts,issue:nil)
+      }
+      precondition(journal.read().count == 50 && SyncJournal("different",prefs:prefs).read().isEmpty)
+      for _ in 0..<3 { _ = journal.append(start:Date(),automatic:true,counts:SyncCounts(),issue:nil) }
+      precondition(journal.read().filter { $0.automatic }.count == 1)
+      let partial = journal.append(start:Date(),automatic:false,counts:upload.counts,issue:.network)
+      precondition(partial.first!.result.hasPrefix("Partial"))
+      journal.clear()
+      precondition(journal.read().isEmpty)
+      print("PASS • verified transfer counts, bounded per-destination sync history, partial results and clear")
       precondition(other.title(s.id) == "Second" && !ledger.pending(local.history[0]))
       other.setTitle("",s.id)
       let recipient = SyncLedger("recipient",prefs:prefs)

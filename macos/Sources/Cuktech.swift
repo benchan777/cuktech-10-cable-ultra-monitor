@@ -149,6 +149,9 @@ struct Dashboard: View {
   }
   @State private var availableHeight: CGFloat = 610
   @AppStorage("settings.offset") private var settingsOffset = 0.0
+  @State private var settingsSearch = ""
+  @State private var settingsWidth: CGFloat = 0
+  private var searching: Bool { SettingsQuery(settingsSearch).active }
   @State private var settingsPosition = ScrollPosition(edge:.top)
   @State private var monitorPosition = ScrollPosition(edge:.top)
   @State private var compact = false
@@ -214,26 +217,41 @@ struct Dashboard: View {
       if studio.page == .history {
         SessionsPanel { notices }.onAppear { radio.checkpoint() }
       } else {
+        if studio.page == .details {
+          SettingsToolbar(search:$settingsSearch)
+            .frame(maxWidth:settingsWidth > 0 ? settingsWidth : .infinity)
+            .padding(.horizontal,PageLayout.margin).padding(.top,8).padding(.bottom,2)
+            .frame(maxWidth:.infinity,alignment:.leading)
+        }
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: PageLayout.cardSpacing) {
               notices
-              if studio.page == .monitor { Monitor(availableHeight:availableHeight) } else { PreferencesPanel() }
+              if studio.page == .monitor { Monitor(availableHeight:availableHeight) } else {
+                PreferencesPanel(query:SettingsQuery(settingsSearch))
+                  .environment(\.settingsSearch,settingsSearch)
+                  .onGeometryChange(for:CGFloat.self) { $0.size.width } action: { settingsWidth = $0 }
+              }
             }.padding(.top,10).padding(.bottom,20)
               .padding(.horizontal,PageLayout.margin)
           }.scrollPosition(studio.page == .details ? $settingsPosition : $monitorPosition).id(studio.page)
           .clipped()
           .scrollEdgeEffectHidden(true,for:.top)
           .onAppear {
-            if studio.page == .details && !studio.revealSync { settingsPosition.scrollTo(y:settingsOffset) }
+            if studio.page == .details && !studio.revealSync && !searching { settingsPosition.scrollTo(y:settingsOffset) }
           }
           .onScrollPhaseChange { _, phase, context in
-            if studio.page == .details && phase == .idle {
+            if studio.page == .details && !searching && phase == .idle {
               settingsOffset = max(0,context.geometry.contentOffset.y + context.geometry.contentInsets.top)
             }
           }
+          .onChange(of: settingsSearch) { _, _ in
+            guard studio.page == .details, !studio.revealSync else { return }
+            settingsPosition.scrollTo(y:searching ? 0 : settingsOffset)
+          }
           .onChange(of: studio.revealSync, initial: true) { _, reveal in
             if reveal {
+              settingsSearch = ""
               DispatchQueue.main.async {
                 proxy.scrollTo("nas.settings", anchor: .top)
                 studio.revealSync = false
@@ -254,7 +272,7 @@ struct Dashboard: View {
           HStack(spacing:6) {
             Image(nsImage: NSApplication.shared.applicationIconImage).resizable().scaledToFit().frame(width:26,height:26)
             Text("Cuktech").font(.system(size:13,weight:.semibold)).foregroundStyle(TileInk.primary)
-            Text("C2C615U  ·  v0.26.50").font(.system(size:11)).foregroundStyle(TileInk.secondary)
+            Text("C2C615U  ·  v0.26.51").font(.system(size:11)).foregroundStyle(TileInk.secondary)
           }.fixedSize()
         }.sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement:.principal) { navigation }.sharedBackgroundVisibility(.hidden)

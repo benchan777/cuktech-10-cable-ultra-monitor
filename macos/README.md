@@ -1,6 +1,16 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.50 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.51 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+
+## Settings shortcuts and history
+
+Use ⌘F in Settings. Search opens matching sections temporarily. Escape clears the query. Expand All and Collapse All remember the main sections independently of nested disclosures.
+
+Recording presets keep the idle detection switch unchanged. Short sessions changes only confirmation and timeout to 2 s and 15 s. Sensitive uses 0.05 W, 2 s confirmation, 15 s idle and 5 s buffers. Extended idle keeps the threshold and uses 3 s confirmation, 300 s idle and 5 s buffers. Restore defaults uses 0.10 W, 3 s confirmation, 120 s idle, 5 s buffers and discards idle-only recordings. The Connection menu restores only launch and reconnect. Undo is available until the affected values are edited or the control is dismissed.
+
+Recent syncs on this Mac shows five entries and can expand to 50. The local history records timing, trigger, operation counts and broad failure categories. Unchanged background polls are skipped and consecutive automatic no-change syncs are combined. Turning off sync or forgetting the destination clears history. Clear History leaves recordings and deletion markers untouched.
+
+Storage measures local recording files and generated previews separately while the section is visible. Show in Finder opens the recording folder. Use Recordings for deletions so they can be tracked for sync.
 
 ## Signed updates
 

@@ -892,7 +892,7 @@ func recordingTime(_ duration: Double) -> String {
 }
 
 // Only confirmed power samples drive transitions. Never advance a timer from RSSI or wall time.
-struct IdlePolicy {
+struct IdlePolicy: Equatable {
   var enabled = true, discard = true
   var threshold = 0.1, timeout = 120.0, before = 5.0, after = 5.0, confirmation = 3.0
   static func read(_ defaults:UserDefaults) -> Self {
@@ -979,8 +979,8 @@ enum ActivitySetting: String {
   var presets:[Double] {
     switch self {
     case .threshold: return [0,0.01,0.05,0.1,0.2,0.5,1]
-    case .confirmation: return [0,1,3,5,10,30]
-    case .timeout: return [30,60,120,300,600]
+    case .confirmation: return [0,1,2,3,5,10,30]
+    case .timeout: return [15,30,60,120,300,600]
     case .before,.after: return [0,2,5,10,15]
     }
   }
@@ -1057,5 +1057,47 @@ struct RecordingSelection {
 enum RecordingClick {
   static func accepts(_ point:CGPoint, count:Int, modified:Bool, controls:[CGRect]) -> Bool {
     count == 2 && !modified && !controls.contains { $0.contains(point) }
+  }
+}
+
+enum ActivityPreset: String, CaseIterable {
+  case sensitive = "Sensitive", extended = "Extended idle", standard = "Restore defaults", short = "Short sessions"
+
+  func applying(to existing: IdlePolicy) -> IdlePolicy {
+    var p = existing
+    switch self {
+    case .short: p.confirmation = 2; p.timeout = 15
+    case .sensitive:
+      p.threshold = 0.05; p.confirmation = 2; p.timeout = 15; p.before = 5; p.after = 5
+    case .extended:
+      p.confirmation = 3; p.timeout = 300; p.before = 5; p.after = 5
+    case .standard: p = IdlePolicy(enabled: existing.enabled)
+    }
+    return p
+  }
+
+  static func matching(_ p: IdlePolicy) -> Self? {
+    // Short sessions only sets two fields, so check more specific presets first.
+    allCases.first { $0.applying(to: p) == p }
+  }
+}
+
+struct SettingsQuery {
+  static let sections = [
+    "Recording activity": "automatic idle detection threshold power watts either output OUT1 OUT2 start confirmation timeout discard idle-only recordings buffers before after activity presets sensitive extended short sessions defaults charging continuous continuously readings leading first last sample keep both outputs idle periods long pauses immediate zero seconds above stay skip never reach confirmed stop",
+    "Recording sync": "automatic synology file station NAS DSM server account folder certificate password sign in connection details last synced recent syncs on this Mac history uploads downloads deletions metadata cleanup clean up turn off automatically names recordings connection details",
+    "Appearance": "theme system light dark contrast transparency motion follow macOS",
+    "Storage": "recording previews clear cache local recordings size space show in Finder directory",
+    "Connection": "connect to the saved cable on launch automatically reconnect retry notify on unexpected disconnect notifications defaults",
+    "Device": "cable information C2C615U connection USB ID OUT1 OUT2 product MiBeacon firmware saved key keychain forget",
+    "Diagnostics": "connection log checks copy report clear log events troubleshooting",
+    "About": "Cuktech for macOS version build 10 cable ultra C2C615U"
+  ]
+  let terms: [String]
+  init(_ text: String) { terms = text.split(whereSeparator: { $0.isWhitespace }).map(String.init) }
+  var active: Bool { !terms.isEmpty }
+  func matches(_ title: String) -> Bool {
+    let text = title + " " + (Self.sections[title] ?? "")
+    return terms.allSatisfy { text.range(of:$0, options:[.caseInsensitive,.diacriticInsensitive]) != nil }
   }
 }

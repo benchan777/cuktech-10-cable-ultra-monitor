@@ -217,7 +217,7 @@ final class Studio: ObservableObject {
       DispatchQueue.main.async { self.merging=false; self.sync.changed() }
     }
   }
-  private let previews = PreviewCache(directory:URL.cachesDirectory.appending(path:"Cuktech/RecordingPreviews"))
+  let previews = PreviewCache(directory:URL.cachesDirectory.appending(path:"Cuktech/RecordingPreviews"))
   @Published var cacheStatus = ""
   func clearPreviews() {
     cacheStatus = "Clearing…"

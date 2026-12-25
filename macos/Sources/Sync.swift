@@ -195,7 +195,7 @@ struct SyncLedger {
   }
   @MainActor func run(
     _ remote: SyncFolder, _ local: LocalLibrary, now: Int64 = Int64(Date().timeIntervalSince1970),
-    sealed:Set<UUID> = [], deferCompaction:Bool = false, progress:(UUID?) -> Void = { _ in }
+    sealed:Set<UUID> = [], deferCompaction:Bool = false, report:SyncProgress = SyncProgress(), progress:(UUID?) -> Void = { _ in }
   ) async throws {
     let names = try await remote.names()
     let (indexes, groups) = await Task.detached(priority:.utility) {
@@ -234,15 +234,17 @@ struct SyncLedger {
           }
         } else if !archived.contains(id) {
           try await remote.publish(tomb, marker(id))
+          report.deleted(uuid)
           save("seen." + id, String(now))
         }
         if local.locked(uuid) { continue }
-        if headers[id] != nil { try await local.erase(uuid) }
+        if headers[id] != nil { try await local.erase(uuid); report.deleted(uuid) }
         save("delete." + id, "sent")
         for key in ["name.", "dirty.", "key.", "revision."] { save(key + id) }
         for n in files where n != tomb {
           _ = try await remote.verified(n)
           try await remote.remove(n)
+          if n.hasSuffix(".bin") { report.deleted(uuid) }
         }
         continue
       }
@@ -270,6 +272,7 @@ struct SyncLedger {
           } else {
             guard !deleted(id), uploadOnly || !local.locked(uuid) else { continue }
             try await remote.publish(key, bytes)
+            report.counts.uploads += 1
           }
           save("key." + id, bin ?? key)
           save("revision." + id, revision)
@@ -281,6 +284,7 @@ struct SyncLedger {
           .value
         guard !deleted(id), !local.locked(uuid) else { continue }
         try await local.install(s)
+        report.counts.downloads += 1
         save("key." + id, bin)
         save("revision." + id, local.history.first { $0.id == uuid }?.revision.uuidString ?? "")
       } else {
@@ -298,6 +302,7 @@ struct SyncLedger {
         if latest == nil || next > latest! {
           progress(uuid)
           try await remote.publish(next, bytes)
+          report.counts.names += 1
           if number("dirty." + id) == dirty {
             save("name." + id, next)
             save("dirty." + id)
@@ -313,6 +318,7 @@ struct SyncLedger {
         else { throw SyncFailure("Invalid NAS recording title.") }
         if !deleted(id) && !local.locked(uuid) && number("dirty." + id) == dirty {
           local.setTitle(String(title.dropFirst(6)), uuid)
+          report.counts.names += 1
           save("name." + id, latest)
           save("dirty." + id)
         }
@@ -643,5 +649,60 @@ enum DSMForm {
     }
     if enroll || !device.isEmpty { login["device_name"] = "Cuktech Mac" }
     return login
+  }
+}
+
+// History stores counts and a bounded error category only. Never persist server responses.
+struct SyncCounts: Codable, Equatable {
+  var uploads = 0, downloads = 0, names = 0, deletions = 0
+  var changed: Bool { self != SyncCounts() }
+}
+final class SyncProgress {
+  var counts = SyncCounts()
+  private var deletions = Set<UUID>()
+  func deleted(_ id: UUID) {
+    if deletions.insert(id).inserted { counts.deletions += 1 }
+  }
+}
+
+struct SyncEvent: Codable, Identifiable {
+  enum Issue: String, Codable {
+    case login = "Sign-in required", network = "Connection failed", files = "File or verification error"
+    case check = "Update check failed", other = "Sync error"
+  }
+  let id: UUID
+  let date: Date
+  let automatic: Bool
+  let duration: Double
+  let counts: SyncCounts
+  let issue: Issue?
+  var result: String {
+    if let issue { return (counts.changed ? "Partial" : "Failed") + " · " + issue.rawValue }
+    return counts.changed ? "Complete" : "No changes"
+  }
+}
+
+struct SyncJournal {
+  let prefs: UserDefaults
+  let key: String
+  init(_ destinationHash:String, prefs:UserDefaults = .standard) {
+    self.prefs = prefs
+    key = "nas.recent." + destinationHash
+  }
+  func read() -> [SyncEvent] {
+    guard let data = prefs.data(forKey:key) else { return [] }
+    return (try? JSONDecoder().decode([SyncEvent].self,from:data)) ?? []
+  }
+  func clear() { prefs.removeObject(forKey:key) }
+  func append(start:Date, automatic:Bool, counts:SyncCounts, issue:SyncEvent.Issue?) -> [SyncEvent] {
+    var events = read()
+    if automatic, !counts.changed, issue == nil, let last = events.first,
+       last.automatic, !last.counts.changed, last.issue == nil { events.removeFirst() }
+    let now = Date()
+    events.insert(SyncEvent(id:UUID(),date:now,automatic:automatic,
+      duration:max(0,now.timeIntervalSince(start)),counts:counts,issue:issue),at:0)
+    events = Array(events.prefix(50))
+    if let data = try? JSONEncoder().encode(events) { prefs.set(data,forKey:key) }
+    return events
   }
 }
