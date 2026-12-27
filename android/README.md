@@ -8,6 +8,8 @@ Expand a recording, tap **Rename**, then tap **Name device for all recordings**.
 
 The name applies to existing and future automatic titles on either output. All units sharing the USB vendor and product ID share the name. Recordings without a valid ID keep their fallback titles. Search by name or USB ID to find recordings after a change.
 
+Long sessions split at 3,600 samples. Recordings shows **Part 1 · Sonos Play**, **Part 2 · Sonos Play** and so on when the last reading of one full segment matches the first reading of the next. The prefix is separate from your editable title. Both apps calculate it from the recordings they have, including older recordings. Filtering or sorting keeps the numbers intact. Removing a segment or syncing missing files can change them.
+
 A recording-specific title takes priority and continues to sync through Synology. When both apps use the same Synology folder, automatic sync or **Sync now** also shares USB names and resets. Install macOS 0.26.52 and Android 0.33.17 or later. Existing local device names are included on the next full sync. With sync off, edits stay local until sync resumes.
 
 Each edit writes a new revision under **Cuktech Metadata**. The filename includes the USB vendor and product IDs, revision time and content digest. The file contains the name in plain UTF-8. Anyone with folder access can read it. A reset publishes an empty name. Cleanup retains the latest revision, including resets. The newest edit by device clock wins. Older names without timestamps use revision zero. Equal timestamps use the higher digest as a consistent tie-breaker. If the wrong name wins, edit it once after syncing. Recording deletion does not remove the shared device name.
@@ -131,7 +133,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.18) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.19) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

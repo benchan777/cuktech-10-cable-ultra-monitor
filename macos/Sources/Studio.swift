@@ -22,7 +22,13 @@ final class Studio: ObservableObject {
   @Published var session = Session()
   let libraryResults = RecordingResults()
   @Published var history = [SessionHeader]() {
-    didSet { historyOrder = nil; historyIDs = nil; libraryResults.invalidate() }
+    didSet { historyOrder = nil; historyIDs = nil; historyParts = nil; libraryResults.invalidate() }
+  }
+  private var historyParts:[UUID:Int]?
+  func partTitle(_ id:UUID, _ title:String) -> String {
+    if historyParts == nil { historyParts = SessionHeader.partNumbers(history) }
+    guard let number = historyParts?[id] else { return title }
+    return "Part \(number) · " + title
   }
   private var historyOrder:(UUID,[SessionHeader])?
   private var historyIDs:Set<UUID>?
@@ -259,7 +265,7 @@ final class Studio: ObservableObject {
     let resolved = history.first(where: { $0.id == recording.id }).map {
       recordingNames.name($0.id) ?? $0.displayTitle(radio?.names ?? [:],current:recording)
     } ?? title
-    CTShowGraph(ticket,resolved,timestamp,following,recording.samples.count,{ index, values in
+    CTShowGraph(ticket,partTitle(recording.id,resolved),timestamp,following,recording.samples.count,{ index, values in
       recording.graphRow(index,values)
     },csvWriter(recording,live:recording.isLive == true))
   }

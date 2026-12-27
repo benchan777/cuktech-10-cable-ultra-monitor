@@ -265,7 +265,7 @@ class Monitor : Application() {
 
     internal fun graphTitle(recording: Recording): String {
         val name = recordingName(recording.id).trim().ifEmpty { recording.titleInfo().automatic(::alias) }
-        return recording.rows.firstOrNull()?.let { recordingTimeLabel(it.time) + " · " + name } ?: name
+        return recording.rows.firstOrNull()?.let { recordingTimeLabel(it.time) + " · " + partTitle(recording.id, name) } ?: partTitle(recording.id, name)
     }
 
     fun renameRecording(id: String, draft: String, automatic: String? = null) {
@@ -285,7 +285,14 @@ class Monitor : Application() {
             .orEmpty()
             .filter { it.extension == "bin" }
 
-    private val ordering = mutableMapOf<String, RecordingOrder>()
+    private data class CachedOrder(val bytes: Long, val modified: Long, val order: RecordingOrder)
+    private val ordering = mutableMapOf<String, CachedOrder>()
+    internal var partNumbers by mutableStateOf(emptyMap<String, Int>())
+        private set
+
+    internal fun partTitle(id: String, title: String) =
+        partNumbers[id]?.let { "Part $it · $title" } ?: title
+
     internal var lastIndex = emptyMap<String, LibrarySummary>()
     @Volatile internal var lastHistory: List<File> = emptyList()
         private set
@@ -297,12 +304,20 @@ class Monitor : Application() {
             files.associateWith { file ->
                 val id = file.nameWithoutExtension
                 runCatching {
-                    ordering.getOrPut(id) {
-                        DataInputStream(file.inputStream()).use { RecordingOrder.read(it) }
-                    }
+                    val bytes = file.length()
+                    val modified = file.lastModified()
+                    ordering[id]?.takeIf { it.bytes == bytes && it.modified == modified }?.order
+                        ?: DataInputStream(file.inputStream().buffered()).use { input ->
+                            RecordingOrder.read(input) { load(file) }.also {
+                                ordering[id] = CachedOrder(bytes, modified, it)
+                            }
+                        }
                 }.getOrNull()
             }
         }
+        partNumbers = RecordingOrder.parts(keys.mapNotNull { (file, key) ->
+            key?.let { file.nameWithoutExtension to it }
+        }.toMap())
         return files.sortedWith(compareByDescending<File> { it.nameWithoutExtension == active }
             .thenByDescending { keys[it]?.start ?: Long.MIN_VALUE }
             .thenByDescending { keys[it]?.merged == true }.thenBy { it.name }).also { lastHistory = it }

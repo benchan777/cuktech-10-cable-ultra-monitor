@@ -96,6 +96,41 @@ struct SessionHeader: Codable, Identifiable {
   let bytes: Int
   var wattHours: Double { oneWh + twoWh }
 
+  // Each rollover copies the final reading to the next file. Match only unique
+  // endpoints, independent of title, library sort order and device name.
+  private struct Boundary: Hashable {
+    let milliseconds: Double
+    let v1, a1, f1, v2, a2, f2: Double
+    init(_ row: Sample) {
+      milliseconds = (row.time.timeIntervalSince1970 * 1000).rounded()
+      v1 = row.one.volts
+      a1 = row.one.amps
+      f1 = row.one.factor ?? 1
+      v2 = row.two.volts
+      a2 = row.two.amps
+      f2 = row.two.factor ?? 1
+    }
+  }
+
+  static func partNumbers(_ headers:[Self]) -> [UUID:Int] {
+    let originals = headers.filter { $0.isLive == true && $0.merged != true && $0.trimmedCopy != true }
+    let starts = Dictionary(grouping: originals.compactMap { entry in
+      entry.preview.first.map { (Boundary($0), entry.id) }
+    }, by: { $0.0 })
+    let full = originals.filter { $0.count == 3600 }
+    let ends = Dictionary(grouping: full.compactMap { $0.preview.last.map(Boundary.init) }, by: { $0 })
+    var result = [UUID:Int]()
+    for entry in full.sorted(by: { Self.before($1, $0) }) {
+      guard let last = entry.preview.last, let start = entry.start, last.time > start else { continue }
+      let end = Boundary(last)
+      guard ends[end]?.count == 1, let matches = starts[end], matches.count == 1 else { continue }
+      let number = result[entry.id] ?? 1
+      result[entry.id] = number
+      result[matches[0].1] = number + 1
+    }
+    return result
+  }
+
   // Match the millisecond precision of the shared NAS format.
   static func before(_ a:Self, _ b:Self) -> Bool {
     let left = ((a.start ?? .distantPast).timeIntervalSince1970 * 1000).rounded()

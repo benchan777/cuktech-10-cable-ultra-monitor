@@ -149,7 +149,7 @@ fun History(scroll: LazyListState) {
                     (!favorites || m.pref("favorite.$id")) &&
                         (!unsynced || !m.sync.enabled || m.sync.badge(id,id==locked || id in m.parts)!="Synced") &&
                         (if (live) liveMatches else when (port) { 1 -> (row?.wh1 ?: 0.0)>0; 2 -> (row?.wh2 ?: 0.0)>0; else -> true }) &&
-                        (query.isBlank() || name.contains(query.trim(),true) || info?.labels?.any { it.contains(query.trim(),true) } == true || m.recordingName(id).contains(query.trim(),true))
+                        (query.isBlank() || m.partTitle(id, m.recordingName(id).ifBlank { name }).contains(query.trim(),true) || name.contains(query.trim(),true) || info?.labels?.any { it.contains(query.trim(),true) } == true || m.recordingName(id).contains(query.trim(),true))
                 }
                 val ordered = when(order) {
                     "Oldest" -> filtered.asReversed()
@@ -429,7 +429,7 @@ fun History(scroll: LazyListState) {
                     rec == null -> "Loading recording"
                     else -> rec.titleInfo.automatic(m::alias)
                 }
-                val name = if (rec == null) automatic else custom.ifBlank { automatic }
+                val name = m.partTitle(id, if (rec == null) automatic else custom.ifBlank { automatic })
                 val expanded = !selecting && open && rec != null
                 val surface = MaterialTheme.colorScheme.surfaceContainer
                 val teal = ink(0)

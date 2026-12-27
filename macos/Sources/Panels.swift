@@ -191,7 +191,7 @@ struct SessionsPanel<Notices: View>: View {
           guard (row.id == current ? matches ?? recorded : recorded) else { return false }
         }
         return text.isEmpty || row.displayTitle(radio.names,current:radio.currentRecording).localizedCaseInsensitiveContains(text)
-          || studio.title(row.id).localizedCaseInsensitiveContains(text)
+          || studio.partTitle(row.id,studio.recordingNames.name(row.id) ?? row.displayTitle(radio.names,current:radio.currentRecording)).localizedCaseInsensitiveContains(text)
           || row.devices.contains { $0.localizedCaseInsensitiveContains(text) }
           || row.timestamp.localizedCaseInsensitiveContains(text)
       }
@@ -641,7 +641,7 @@ struct HistoryRow: View {
   var body: some View {
     let automatic = entry.displayTitle(radio.names,current:radio.currentRecording)
     let custom = studio.recordingNames.name(entry.id)
-    let title = custom ?? automatic
+    let title = studio.partTitle(entry.id,custom ?? automatic)
     let tooltip = custom != nil && title != automatic ? title + " · " + automatic : title
     VStack(alignment:.leading,spacing:6) {
       ViewThatFits(in:.horizontal) {
@@ -832,7 +832,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.52"
+    case "About": return "0.26.53"
     default: return "Connection log and checks"
     }
   }
@@ -886,7 +886,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.52")
+        LabeledContent("Cuktech for macOS",value:"0.26.53")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

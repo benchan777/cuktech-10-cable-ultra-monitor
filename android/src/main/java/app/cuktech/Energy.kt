@@ -75,14 +75,43 @@ internal fun recordingDuration(seconds: Double): String {
 }
 
 // Only the fixed header is needed to order the library, even for large merges.
-internal data class RecordingOrder(val start: Long, val merged: Boolean) {
+// The writer repeats the exact boundary reading. A similar time or device name alone
+// cannot identify a continuation. Ticks are relative to each file after NAS transfer.
+internal data class Boundary(val time: Long, val one: Port, val two: Port)
+
+internal data class RecordingOrder(
+    val start: Long, val merged: Boolean, val first: Boundary?, val last: Boundary?
+) {
     companion object {
-        fun read(src: DataInputStream): RecordingOrder {
+        fun read(src: DataInputStream, load: () -> Recording): RecordingOrder {
             val version = src.readInt()
             require(version in 1..5)
-            src.readBoolean()
-            val start = if (src.readInt() > 0) src.readLong() else Long.MIN_VALUE
-            return RecordingOrder(start, version == 3 || version == 5)
+            val demo = src.readBoolean()
+            val count = src.readInt()
+            val start = if (count > 0) src.readLong() else Long.MIN_VALUE
+            if (demo || count <= 0 || version >= 3)
+                return RecordingOrder(start, version == 3 || version == 5, null, null)
+            src.readLong() // tick
+            src.readBoolean() // input present
+            fun port() = Port(src.readDouble(), src.readDouble(), src.readDouble())
+            val first = Boundary(start, port(), port())
+            val last = if (count == 3600) load().rows.lastOrNull()?.let {
+                Boundary(it.time, it.one, it.two)
+            } else null
+            return RecordingOrder(start, false, first, last)
+        }
+
+        fun parts(entries: Map<String, RecordingOrder>): Map<String, Int> {
+            val starts = entries.entries.groupBy { it.value.first }
+            val ends = entries.values.groupingBy { it.last }.eachCount()
+            val result = mutableMapOf<String, Int>()
+            for ((id, order) in entries.entries.sortedBy { it.value.start }) {
+                val end = order.last ?: continue
+                if (end.time <= order.start || ends[end] != 1) continue
+                val next = starts[end]?.singleOrNull() ?: continue
+                result[next.key] = result.getOrPut(id) { 1 } + 1
+            }
+            return result
         }
     }
 }

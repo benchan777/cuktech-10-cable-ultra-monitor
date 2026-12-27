@@ -287,6 +287,22 @@ do {
   }
   history.append(segment)
   let decoded = try JSONDecoder().decode([Session].self,from:JSONEncoder().encode(history))
+  let headers = decoded.map { SessionHeader($0,bytes:0) }
+  let numbers = SessionHeader.partNumbers(headers.reversed())
+  precondition(numbers == [decoded[0].id:1, decoded[1].id:2, decoded[2].id:3])
+  precondition(SessionHeader.partNumbers([headers[0],headers[2]]).isEmpty)
+  var tail = Session()
+  tail.isLive = true
+  for i in 7198...7200 {
+    tail.add(Sample(time:start.addingTimeInterval(Double(i)+0.0002),one:port,two:port,elapsed:Double(i)))
+  }
+  precondition(SessionHeader.partNumbers([headers[1], SessionHeader(tail,bytes:0)])[tail.id] == 2)
+  var copy = decoded[1]
+  copy.id = UUID()
+  copy.trimmedCopy = true
+  precondition(SessionHeader.partNumbers(headers + [SessionHeader(copy,bytes:0)]) == numbers)
+  copy.trimmedCopy = false
+  precondition(SessionHeader.partNumbers(headers + [SessionHeader(copy,bytes:0)]).isEmpty)
   var restored = Session.restored(decoded)!
   precondition(restored.sampleCount == 7501 && restored.samples.count == 3600)
   precondition(abs(restored.wattHours - 20*7500.0/3600) < 1e-8 && restored.coverage == 100)

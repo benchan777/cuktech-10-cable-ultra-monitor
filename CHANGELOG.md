@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.53
+
+- Show part numbers for long sessions in Recordings and graph titles. Existing and synced recordings qualify when their shared readings match. Custom titles stay editable.
+
 ## 0.26.52
 
 - Name a USB product from Recordings or Monitor on either output. Existing and future automatic titles follow the device name. Individual recording titles take priority.

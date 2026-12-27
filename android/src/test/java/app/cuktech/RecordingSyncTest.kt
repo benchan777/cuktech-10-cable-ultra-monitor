@@ -181,6 +181,32 @@ class RecordingSyncTest {
         assertArrayEquals(original, file.readBytes())
     }
 
+    @Test fun sharedBoundariesNumberRecordingsAcrossLibraryChanges() {
+        fun part(start: Int, count: Int, trimmed: Boolean = false): Recording {
+            val rec = Recording(trimmedCopy = trimmed)
+            repeat(count) { i ->
+                rec.add(Row((start+i)*1000L, i*1000L, Port(5.0,1.0), Port(0.0,0.0), null))
+            }
+            DataOutputStream(File(app.files,rec.id+".bin").outputStream().buffered()).use { rec.write(it) }
+            return rec
+        }
+        val first = part(0,3600)
+        val third = part(7198,30)
+        val separate = part(3598,10)
+        val copy = part(3599,15,true)
+        app.orderedHistory(null)
+        assertTrue(app.partNumbers.isEmpty())
+        val second = part(3599,3600)
+        app.orderedHistory(third.id)
+        assertEquals(mapOf(first.id to 1, second.id to 2, third.id to 3), app.partNumbers)
+        assertEquals("Part 2 · Phone", app.partTitle(second.id, "Phone"))
+        assertEquals("Phone", app.partTitle(separate.id, "Phone"))
+        assertFalse(app.partNumbers.containsKey(copy.id))
+        part(3599,10)
+        app.orderedHistory(null)
+        assertFalse(app.partNumbers.containsKey(first.id))
+    }
+
     @Test fun chronologicalOrderingAndOverview() {
         val first = record()
         val second = record()
