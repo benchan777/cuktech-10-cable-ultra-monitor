@@ -662,20 +662,30 @@ struct DeviceRow: View {
       }.frame(width:75,height:20)
     }.font(.callout).lineLimit(1).frame(maxWidth:.infinity).frame(height:20)
     .popover(item: $editing) { device in
+      DeviceNameEditor(device:device,draft:$draft) { editing = nil }
+    }
+  }
+}
+
+struct DeviceNameEditor: View {
+  @EnvironmentObject var radio: Radio
+  let device: Accessory
+  @Binding var draft: String
+  let close: () -> Void
+  var body: some View {
       VStack(alignment: .leading, spacing: 12) {
-        Text("Device name").font(.headline)
+        Text("Device name · " + device.code).font(.headline)
         TextField(device.name, text: $draft)
-        Text("This name applies on both outputs to all devices with the same USB vendor and product IDs.")
+        Text("Applies on this Mac to both outputs and all existing and future recordings with this USB product ID. Individual recording names are kept.")
           .font(.caption).foregroundStyle(TileInk.secondary).fixedSize(horizontal: false, vertical: true)
         HStack {
-          Button("Reset") { radio.rename(device, to: ""); editing = nil }
+          Button("Reset") { radio.rename(device, to: ""); close() }
           Spacer()
-          Button("Cancel") { editing = nil }
-          Button("Save") { radio.rename(device, to: draft); editing = nil }
+          Button("Cancel") { close() }
+          Button("Save") { radio.rename(device, to: draft); close() }
             .keyboardShortcut(.defaultAction)
             .disabled(draft.count > 36 || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-      }.frame(width: 290).padding(18)
-    }
+      }.frame(width:320).padding(18)
   }
 }

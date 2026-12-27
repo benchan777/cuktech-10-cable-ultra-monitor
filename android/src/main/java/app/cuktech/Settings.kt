@@ -55,15 +55,17 @@ private fun RecordingLock(active: Boolean) {
 }
 
 @Composable
-private fun RenameEditor(id: String, hint: String?, cancel: () -> Unit, saved: () -> Unit) {
+private fun RenameEditor(id: String, hint: RecordingTitle?, cancel: () -> Unit, saved: () -> Unit) {
     val m = model()
     val original = m.recordingName(id)
-    val fallback by produceState<String?>(null, id, hint == null, m.historyVersion, m.libraryMetadataVersion) {
+    val fallback by produceState<RecordingTitle?>(null, id, hint == null, m.historyVersion) {
         if (hint == null) value = withContext(Dispatchers.IO) {
-            runCatching { m.previews.load(java.io.File(m.files, "$id.bin"), m::load).titleInfo.automatic(m::alias) }.getOrNull()
+            runCatching { m.previews.load(java.io.File(m.files, "$id.bin"), m::load).titleInfo }.getOrNull()
         }
     }
-    val automatic = hint ?: fallback
+    val info = hint ?: fallback
+    val automatic = info?.automatic(m::alias)
+    var product by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var draft by rememberSaveable(id) { mutableStateOf(original) }
     androidx.activity.compose.BackHandler(onBack = cancel)
     OutlinedTextField(
@@ -75,6 +77,10 @@ private fun RenameEditor(id: String, hint: String?, cancel: () -> Unit, saved: (
         supportingText = { Text("Clear the name to restore the automatic title.") },
         modifier = full,
     )
+    info?.products()?.forEach { usb ->
+        TextButton({ product = usb }) { Text("Name device for all recordings · $usb") }
+    }
+    product?.let { DeviceNameDialog(it) { product = null } }
     Row(full, horizontalArrangement = Arrangement.End) {
         TextButton(cancel) { Text("Cancel") }
         Button(
@@ -135,12 +141,12 @@ fun History(scroll: LazyListState) {
                     val id = file.nameWithoutExtension
                     val row = index[id]
                     val live = id == locked
-                    val name = if (query.isBlank()) "" else
-                        (if (live) liveTitle else row?.titleInfo)?.automatic(m::alias).orEmpty()
+                    val info = if (live) liveTitle else row?.titleInfo
+                    val name = if (query.isBlank()) "" else info?.automatic(m::alias).orEmpty()
                     (!favorites || m.pref("favorite.$id")) &&
                         (!unsynced || !m.sync.enabled || m.sync.badge(id,id==locked || id in m.parts)!="Synced") &&
                         (if (live) liveMatches else when (port) { 1 -> (row?.wh1 ?: 0.0)>0; 2 -> (row?.wh2 ?: 0.0)>0; else -> true }) &&
-                        (query.isBlank() || name.contains(query.trim(),true) || m.recordingName(id).contains(query.trim(),true))
+                        (query.isBlank() || name.contains(query.trim(),true) || info?.labels?.any { it.contains(query.trim(),true) } == true || m.recordingName(id).contains(query.trim(),true))
                 }
                 val ordered = when(order) {
                     "Oldest" -> filtered.asReversed()
@@ -663,7 +669,7 @@ fun History(scroll: LazyListState) {
                         // changes the card from active to saved while the user is typing.
                         if (!selecting && renameId == id) {
                             Column(full.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-                                RenameEditor(id, automatic, { renameId = null }, { renameId = null })
+                                RenameEditor(id, rec?.titleInfo, { renameId = null }, { renameId = null })
                             }
                         }
                         if (expanded) {

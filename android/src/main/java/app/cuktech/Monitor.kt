@@ -239,7 +239,20 @@ class Monitor : Application() {
         changed()
     }
 
-    fun alias(id: String?) = text("alias.$id").ifBlank { deviceName(id) }
+    fun alias(id: String?): String {
+        val key = id?.usbProduct() ?: return deviceName(id)
+        return text("alias.$key").ifBlank { deviceName(key) }
+    }
+
+    fun nameProduct(id: String, draft: String) {
+        val key = id.usbProduct() ?: return
+        val name = draft.trim()
+        if (name.length > 40) return
+        if (name.isEmpty()) {
+            prefs.edit().remove("alias.$key").apply()
+            changed()
+        } else set("alias.$key", name)
+    }
 
     fun recordingName(id: String) = text("recordingName.$id")
 

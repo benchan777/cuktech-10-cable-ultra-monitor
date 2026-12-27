@@ -192,6 +192,7 @@ struct SessionsPanel<Notices: View>: View {
         }
         return text.isEmpty || row.displayTitle(radio.names,current:radio.currentRecording).localizedCaseInsensitiveContains(text)
           || studio.title(row.id).localizedCaseInsensitiveContains(text)
+          || row.devices.contains { $0.localizedCaseInsensitiveContains(text) }
           || row.timestamp.localizedCaseInsensitiveContains(text)
       }
       if order == "Newest" { return rows }
@@ -483,6 +484,13 @@ struct HistoryRow: View {
   @EnvironmentObject var radio: Radio
   @State private var detail:Session?
   @State private var livePreview:[Sample]?
+  @State private var naming: Accessory?
+  @State private var deviceDraft = ""
+  private func editDevice(_ device: Accessory) {
+    if let editor, editor.change == nil { cancel() }
+    deviceDraft = radio.names[device.code] ?? device.name
+    naming = device
+  }
   @State private var hovering = false
   private var current:Session? { radio.currentRecording.flatMap { $0.id == entry.id ? $0 : nil } }
   let entry:SessionHeader
@@ -535,7 +543,7 @@ struct HistoryRow: View {
                 RecordingBadge(sync:studio.sync,entry:entry,active:active)
                 if studio.favorites.contains(entry.id.uuidString) { Image(systemName:"star.fill").foregroundStyle(gold) }
                 if let editor {
-                  InlineRecordingName(edit:editor,save:save,cancel:cancel)
+                  InlineRecordingName(edit:editor,save:save,cancel:cancel,products:entry.products(current:current),editDevice:editDevice)
                 } else {
                   Text(title).font(.headline).lineLimit(1).fixedSize(horizontal:false,vertical:true).help(tooltip).simultaneousGesture(rangeClick)
                   Button(action:rename) {
@@ -680,13 +688,21 @@ struct HistoryRow: View {
       Button(studio.favorites.contains(entry.id.uuidString) ? "Remove Favourite":"Add Favourite") {
         studio.toggleFavorite(entry.id)
       }
-      Button("Rename",action:rename).disabled(studio.merging)
+      Button("Rename Recording",action:rename).disabled(studio.merging)
+      ForEach(entry.products(current:current)) { device in
+        Button("Name Device for All Recordings · " + device.code + "…") { editDevice(device) }
+      }
       Divider()
       RecordingCopyActions(sync: studio.sync, entry: entry)
       if !active {
         Button("Merge Selected…",action:merge).disabled(!canMerge || studio.sync.busy)
         Divider()
         Button(selected ? "Delete Selected…" : "Delete Recording…",role:.destructive,action:contextDelete).disabled(studio.sync.busy)
+      }
+    }
+    .sheet(item:$naming) { device in
+      DeviceNameEditor(device:device,draft:$deviceDraft) {
+        naming = nil
       }
     }
     .padding(.bottom,expanded ? 12 : 0) // Add to the list’s 8 pt spacing outside the hit area.
@@ -709,6 +725,8 @@ private struct InlineRecordingName:View {
   @ObservedObject var edit:RecordingEditor
   let save:()->Void
   let cancel:()->Void
+  let products:[Accessory]
+  let editDevice:(Accessory)->Void
   @FocusState private var focused:Bool
   @State private var selection:TextSelection?
   var body:some View {
@@ -727,6 +745,13 @@ private struct InlineRecordingName:View {
         .buttonStyle(.borderedProminent).help("Save (Return)").accessibilityLabel("Save name")
       Button(action:cancel) { Image(systemName:"xmark").frame(width:13) }
         .buttonStyle(.bordered).help("Cancel (Escape)").accessibilityLabel("Cancel rename")
+      if !products.isEmpty {
+        Menu("Device") {
+          ForEach(products) { device in
+            Button("Name Device for All Recordings · " + device.code + "…") { editDevice(device) }
+          }
+        }.fixedSize().help("Remember a device name for both outputs")
+      }
     }.controlSize(.small).frame(minWidth:140,maxWidth:305).frame(height:22)
       .anchorPreference(key:RecordingHitRegions.self,value:.bounds) {
         [.init(bounds:$0,toggle:nil,editor:true)]

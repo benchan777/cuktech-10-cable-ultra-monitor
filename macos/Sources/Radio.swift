@@ -289,6 +289,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published private(set) var sockets = [Socket(),Socket()]
   @Published private(set) var names = UserDefaults.standard.dictionary(forKey: "usbNames") as? [String:String] ?? [:]
   func rename(_ accessory: Accessory, to name: String) {
+    guard accessory.validProduct else { return }
     let value = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(36))
     names[accessory.code] = value.isEmpty ? nil : value
     UserDefaults.standard.set(names, forKey: "usbNames")

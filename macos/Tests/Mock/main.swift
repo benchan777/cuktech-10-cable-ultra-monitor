@@ -318,3 +318,30 @@ do {
   precondition(files.count == 2 && files.values.contains { $0.duration == 35 })
   print("PASS • standby, checkpoint boundaries, relative CSV time and independent automatic recordings")
 }
+
+do {
+  let device = Accessory(raw:"USB 04B4:F6E8")
+  let previous = r.names[device.code]
+  defer { r.rename(device,to:previous ?? "") }
+  func row(_ first: String?, _ second: String?) -> SessionHeader {
+    var s = Session()
+    s.isLive = true
+    var sample = Sample.example(Date(),0)
+    sample.device1 = first
+    sample.device2 = second
+    s.add(sample)
+    return SessionHeader(s,bytes:1)
+  }
+  let old = row(device.raw,nil)
+  precondition(old.products().map(\.code) == [device.code])
+  r.rename(old.products()[0],to:"Desk charger")
+  let names = Radio().names
+  precondition(old.displayTitle(names) == "Desk charger")
+  precondition(row(nil,"04b4:f6e8").displayTitle(names) == "Desk charger")
+  precondition(row(device.raw,"18D1:4EE1").products().count == 2)
+  precondition(row(device.raw,device.code).products().count == 1)
+  precondition(row("0000:FFFF","bad").products().isEmpty)
+  r.rename(device,to:"")
+  precondition(old.displayTitle(r.names) == device.raw)
+  print("PASS • saved USB product aliases across relaunch, output changes and reset")
+}

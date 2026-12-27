@@ -13,6 +13,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RecordingTest {
+    @Test fun persistentProductNames() {
+        val code = "04B4:F6E8"
+        val off = Port(0.0,0.0)
+        val on = Port(10.0,1.0)
+        val old = Recording().apply { add(Row(0,0,on,off,null,id1=code)) }
+        val captured = old.titleInfo()
+        assertEquals(listOf(code), captured.products())
+        m.nameProduct(code.lowercase(), "  Desk charger  ")
+        assertEquals("Desk charger", captured.automatic(m::alias))
+        val next = Recording().apply { add(Row(0,0,off,on,null,id2=code)) }
+        assertEquals("Desk charger", next.titleInfo().automatic(m::alias))
+        m.renameRecording(old.id,"Test run")
+        m.nameProduct(code, "Updated")
+        assertTrue(m.graphTitle(old).endsWith("Test run"))
+        assertEquals("Updated", next.titleInfo().automatic(m::alias))
+        assertEquals(listOf("04B4:F6E8","18D1:4EE1"),
+            captured.copy(labels=listOf("18D1:4EE1",code,code,"0000:FFFF","invalid")).products())
+        assertTrue(captured.copy(demo=true).products().isEmpty())
+        m.nameProduct(code,"")
+        assertEquals("USB $code", captured.automatic(m::alias))
+    }
+
     @Test fun automaticTitlesUseAcceptedCombinedPeaks() {
         fun title(vararg values: Double) = RecordingPower().apply { values.forEach(::accept) }.title()
         assertEquals("Cuktech session", title(Double.NaN, Double.POSITIVE_INFINITY))

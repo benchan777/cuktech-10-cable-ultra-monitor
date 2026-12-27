@@ -140,6 +140,14 @@ struct SessionHeader: Codable, Identifiable {
     restorePreview(previewVersion == nil ? session.powerPreview() : preview, power:session.titlePower.title)
   }
 
+  func products(current:Session? = nil) -> [Accessory] {
+    guard isLive == true else { return [] }
+    let live = current.flatMap { $0.id == id ? $0 : nil }
+    let labels = live.map { Array($0.productLabels) } ?? devices
+    let codes = Set(labels.map { Accessory(raw:$0) }.filter(\.validProduct).map(\.code))
+    return codes.sorted().map { Accessory(raw:$0) }
+  }
+
   func title(_ names:[String:String], current:Session? = nil) -> String {
     if isLive != true { return "Demo" }
     let live = current.flatMap { $0.id == id ? $0 : nil }

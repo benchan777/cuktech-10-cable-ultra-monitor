@@ -2,6 +2,14 @@
 
 An independent, local SwiftUI monitor for the C2C615U. Version 0.26.51 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
+## Remember a device name
+
+Right-click a recording and choose **Name Device for All Recordings**, or click its pencil and open **Device**. Choose the USB product ID if more than one was captured. You can also edit a connected device in Monitor. Use Reset to restore the built-in name.
+
+The name stays on this Mac and applies to existing and future automatic titles on either output. All units sharing the USB vendor and product ID share the name. Recordings without a valid ID keep their fallback titles. Search by name or USB ID to find recordings after a change.
+
+A recording-specific title takes priority and continues to sync through Synology. Device names are local, so set them separately on each device.
+
 ## Settings shortcuts and history
 
 Use ⌘F in Settings. Search opens matching sections temporarily. Escape clears the query. Expand All and Collapse All remember the main sections independently of nested disclosures.

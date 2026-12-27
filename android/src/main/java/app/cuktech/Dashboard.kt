@@ -1,5 +1,7 @@
 package app.cuktech
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -388,28 +390,33 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
             }
         }
     }
-    if (edit && id != null) {
-        var text by remember { mutableStateOf(m.alias(id)) }
-        AlertDialog(
-            onDismissRequest = { edit = false },
-            title = { Title("Name device · $id") },
-            text = {
-                Column {
-                    OutlinedTextField(text, { text = it.take(40) }, singleLine = true)
-                    Small("Applies to this USB product on either output. Clear to restore default.")
+    if (edit && id != null) DeviceNameDialog(id) { edit = false }
+}
+
+@Composable
+internal fun DeviceNameDialog(id: String, close: () -> Unit) {
+    val m = model()
+    var text by rememberSaveable(id) { mutableStateOf(m.alias(id)) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Title("Name device · $id") },
+        text = {
+            Column {
+                OutlinedTextField(text, { if (it.length <= 40) text = it }, singleLine = true,
+                    label = { Text("Device name") })
+                Small("Applies on this Android device to both outputs and all existing and future recordings with this USB product ID. Individual recording names are kept.")
+                if (m.text("alias.$id").isNotBlank()) {
+                    TextButton({ m.nameProduct(id, ""); close() }) { Text("Reset device name") }
                 }
-            },
-            confirmButton = {
-                TextButton({
-                    m.set("alias.$id", text.trim())
-                    edit = false
-                }) {
-                    Text("Save")
-                }
-            },
-            dismissButton = { TextButton({ edit = false }) { Text("Cancel") } },
-        )
-    }
+            }
+        },
+        confirmButton = {
+            TextButton({ m.nameProduct(id, text); close() }) {
+                Text(if (text.isBlank()) "Reset" else "Save")
+            }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
 }
 
 @Composable

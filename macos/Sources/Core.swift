@@ -533,7 +533,13 @@ extension CablePower {
 
 struct Accessory {
   let raw: String
-  var code: String { String(raw.split(separator: " ").last ?? "") }
+  var code: String { String(raw.split(separator: " ").last ?? "").uppercased() }
+  var validProduct: Bool {
+    let parts = code.split(separator:":",omittingEmptySubsequences:false)
+    return parts.count == 2 && parts.allSatisfy {
+      $0.utf8.count == 4 && $0.allSatisfy(\.isHexDigit) && (1...65534).contains(Int($0,radix:16) ?? 0)
+    }
+  }
   var name: String {
     switch code.uppercased() {
     case "05AC:7519": return "iPhone 17 Pro"

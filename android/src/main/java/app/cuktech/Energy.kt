@@ -144,10 +144,17 @@ internal class RecordingPower {
     }
 }
 
+private val productId = Regex("[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}")
+internal fun String.usbProduct(): String? =
+    takeIf { productId.matches(it) && it.split(':').all { part -> part.toInt(16) in 1..65534 } }
+        ?.uppercase(Locale.US)
+
 internal data class RecordingTitle(
     val labels: List<String>, val power: String, val demo: Boolean,
     val merged: Boolean, val trimmed: Boolean
 ) {
+    fun products() = if (demo) emptyList() else labels.mapNotNull { it.usbProduct() }.distinct().sorted()
+
     fun automatic(alias: (String) -> String): String {
         val prefix = (if (trimmed) "Trimmed · " else "") + (if (merged) "Merged · " else "")
         if (demo) return prefix + "Demo"

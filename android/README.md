@@ -2,6 +2,14 @@
 
 A native Kotlin and Jetpack Compose client for the CUKTECH 10 Cable Ultra (C2C615U, Xiaomi product 30415). The first Android alpha was tested with a Pixel 11 Pro and cable firmware 2.1.1_0016. Overnight background recording passed a real-world test on an Android phone.
 
+## Remember a device name
+
+Expand a recording, tap **Rename**, then tap **Name device for all recordings**. Choose the USB product ID if more than one was captured. You can also edit a connected device in Monitor. Use Reset to restore the built-in name.
+
+The name stays on this Android device and applies to existing and future automatic titles on either output. All units sharing the USB vendor and product ID share the name. Recordings without a valid ID keep their fallback titles. Search by name or USB ID to find recordings after a change.
+
+A recording-specific title takes priority and continues to sync through Synology. Device names are local, so set them separately on each device.
+
 ## Synology File Station connection test
 
 Use **Test connection** to verify the folder before enabling [two-way NAS sync](#two-way-nas-sync). The test only transfers a temporary file.
