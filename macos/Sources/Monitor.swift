@@ -676,7 +676,7 @@ struct DeviceNameEditor: View {
       VStack(alignment: .leading, spacing: 12) {
         Text("Device name · " + device.code).font(.headline)
         TextField(device.name, text: $draft)
-        Text("Applies on this Mac to both outputs and all existing and future recordings with this USB product ID. Individual recording names are kept.")
+        Text("Applies to both outputs and all recordings with this USB product ID. Synology sync shares changes and resets. Individual recording names are kept.")
           .font(.caption).foregroundStyle(TileInk.secondary).fixedSize(horizontal: false, vertical: true)
         HStack {
           Button("Reset") { radio.rename(device, to: ""); close() }

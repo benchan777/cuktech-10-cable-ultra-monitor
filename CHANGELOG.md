@@ -1,5 +1,10 @@
 # macOS release archive
 
+## 0.26.52
+
+- Name a USB product from Recordings or Monitor on either output. Existing and future automatic titles follow the device name. Individual recording titles take priority.
+- Sync device names and resets through Synology with Android 0.33.17. Search by USB ID after renaming.
+
 ## 0.26.51
 
 - Press ⌘F in Settings to find controls. Expand All and Collapse All manage the main sections while keeping nested disclosures independent.

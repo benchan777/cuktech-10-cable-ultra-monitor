@@ -404,7 +404,7 @@ internal fun DeviceNameDialog(id: String, close: () -> Unit) {
             Column {
                 OutlinedTextField(text, { if (it.length <= 40) text = it }, singleLine = true,
                     label = { Text("Device name") })
-                Small("Applies on this Android device to both outputs and all existing and future recordings with this USB product ID. Individual recording names are kept.")
+                Small("Applies to both outputs and all recordings with this USB product ID. Synology sync shares changes and resets. Individual recording names are kept.")
                 if (m.text("alias.$id").isNotBlank()) {
                     TextButton({ m.nameProduct(id, ""); close() }) { Text("Reset device name") }
                 }

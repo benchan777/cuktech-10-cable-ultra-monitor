@@ -86,6 +86,37 @@ class RecordingSyncTest {
             }
         }
 
+    @Test fun usbNamesAndResetsWithoutRecordings() {
+        val lib = library()
+        val code = "04B4:F6E8"
+        val path = "$METADATA_DIR/cuktech-usb-v1-04B4F6E8-001800000000000-7c45c5adea0827156c0783c63dd6283106b709b0e0c2d184e3cf7061fb02b89f.alias"
+        app.applyProduct(code, "Desk ⚡", 1800000000000L)
+        assertEquals(1, lib.pending())
+        lib.run(remote)
+        assertEquals(setOf(path), remote.names())
+        assertEquals(0, lib.pending())
+        app.applyProduct(code, "Legacy", 0)
+        remote.damaged = true
+        assertTrue(runCatching { lib.run(remote) }.isFailure)
+        assertEquals("Legacy", app.alias(code))
+        remote.damaged = false
+        lib.run(remote)
+        assertEquals("Desk ⚡", app.alias(code))
+        app.nameProduct(code, "")
+        remote.offline = true
+        assertTrue(runCatching { lib.run(remote) }.isFailure)
+        assertEquals(1, lib.pending())
+        remote.offline = false
+        lib.run(remote)
+        lib.cleanup(remote)
+        assertEquals(1,remote.names().size)
+        app.applyProduct(code, "Stale", 1L)
+        lib.run(remote)
+        assertEquals("USB $code", app.alias(code))
+        assertEquals(0,lib.pending())
+        assertEquals(2,remote.writes)
+    }
+
     @Test fun manualCleanupProtectsOfflineDevicesAndLatestTitle() {
         val lib = library()
         val keep = record()

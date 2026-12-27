@@ -229,6 +229,7 @@ final class MacSync: ObservableObject {
   @MainActor func start(_ studio: Studio) {
     guard self.studio == nil else { return }
     self.studio = studio
+    studio.radio?.deviceNameChanged = { [weak self] in self?.changed() }
     if enabled { offerAlerts() }
     pathMonitor.pathUpdateHandler = { [weak self] path in
       if path.status == .satisfied { Task { @MainActor in self?.restartChecks() } }
@@ -270,7 +271,7 @@ final class MacSync: ObservableObject {
     let state = ledger
     let locked = studio.protectedIDs.subtracting(studio.sealedSegments)
     pending =
-      studio.history.filter {
+      state.pendingProducts + studio.history.filter {
         !locked.contains($0.id) && state.pending($0)
       }.count + state.ids("delete.").filter { state.value("delete." + $0) == "pending" }.count
   }
@@ -369,6 +370,7 @@ final class MacSync: ObservableObject {
       let report = SyncProgress()
       var problem: SyncEvent.Issue?
       defer {
+        studio.radio?.reloadDeviceNames()
         if !test && destination == dest {
           recent = SyncJournal(destination.identity).append(start:started,automatic:background,counts:report.counts,issue:problem)
         }
@@ -648,7 +650,7 @@ struct SyncPanel: View {
           VStack(alignment: .leading, spacing: 4) {
             SettingsText("Automatic sync").font(.headline)
             HStack(spacing: 5) {
-              SettingsText("Automatically sync recordings, names and deletions.").foregroundStyle(.secondary)
+              SettingsText("Automatically sync recordings, titles, device names and deletions.").foregroundStyle(.secondary)
               Image(systemName: "info.circle").foregroundStyle(.secondary)
                 .help(intervals).accessibilityLabel(intervals)
             }.font(.callout)
@@ -660,7 +662,7 @@ struct SyncPanel: View {
         }
       } else {
         Text(
-          "Sync exchanges completed recordings, names and deletions. Sync Android first if it already contains recordings."
+          "Sync exchanges completed recordings, titles, device names and deletions. Sync Android first if it already contains recordings."
         ).font(.callout)
       }
       HStack {

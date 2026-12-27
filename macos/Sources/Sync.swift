@@ -6,7 +6,7 @@ import Foundation
 
 let metadata = "Cuktech Metadata"
 func helper(_ s: String) -> Bool {
-  s == revisionName || s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
+  s == revisionName || USBName.code(s) != nil || s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
 }
 private let prefix = "cuktech-v1-"
 private let indexPrefix = "cuktech-deletions-v1-"
@@ -325,6 +325,7 @@ struct SyncLedger {
       }
     }
     progress(nil)
+    try await exchangeProducts(remote,names,report)
     if !deferCompaction {
       _ = try await compact(remote, indexes, archived, eligible, previousBytes:0)
     }
@@ -402,6 +403,16 @@ struct SyncLedger {
           stale.append(name)
           titleBytes += data.count
         }
+      }
+    }
+    let products = Dictionary(grouping:names.filter { USBName.code($0) != nil }) { USBName.code($0)! }
+    for versions in products.values where versions.count > 1 {
+      let winner = versions.max()
+      for file in versions {
+        try Task.checkCancellation()
+        let data = try await remote.verified(file)
+        _ = try USBName.decode(file,data)
+        if file != winner { stale.append(file); titleBytes += data.count }
       }
     }
     var report = try await compact(remote, indexes, archived, markers, previousBytes:bytes)
@@ -704,5 +715,83 @@ struct SyncJournal {
     events = Array(events.prefix(50))
     if let data = try? JSONEncoder().encode(events) { prefs.set(data,forKey:key) }
     return events
+  }
+}
+
+// Same immutable UTF-8 format as Android. An empty name is an explicit reset.
+private struct USBName {
+  let code: String
+  let revision: Int64
+  let text: String
+  var stamp: String { String(format:"%015lld",revision) }
+  var bytes: Data { Data("usb:\(code):\(stamp):\(text)".utf8) }
+  var file: String {
+    "cuktech-usb-v1-" + code.replacingOccurrences(of:":",with:"") + "-" + stamp + "-" + bytes.fingerprint + ".alias"
+  }
+
+  static func code(_ file:String) -> String? {
+    guard file.hasPrefix("cuktech-usb-v1-"),
+          file.range(of:"^cuktech-usb-v1-[0-9A-F]{8}-[0-9]{15}-[0-9a-f]{64}[.]alias\\z",options:.regularExpression) != nil else { return nil }
+    let hex = file.split(separator:"-")[3]
+    let id = String(hex.prefix(4)) + ":" + hex.suffix(4)
+    return Accessory(raw:id).validProduct ? id : nil
+  }
+
+  static func decode(_ file:String, _ data:Data) throws -> Self {
+    guard data.count <= 4096, let id = code(file),
+          let revision = Int64(file.split(separator:"-")[4]), revision < 253402300800000,
+          let body = String(data:data,encoding:.utf8) else { throw SyncFailure("Invalid NAS device name.") }
+    let prefix = "usb:\(id):\(file.split(separator:"-")[4]):"
+    try checkedSync(body.hasPrefix(prefix),"Invalid NAS device name.")
+    return Self(code:id,revision:revision,text:String(body.dropFirst(prefix.count)))
+  }
+}
+
+extension SyncLedger {
+  private func products() -> [String:USBName] {
+    let names = prefs.dictionary(forKey:"usbNames") as? [String:String] ?? [:]
+    let versions = (prefs.dictionary(forKey:"usbNameVersions") as? [String:NSNumber] ?? [:]).mapValues(\.int64Value)
+    var result = [String:USBName]()
+    for id in Set(names.keys).union(versions.keys) {
+      let device = Accessory(raw:id)
+      guard device.validProduct, device.code == id else { continue }
+      let text = names[id] ?? "", rev = versions[id] ?? 0
+      if rev > 0 || !text.isEmpty { result[id] = USBName(code:id,revision:rev,text:text) }
+    }
+    return result
+  }
+
+  var pendingProducts: Int {
+    products().values.filter { value("usbSeen." + $0.code) != $0.file }.count
+  }
+
+  @MainActor fileprivate func exchangeProducts(_ remote:SyncFolder, _ names:Set<String>, _ report:SyncProgress) async throws {
+    let groups = Dictionary(grouping:names.filter { USBName.code($0) != nil }) { USBName.code($0)! }
+    let local = products()
+    for code in Set(groups.keys).union(local.keys) {
+      try Task.checkCancellation()
+      let current = local[code]
+      let latest = groups[code]?.max()
+      let key = "usbSeen." + code
+      if let current, current.file > (latest ?? "") {
+        try checkedSync(current.bytes.count <= 4096,"Shorten the USB device name.")
+        try await remote.publish(current.file,current.bytes)
+        save(key,current.file)
+        report.counts.names += 1
+      } else if let latest, current?.file != latest || value(key) != latest {
+        let incoming = try USBName.decode(latest,try await remote.verified(latest))
+        guard products()[code]?.file == current?.file else { continue }
+        if current?.file != latest {
+          var aliases = prefs.dictionary(forKey:"usbNames") as? [String:String] ?? [:]
+          var versions = (prefs.dictionary(forKey:"usbNameVersions") as? [String:NSNumber] ?? [:]).mapValues(\.int64Value)
+          aliases[code] = incoming.text.isEmpty ? nil : incoming.text
+          versions[code] = incoming.revision
+          prefs.set(aliases,forKey:"usbNames")
+          prefs.set(versions,forKey:"usbNameVersions")
+          report.counts.names += 1
+        }
+        save(key,latest)
+      }
+    }
   }
 }

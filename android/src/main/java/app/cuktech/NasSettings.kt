@@ -533,12 +533,12 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
             Row(full,verticalAlignment=Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     Toggle("Automatic sync", sync.auto && sync.trusted, enabled && sync.trusted,
-                        detail="Automatically sync recordings, names and deletions.") { sync.automatic(it) }
+                        detail="Automatically sync recordings, titles, device names and deletions.") { sync.automatic(it) }
                 }
                 IconButton({ info = true }) { Icon(Icons.Default.Info, "Sync intervals") }
             }
         } else {
-            Small("Sync completed recordings, names and deletions. Deleting a recording also removes it from the NAS and other synced devices.")
+            Small("Sync completed recordings, titles, device names and deletions. Deleting a recording also removes it from the NAS and other synced devices.")
         }
         if (!sync.trusted) {
             Small("Enter a fresh code to request trusted sign-in for this phone. If DSM requires a code each time, use manual sync.")

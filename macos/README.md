@@ -1,14 +1,16 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.51 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.52 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Remember a device name
 
 Right-click a recording and choose **Name Device for All Recordings**, or click its pencil and open **Device**. Choose the USB product ID if more than one was captured. You can also edit a connected device in Monitor. Use Reset to restore the built-in name.
 
-The name stays on this Mac and applies to existing and future automatic titles on either output. All units sharing the USB vendor and product ID share the name. Recordings without a valid ID keep their fallback titles. Search by name or USB ID to find recordings after a change.
+The name applies to existing and future automatic titles on either output. All units sharing the USB vendor and product ID share the name. Recordings without a valid ID keep their fallback titles. Search by name or USB ID to find recordings after a change.
 
-A recording-specific title takes priority and continues to sync through Synology. Device names are local, so set them separately on each device.
+A recording-specific title takes priority and continues to sync through Synology. When both apps use the same Synology folder, automatic sync or **Sync now** also shares USB names and resets. Install macOS 0.26.52 and Android 0.33.17 or later. Existing local device names are included on the next full sync. With sync off, edits stay local until sync resumes.
+
+Each edit writes a new revision under **Cuktech Metadata**. The filename includes the USB vendor and product IDs, revision time and content digest. The file contains the name in plain UTF-8. Anyone with folder access can read it. A reset publishes an empty name. Cleanup retains the latest revision, including resets. The newest edit by device clock wins. Older names without timestamps use revision zero. Equal timestamps use the higher digest as a consistent tie-breaker. If the wrong name wins, edit it once after syncing. Recording deletion does not remove the shared device name.
 
 ## Settings shortcuts and history
 

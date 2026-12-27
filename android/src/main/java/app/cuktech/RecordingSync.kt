@@ -26,6 +26,30 @@ internal interface SyncFolder {
 internal fun ByteArray.digest() =
     MessageDigest.getInstance("SHA-256").digest(this).hex().lowercase()
 
+// The timestamp and product are also in the verified body. Empty text is a reset.
+private val usbFile = Regex("cuktech-usb-v1-([0-9A-F]{8})-([0-9]{15})-[0-9a-f]{64}[.]alias")
+
+private data class ProductName(val code: String, val revision: Long, val text: String) {
+    val stamp get() = revision.toString().padStart(15, '0')
+    val bytes get() = "usb:$code:$stamp:$text".toByteArray()
+    val file get() = "cuktech-usb-v1-" + code.replace(":", "") + "-$stamp-" + bytes.digest() + ".alias"
+}
+
+private fun productCode(file: String): String? {
+    val hex = usbFile.matchEntire(file)?.groupValues?.get(1) ?: return null
+    return (hex.take(4) + ":" + hex.takeLast(4)).usbProduct()
+}
+
+private fun readProduct(file: String, bytes: ByteArray): ProductName {
+    verify(bytes.size <= 4096)
+    val code = productCode(file) ?: throw NasError("Invalid USB product.")
+    val stamp = usbFile.matchEntire(file)!!.groupValues[2]
+    val prefix = "usb:$code:$stamp:"
+    val body = bytes.decodeToString(throwOnInvalidSequence = true)
+    verify(body.startsWith(prefix) && stamp.toLong() < 253402300800000L)
+    return ProductName(code, stamp.toLong(), body.removePrefix(prefix))
+}
+
 private const val GRACE_MS = 7L * 24 * 60 * 60 * 1000
 private val indexName = Regex("cuktech-deletions-v1-[0-9a-f]{64}[.]idx")
 private const val PREFIX = "cuktech-v1-"
@@ -100,8 +124,52 @@ internal class RecordingSync(
     fun pending(): Int = pending(candidates())
 
     private fun pending(files: Set<String>): Int =
-        complete(files).count { pending(it) } +
+        localProducts().values.count { ledger.getString("usbSeen.${it.code}", null) != it.file } +
+            complete(files).count { pending(it) } +
             ledger.all.count { it.key.startsWith("delete.") && it.value == false }
+
+    private fun localProducts(): Map<String, ProductName> {
+        val prefs = app.prefs.all
+        return prefs.keys.mapNotNull {
+            when {
+                it.startsWith("alias.") || it.startsWith("usbRevision.") -> it.substringAfter('.').usbProduct()
+                else -> null
+            }
+        }.distinct().mapNotNull { code ->
+            val name = prefs["alias.$code"] as? String ?: ""
+            val rev = prefs["usbRevision.$code"] as? Long ?: 0L
+            if (rev == 0L && name.isBlank()) null else code to ProductName(code, rev, name)
+        }.toMap()
+    }
+
+    private fun exchangeProducts(remote: SyncFolder, snapshot: Set<String>, checkActive: () -> Unit) {
+        val groups = snapshot.groupBy(::productCode).filterKeys { it != null }
+        val local = localProducts()
+        for (code in local.keys + groups.keys.filterNotNull()) {
+            checkActive()
+            val current = local[code]
+            val latest = groups[code]?.maxOrNull()
+            val key = "usbSeen.$code"
+            if (current != null && (latest == null || current.file > latest)) {
+                verify(current.bytes.size <= 4096)
+                remote.publish(current.file, current.bytes)
+                ledger.edit().putString(key, current.file).apply()
+            } else if (latest != null && current?.file != latest) {
+                val incoming = readProduct(latest, remote.checked(latest))
+                checkActive()
+                main {
+                    // An edit during the download must remain pending.
+                    if (localProducts()[code] == current) {
+                        app.applyProduct(code, incoming.text, incoming.revision)
+                        ledger.edit().putString(key, latest).apply()
+                    }
+                }
+            } else if (latest != null && ledger.getString(key, null) != latest) {
+                readProduct(latest, remote.checked(latest))
+                ledger.edit().putString(key, latest).apply()
+            }
+        }
+    }
 
     fun rename(id: String) {
         val previous =
@@ -199,7 +267,7 @@ internal class RecordingSync(
 
     // Keep recordings in the root and route only recognized helpers into metadata.
     private class LibraryFolder(val store: SyncFolder) : SyncFolder {
-        fun helper(n: String) = indexName.matches(n) || (managed.matches(n) && !n.endsWith(".bin"))
+        fun helper(n: String) = productCode(n) != null || indexName.matches(n) || (managed.matches(n) && !n.endsWith(".bin"))
 
         fun path(n: String) = if (helper(n)) "$METADATA_DIR/$n" else n
 
@@ -258,6 +326,16 @@ internal class RecordingSync(
                     stale.add(name)
                     titleBytes += bytes.size
                 }
+            }
+        }
+        for ((code, versions) in snapshot.groupBy(::productCode)) {
+            if (code == null || versions.size < 2) continue
+            val winner = versions.max()
+            for (file in versions) {
+                checkActive()
+                val data = remote.checked(file)
+                readProduct(file, data)
+                if (file != winner) { stale.add(file); titleBytes += data.size }
             }
         }
         compact(remote, indexes, archived, markers, report, checkActive)
@@ -445,6 +523,7 @@ internal class RecordingSync(
             }
         }
         main { progress(null) }
+        exchangeProducts(remote, snapshot, checkActive)
         if (!deferCompaction) compact(remote, indexes, archived, eligible, null, checkActive)
     }
 }

@@ -212,6 +212,38 @@ final class FolderMock: SyncFolder {
     let name = UUID().uuidString
     let prefs = UserDefaults(suiteName: name)!
     defer { prefs.removePersistentDomain(forName: name) }
+    do {
+      let ledger = SyncLedger("usb",prefs:prefs)
+      let folder = FolderMock(), local = LocalMock()
+      let code = "04B4:F6E8"
+      let filename = "cuktech-usb-v1-04B4F6E8-001800000000000-7c45c5adea0827156c0783c63dd6283106b709b0e0c2d184e3cf7061fb02b89f.alias"
+      func set(_ text:String, _ clock:Int64) {
+        prefs.set(text.isEmpty ? [:] : [code:text],forKey:"usbNames")
+        prefs.set([code:clock],forKey:"usbNameVersions")
+      }
+      defer { prefs.removeObject(forKey:"usbNames"); prefs.removeObject(forKey:"usbNameVersions") }
+      set("Desk ⚡",1800000000000)
+      precondition(ledger.pendingProducts == 1 && helper(filename))
+      try await ledger.run(folder,local)
+      precondition(folder.files[filename] == Data("usb:04B4:F6E8:001800000000000:Desk ⚡".utf8))
+      precondition(ledger.pendingProducts == 0)
+      set("Legacy",0)
+      folder.corrupt = true
+      do { try await ledger.run(folder,local); preconditionFailure() } catch {}
+      precondition(prefs.dictionary(forKey:"usbNames")?[code] as? String == "Legacy")
+      folder.corrupt = false
+      try await ledger.run(folder,local)
+      precondition(prefs.dictionary(forKey:"usbNames")?[code] as? String == "Desk ⚡")
+      set("",1800000000001)
+      try await ledger.run(folder,local)
+      _ = try await ledger.cleanup(folder)
+      precondition(folder.files.count == 1)
+      set("Offline",1800000000000)
+      try await ledger.run(folder,local)
+      precondition(prefs.dictionary(forKey:"usbNames")?[code] == nil && ledger.pendingProducts == 0)
+      precondition(folder.writes == 2)
+      print("PASS • shared Android USB alias fixture, integrity, reset and offline conflict after cleanup")
+    }
     let x = SyncLedger("a", prefs: prefs)
     let y = SyncLedger("b", prefs: prefs)
     do {

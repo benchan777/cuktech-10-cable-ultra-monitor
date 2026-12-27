@@ -248,10 +248,15 @@ class Monitor : Application() {
         val key = id.usbProduct() ?: return
         val name = draft.trim()
         if (name.length > 40) return
-        if (name.isEmpty()) {
-            prefs.edit().remove("alias.$key").apply()
-            changed()
-        } else set("alias.$key", name)
+        applyProduct(key, name, maxOf(now(), prefs.getLong("usbRevision.$key", 0L) + 1))
+        sync.changed()
+    }
+
+    internal fun applyProduct(key: String, name: String, revision: Long) {
+        val edit = prefs.edit().putLong("usbRevision.$key", revision)
+        if (name.isEmpty()) edit.remove("alias.$key") else edit.putString("alias.$key", name)
+        edit.apply()
+        changed()
     }
 
     fun recordingName(id: String) = text("recordingName.$id")

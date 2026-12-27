@@ -288,11 +288,21 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   @Published private(set) var powerRatio: (efficiency: Double, loss: Double)?
   @Published private(set) var sockets = [Socket(),Socket()]
   @Published private(set) var names = UserDefaults.standard.dictionary(forKey: "usbNames") as? [String:String] ?? [:]
+  var deviceNameChanged: (() -> Void)?
+  func reloadDeviceNames() {
+    let stored = UserDefaults.standard.dictionary(forKey:"usbNames") as? [String:String] ?? [:]
+    if names != stored { names = stored }
+  }
   func rename(_ accessory: Accessory, to name: String) {
     guard accessory.validProduct else { return }
     let value = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(36))
+    reloadDeviceNames()
+    var versions = (UserDefaults.standard.dictionary(forKey:"usbNameVersions") as? [String:NSNumber] ?? [:]).mapValues(\.int64Value)
+    versions[accessory.code] = max(Int64(Date().timeIntervalSince1970 * 1000), (versions[accessory.code] ?? 0) + 1)
+    UserDefaults.standard.set(versions,forKey:"usbNameVersions")
     names[accessory.code] = value.isEmpty ? nil : value
     UserDefaults.standard.set(names, forKey: "usbNames")
+    deviceNameChanged?()
   }
   var usb: [String?] { sockets.map { $0.attached == false ? nil : $0.id } }
   var battery: [Int?] { sockets.map { $0.level } }
@@ -367,7 +377,7 @@ final class Radio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPerip
   private let mi = CBUUID(string: "FE95")
   private var fw: CBCharacteristic?
   var report: String {
-    var lines = ["Cuktech 0.26.51 • C2C615U", status, "Firmware " + firmware]
+    var lines = ["Cuktech 0.26.52 • C2C615U", status, "Firmware " + firmware]
     if let b = selected?.beacon {
       lines.append("Product \(b.product) • v\(b.version) • \(b.auth) • registered \(b.registered)")
     }
