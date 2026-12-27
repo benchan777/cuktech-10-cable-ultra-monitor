@@ -19,6 +19,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
@@ -189,9 +192,15 @@ fun History(scroll: LazyListState) {
         selecting = false
     }
     androidx.activity.compose.BackHandler(enabled = selecting) { cancelSelection() }
-    Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+    HistoryLayout(if (requested) sync.status else "", sync.busy, { requested = false }) {
         if (!selecting && searching) Row(full,verticalAlignment=Alignment.CenterVertically) {
-            OutlinedTextField(query,{query=it},singleLine=true,modifier=Modifier.weight(1f),
+            val focus = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(Unit) {
+                focus.requestFocus()
+                keyboard?.show()
+            }
+            OutlinedTextField(query,{query=it},singleLine=true,modifier=Modifier.weight(1f).focusRequester(focus),
                 placeholder={ Text("Name or device") },trailingIcon={
                     IconButton({ query=""; searching=false }) { Icon(Icons.Default.Close,"Close search") }
                 })
@@ -385,10 +394,6 @@ fun History(scroll: LazyListState) {
                     prompt = false
                 }, enabled = available && code.length == 6) { Text("Sync now") }
             }
-        }
-        if (requested && sync.status.isNotBlank()) {
-            Text(sync.status, style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (!selecting && (favorites || (unsynced && sync.enabled) || port != 0 || order != "Newest" || (!searching && query.isNotEmpty())))
             TextButton({ if (searching) filters=true else searching=true }) {
@@ -800,6 +805,22 @@ fun History(scroll: LazyListState) {
             m.delete(selected)
             cancelSelection()
         }
+}
+
+@Composable
+private fun HistoryLayout(status: String, busy: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize(), content = content)
+        if (status.isNotBlank()) {
+            Snackbar(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                dismissAction = if (busy) null else {
+                    { IconButton(dismiss) { Icon(Icons.Default.Close, "Dismiss sync status") } }
+                },
+            ) { Text(status) }
+        }
+    }
 }
 
 @Composable

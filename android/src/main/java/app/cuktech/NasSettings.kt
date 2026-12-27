@@ -519,7 +519,12 @@ private fun SyncControls(sync: SyncController, vm: NasModel, enabled: Boolean) {
             Text("Connection details", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Icon(if (details) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null)
         }
+        val app = model()
+        val hidden = app.pref("nas.hideDetails", true)
         if (details) {
+            Toggle("Hide connection details", hidden) { app.set("nas.hideDetails", it) }
+        }
+        if (details && !hidden) {
             Small("Server")
             Text(vm.target.ip + ":" + vm.target.port)
             Small("Folder")

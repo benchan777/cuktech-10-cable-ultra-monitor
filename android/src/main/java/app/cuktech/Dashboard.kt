@@ -396,7 +396,11 @@ fun PortCard(index: Int, row: Row?, modifier: Modifier) {
 @Composable
 internal fun DeviceNameDialog(id: String, close: () -> Unit) {
     val m = model()
-    var text by rememberSaveable(id) { mutableStateOf(m.alias(id)) }
+    val original = rememberSaveable(id) { m.alias(id) }
+    var text by rememberSaveable(id) { mutableStateOf(original) }
+    val hasAlias = m.text("alias.$id").isNotBlank()
+    val draft = text.trim()
+    val canSave = draft != original && if (draft.isEmpty()) hasAlias else draft != m.alias(id)
     AlertDialog(
         onDismissRequest = close,
         title = { Title("Name device · $id") },
@@ -405,13 +409,13 @@ internal fun DeviceNameDialog(id: String, close: () -> Unit) {
                 OutlinedTextField(text, { if (it.length <= 40) text = it }, singleLine = true,
                     label = { Text("Device name") })
                 Small("Applies to both outputs and all recordings with this USB product ID. Synology sync shares changes and resets. Individual recording names are kept.")
-                if (m.text("alias.$id").isNotBlank()) {
+                if (hasAlias) {
                     TextButton({ m.nameProduct(id, ""); close() }) { Text("Reset device name") }
                 }
             }
         },
         confirmButton = {
-            TextButton({ m.nameProduct(id, text); close() }) {
+            TextButton({ m.nameProduct(id, draft); close() }, enabled = canSave) {
                 Text(if (text.isBlank()) "Reset" else "Save")
             }
         },

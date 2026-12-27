@@ -248,6 +248,8 @@ class Monitor : Application() {
         val key = id.usbProduct() ?: return
         val name = draft.trim()
         if (name.length > 40) return
+        val existing = text("alias.$key")
+        if (name == existing || (existing.isBlank() && name == deviceName(key))) return
         applyProduct(key, name, maxOf(now(), prefs.getLong("usbRevision.$key", 0L) + 1))
         sync.changed()
     }

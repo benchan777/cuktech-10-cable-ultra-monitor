@@ -62,6 +62,15 @@ class UiTest {
         ui.onNodeWithContentDescription("Sync now").performClick()
         submit.assertIsNotEnabled()
         ui.onNodeWithText("Cancel").performClick()
+        val empty = ui.onNodeWithText("Cable sessions save automatically.")
+        val before = empty.fetchSemanticsNode().boundsInRoot.top
+        ui.onNodeWithContentDescription("Sync now").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("001234")
+        submit.performClick()
+        ui.onNodeWithText("Check your saved NAS connection.").assertIsDisplayed()
+        Assert.assertEquals(before, empty.fetchSemanticsNode().boundsInRoot.top, 0.5f)
+        ui.onNodeWithContentDescription("Dismiss sync status").performClick()
+        ui.onNodeWithText("Check your saved NAS connection.").assertDoesNotExist()
     }
 
     @Test
@@ -554,6 +563,7 @@ class UiTest {
         ui.onNodeWithText("Recordings").performClick()
         ui.onNodeWithContentDescription("Search and filter recordings").performClick()
         val field = ui.onNode(hasSetTextAction())
+        field.assertIsFocused()
         field.performTextReplacement("unrelated")
         ui.waitUntil(10000) { ui.onAllNodesWithText("No matching recordings").fetchSemanticsNodes().isNotEmpty() }
         field.performTextReplacement("10 W charging")

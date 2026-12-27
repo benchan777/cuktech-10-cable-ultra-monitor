@@ -13,6 +13,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RecordingTest {
+    @Test fun unchangedDeviceNamesKeepTheirSyncRevision() {
+        val code = "04B4:F6E8"
+        fun revision() = m.prefs.getLong("usbRevision.$code", 0L)
+        m.nameProduct(code, m.alias(code))
+        assertEquals(0L, revision())
+        m.nameProduct(code, "Desk")
+        val saved = revision()
+        assertTrue(saved > 0)
+        m.nameProduct(code, "  Desk  ")
+        assertEquals(saved, revision())
+        m.nameProduct(code, "")
+        val reset = revision()
+        assertTrue(reset > saved)
+        m.nameProduct(code, "  ")
+        assertEquals(reset, revision())
+    }
+
     @Test fun persistentProductNames() {
         val code = "04B4:F6E8"
         val off = Port(0.0,0.0)
