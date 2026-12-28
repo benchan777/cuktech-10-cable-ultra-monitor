@@ -216,6 +216,40 @@ class RecordingSyncTest {
         assertFalse(app.recordingParts.containsKey(first.id))
     }
 
+    private fun linkedPair(): List<String> {
+        return listOf(0..3599,3599..3610).map { span ->
+            val r = Recording()
+            for (i in span) r.add(Row(i*1000L,i*1000L,Port(5.0,1.0),Port(0.0,0.0),null))
+            DataOutputStream(File(app.files,r.id+".bin").outputStream().buffered()).use { r.write(it) }
+            r.id
+        }
+    }
+
+    @Test fun retainNameAfterLocalDelete() {
+        val (first, second) = linkedPair()
+        app.orderedHistory(null)
+        app.renameRecording(first, "iniu 5k watch")
+        app.delete(setOf(first))
+        app.orderedHistory(null)
+        assertEquals("iniu 5k watch", app.partTitle(second, "2.86 W charging session"))
+        assertEquals("", app.recordingName(first))
+    }
+
+    @Test fun backgroundDeletePreservesTitleOnNewReplica() {
+        val (first, second) = linkedPair()
+        val lib = library()
+        app.renameRecording(first, "Watch")
+        lib.run(remote)
+        remote.data["$METADATA_DIR/cuktech-v1-$first.deleted"] = "Cuktech deletion v1 $first".toByteArray()
+        lib.run(remote)
+        assertFalse(File(app.files,"$first.bin").exists())
+        assertEquals("Watch",app.recordingName(second))
+        File(app.files,"$second.bin").delete()
+        app.renameRecording(second,"")
+        library("fresh").run(remote)
+        assertEquals("Watch",app.recordingName(second))
+    }
+
     @Test fun chronologicalOrderingAndOverview() {
         val first = record()
         val second = record()

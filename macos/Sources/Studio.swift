@@ -212,20 +212,30 @@ final class Studio: ObservableObject {
     merging = true
     let ledger=sync.enabled ? sync.ledger:nil
     io.async {
+      var removed = Set<UUID>()
       for id in ids {
         do {
           let key="delete."+id.uuidString.lowercased()
           ledger?.save(key,"pending")
           do {try self.store.delete(id)} catch { ledger?.save(key); throw error }
-          DispatchQueue.main.async {
-            self.recordingNames.set("",for:id)
-            self.history.removeAll { $0.id == id }
-          }
+          removed.insert(id)
         } catch {
           DispatchQueue.main.async { self.issue = error.localizedDescription }
         }
       }
-      DispatchQueue.main.async { self.merging=false; self.sync.changed() }
+      let deleted = removed
+      DispatchQueue.main.async {
+        let titles = SessionHeader.retainedTitles(self.history, removing:deleted,
+          aliases:self.radio?.names ?? [:], name:self.recordingNames.name)
+        for (id,title) in titles {
+          self.recordingNames.set(title,for:id)
+          ledger?.retainTitle(id.uuidString.lowercased())
+        }
+        for id in deleted { self.recordingNames.set("",for:id) }
+        self.history.removeAll { deleted.contains($0.id) }
+        self.merging=false
+        self.sync.changed()
+      }
     }
   }
   let previews = PreviewCache(directory:URL.cachesDirectory.appending(path:"Cuktech/RecordingPreviews"))

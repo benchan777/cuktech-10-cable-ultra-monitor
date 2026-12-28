@@ -171,7 +171,11 @@ internal class RecordingSync(
         }
     }
 
-    fun rename(id: String) {
+    // Give unseen explicit edits priority over automatic preservation.
+    fun retainTitle(id: String) = markTitle(id, 1L)
+    fun rename(id: String) = markTitle(id, now())
+
+    private fun markTitle(id: String, revision: Long) {
         val previous =
             ledger
                 .getString("name.$id", "")
@@ -181,7 +185,7 @@ internal class RecordingSync(
                 .toLongOrNull() ?: 0
         ledger
             .edit()
-            .putLong("dirty.$id", maxOf(now(), previous + 1, ledger.getLong("dirty.$id", 0) + 1))
+            .putLong("dirty.$id", maxOf(revision, previous + 1, ledger.getLong("dirty.$id", 0) + if (revision == 1L) 0 else 1))
             .apply()
     }
 
@@ -367,7 +371,18 @@ internal class RecordingSync(
         val candidates = candidates()
         val local = main { complete(candidates) }
         val time = clock()
-        for (id in (deletes + groups.keys + local).distinct()) {
+        // A background sync may run before the library has ever been opened.
+        val incoming = local.filterTo(hashSetOf()) {
+            it in archived || "$PREFIX$it.deleted" in groups[it].orEmpty() || it in deletes
+        }
+        val orders = if (incoming.isEmpty()) mutableMapOf() else
+            app.recordingOrders(app.history()).mapNotNull { (f, key) ->
+                key?.let { f.nameWithoutExtension to it }
+            }.toMap().toMutableMap()
+        // Receive deletions before reconciling titles. Publish local markers last.
+        val outgoing = deletes.toSet() - incoming
+        val normal = (groups.keys + local) - incoming - outgoing
+        for (id in incoming.toList() + normal + outgoing) {
             if (
                 id in archived &&
                     id !in groups &&
@@ -411,11 +426,21 @@ internal class RecordingSync(
                     ledger.edit().putLong("seen.$id", time).apply()
                 }
                 checkActive()
+                val chain = if (id in orders) RecordingOrder.parts(orders) else emptyMap()
                 main {
                     if (!locked(id)) {
                         if (file(id).exists() && !file(id).delete())
                             throw NasError("Could not remove a deleted recording from the phone.")
-                        app.prefs.edit().remove("recordingName.$id").apply()
+                        orders.remove(id)
+                        val editor = app.prefs.edit()
+                        for ((child, title) in app.retainedTitles(chain, setOf(id))) {
+                            if (locked(child)) continue
+                            val latest = groups[child]?.filter { it.endsWith(".name") }?.maxOrNull()
+                            if (latest != null && latest != ledger.getString("name.$child", null)) continue
+                            editor.putString("recordingName.$child", title)
+                            retainTitle(child)
+                        }
+                        editor.remove("recordingName.$id").apply()
                         ledger
                             .edit()
                             .putBoolean("delete.$id", false)

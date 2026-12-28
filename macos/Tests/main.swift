@@ -301,7 +301,14 @@ do {
   precondition(label(1) == "Part 2 · " + headers[0].displayTitle([:]))
   titles.set("iniu 5k watch",for:headers[0].id)
   precondition(label(1) == "Part 2 · iniu 5k watch")
+  func retained(_ removed:Set<UUID>) -> [UUID:String] {
+    SessionHeader.retainedTitles(headers,removing:removed,aliases:[:],name:titles.name)
+  }
+  precondition(retained([headers[0].id]) == [headers[1].id:"iniu 5k watch"])
+  precondition(retained([headers[0].id,headers[1].id]) == [headers[2].id:"iniu 5k watch"])
+  precondition(retained(Set(headers.map { $0.id })).isEmpty)
   titles.set("Custom",for:headers[1].id)
+  precondition(retained([headers[0].id]) == [headers[2].id:"iniu 5k watch"])
   titles.set("Updated",for:headers[0].id)
   precondition(label(1) == "Part 2 · Custom" && label(2) == "Part 3 · Updated")
   titles.set("",for:headers[1].id)

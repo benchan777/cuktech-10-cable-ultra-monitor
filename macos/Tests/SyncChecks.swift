@@ -244,6 +244,30 @@ final class FolderMock: SyncFolder {
       precondition(folder.writes == 2)
       print("PASS • shared Android USB alias fixture, integrity, reset and offline conflict after cleanup")
     }
+    do {
+      let folder = FolderMock(), local = LocalMock(), fresh = LocalMock()
+      let ledger = SyncLedger("retained",prefs:prefs)
+      var first = Session(), next = Session()
+      first.isLive = true
+      next.isLive = true
+      let port = Port(volts:5,amps:1)
+      for i in 0...3610 {
+        let row = Sample(time:Date(timeIntervalSince1970:1700000000+Double(i)),one:port,two:port,elapsed:Double(i))
+        if i < 3600 { first.add(row) }
+        if i >= 3599 { next.add(row) }
+      }
+      try await local.install(first)
+      try await local.install(next)
+      local.setTitle("iniu 5k watch",first.id)
+      try await ledger.run(folder,local)
+      let id = first.id.uuidString.lowercased()
+      folder.files["cuktech-v1-"+id+".deleted"] = Data("Cuktech deletion v1 \(id)".utf8)
+      try await ledger.run(folder,local)
+      precondition(local.title(next.id) == "iniu 5k watch" && local.items[first.id] == nil)
+      try await SyncLedger("fresh",prefs:prefs).run(folder,fresh)
+      precondition(fresh.title(next.id) == "iniu 5k watch" && fresh.items.count == 1)
+      print("PASS • verified remote deletion retains inherited name on a fresh replica")
+    }
     let x = SyncLedger("a", prefs: prefs)
     let y = SyncLedger("b", prefs: prefs)
     do {

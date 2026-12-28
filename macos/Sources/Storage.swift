@@ -129,6 +129,31 @@ struct SessionHeader: Codable, Identifiable {
     }
   }
 
+  // Save only the new head of a detached run, so subsequent renames still flow.
+  // If that head has a different override, preserve the other inherited titles too.
+  static func retainedTitles(_ headers:[Self], removing:Set<UUID>, aliases:[String:String],
+                             name:(UUID)->String?) -> [UUID:String] {
+    let chains = Dictionary(grouping:parts(headers), by:{ $0.value.first.id })
+    var result = [UUID:String]()
+    for (root, chain) in chains {
+      guard chain.contains(where:{ removing.contains($0.key) }) else { continue }
+      var detached = false, needsHead = false
+      for (id,part) in chain.sorted(by:{ $0.value.number < $1.value.number }) {
+        if removing.contains(id) { detached = true; needsHead = true; continue }
+        guard detached else { continue }
+        let title = name(root) ?? part.first.displayTitle(aliases)
+        if let custom = name(id), !custom.isEmpty {
+          if needsHead { detached = custom != title }
+        } else {
+          result[id] = title
+          if needsHead { detached = false }
+        }
+        needsHead = false
+      }
+    }
+    return result
+  }
+
   static func parts(_ headers:[Self]) -> [UUID:Part] {
     let originals = headers.filter { $0.isLive == true && $0.merged != true && $0.trimmedCopy != true }
     let starts = Dictionary(grouping: originals.compactMap { entry in

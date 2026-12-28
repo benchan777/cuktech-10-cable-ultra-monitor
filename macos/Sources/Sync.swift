@@ -173,6 +173,11 @@ struct SyncLedger {
       }.filter(validID))
   }
   func deleted(_ id: String) -> Bool { !value("delete." + id).isEmpty }
+  // An unseen manual edit on another client must outrank this automatic fallback.
+  func retainTitle(_ id:String) {
+    let previous = Int64(value("name." + id).dropFirst(prefix.count + 37).prefix(15)) ?? 0
+    save("dirty." + id,String(max(previous + 1,number("dirty." + id))))
+  }
   func renamed(_ id: String) {
     let previous = Int64(value("name." + id).dropFirst(prefix.count + 37).prefix(15)) ?? 0
     save(
@@ -207,7 +212,12 @@ struct SyncLedger {
     let headers = Dictionary(
       uniqueKeysWithValues: local.history.map { ($0.id.uuidString.lowercased(), $0) })
     // A no-op comparison must not redraw every visible badge for each file.
-    for (index,id) in Set(headers.keys).union(groups.keys).union(ids("delete.")).enumerated() {
+    let all = Set(headers.keys).union(groups.keys).union(ids("delete."))
+    // Receive verified deletions before resolving names. Publish local deletions last.
+    let incoming = all.filter { headers[$0] != nil && (archived.contains($0) || names.contains(prefix + $0 + ".deleted")) }
+    let outgoing = all.subtracting(incoming).filter { deleted($0) }
+    let order = Array(incoming) + Array(all.subtracting(incoming).subtracting(outgoing)) + Array(outgoing)
+    for (index,id) in order.enumerated() {
       if index > 0 && index.isMultiple(of:32) { await Task.yield() }
       try Task.checkCancellation()
       guard let uuid = UUID(uuidString: id) else { continue }
@@ -238,7 +248,20 @@ struct SyncLedger {
           save("seen." + id, String(now))
         }
         if local.locked(uuid) { continue }
-        if headers[id] != nil { try await local.erase(uuid); report.deleted(uuid) }
+        if headers[id] != nil {
+          let retained = SessionHeader.retainedTitles(local.history, removing:[uuid],
+            aliases:prefs.dictionary(forKey:"usbNames") as? [String:String] ?? [:],
+            name:{ local.title($0).isEmpty ? nil : local.title($0) })
+          try await local.erase(uuid)
+          report.deleted(uuid)
+          for (child,text) in retained where !local.locked(child) && local.title(child).isEmpty {
+            let key = child.uuidString.lowercased()
+            let latest = groups[key]?.filter { $0.hasSuffix(".name") }.max()
+            if let latest, latest != value("name." + key) { continue }
+            local.setTitle(text, child)
+            retainTitle(key)
+          }
+        }
         save("delete." + id, "sent")
         for key in ["name.", "dirty.", "key.", "revision."] { save(key + id) }
         for n in files where n != tomb {

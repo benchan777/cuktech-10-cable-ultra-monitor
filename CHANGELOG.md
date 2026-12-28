@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.55
+
+- Keep inherited recording names when an earlier part is deleted locally or through Synology. Individual custom titles still take priority.
+
 ## 0.26.54
 
 - Later parts of a long session use the first part’s name in Recordings, search and graph titles. Individual titles still take priority. Existing and synced recordings update automatically.

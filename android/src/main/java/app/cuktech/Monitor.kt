@@ -306,10 +306,7 @@ class Monitor : Application() {
     internal var lastIndex = emptyMap<String, LibrarySummary>()
     @Volatile internal var lastHistory: List<File> = emptyList()
         private set
-    fun orderedHistory(active: String?): List<File> {
-        val files = history()
-        previews.pruneOnce(files)
-        val keys = synchronized(ordering) {
+    internal fun recordingOrders(files: List<File>) = synchronized(ordering) {
             ordering.keys.retainAll(files.map { it.nameWithoutExtension }.toSet())
             files.associateWith { file ->
                 val id = file.nameWithoutExtension
@@ -325,6 +322,11 @@ class Monitor : Application() {
                 }.getOrNull()
             }
         }
+
+    fun orderedHistory(active: String?): List<File> {
+        val files = history()
+        previews.pruneOnce(files)
+        val keys = recordingOrders(files)
         recordingParts = RecordingOrder.parts(keys.mapNotNull { (file, key) ->
             key?.let { file.nameWithoutExtension to it }
         }.toMap())
@@ -338,8 +340,33 @@ class Monitor : Application() {
             DataInputStream(it).use { src -> Recording.read(f.nameWithoutExtension, src) }
         }
 
+    // Promote the new head only, unless its own override would change later titles.
+    internal fun retainedTitles(chain: Map<String, RecordingPart>, removed: Set<String>): Map<String,String> {
+        val result = mutableMapOf<String,String>()
+        for ((root, entries) in chain.entries.groupBy { it.value.firstId }) {
+            if (entries.none { it.key in removed }) continue
+            var detached = false
+            var needsHead = false
+            for ((id, part) in entries.sortedBy { it.value.number }) {
+                if (id in removed) {
+                    detached = true
+                    needsHead = true
+                    continue
+                }
+                if (!detached) continue
+                val original = recordingName(root).trim().ifBlank { part.firstTitle.automatic(::alias) }
+                val custom = recordingName(id).trim()
+                if (custom.isEmpty()) result[id] = original
+                if (needsHead) detached = custom.isNotEmpty() && custom != original
+                needsHead = false
+            }
+        }
+        return result
+    }
+
     fun delete(selected: Set<String>) {
         if (merging) return
+        val removed = mutableSetOf<String>()
         val failures =
             history()
                 .filter {
@@ -351,10 +378,17 @@ class Monitor : Application() {
                     if (!(sync.library?.deleteLocal(file.nameWithoutExtension) ?: file.delete()))
                         true
                     else {
-                        prefs.edit().remove("recordingName.${file.nameWithoutExtension}").apply()
+                        removed.add(file.nameWithoutExtension)
                         false
                     }
                 }
+        val editor = prefs.edit()
+        for ((id, title) in retainedTitles(recordingParts, removed)) {
+            editor.putString("recordingName.$id", title)
+            sync.library?.retainTitle(id)
+        }
+        removed.forEach { editor.remove("recordingName.$it") }
+        editor.apply()
         historyVersion++
         sync.changed()
         record(
