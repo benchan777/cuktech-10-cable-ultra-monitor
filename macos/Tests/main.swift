@@ -288,6 +288,9 @@ do {
   history.append(segment)
   let decoded = try JSONDecoder().decode([Session].self,from:JSONEncoder().encode(history))
   let headers = decoded.map { SessionHeader($0,bytes:0) }
+  precondition(SessionHeader.gapNumbers(headers,removing:[headers[1].id]) == [headers[0].id:1,headers[2].id:3])
+  precondition(SessionHeader.gapNumbers(headers,removing:[headers[0].id]).isEmpty)
+  precondition(SessionHeader.gapNumbers(headers,removing:[headers[2].id]).isEmpty)
   let chain = SessionHeader.parts(headers.reversed())
   let numbers = chain.mapValues { $0.number }
   let suite = "part-titles-" + UUID().uuidString

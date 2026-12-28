@@ -16,6 +16,12 @@ extension Studio: LocalLibrary {
     return Set(history.filter { protected.contains($0.id) && $0.count == 3600 && $0.id != radio?.activeArchive }.map(\.id))
   }
   func locked(_ id: UUID) -> Bool { merging || protectedIDs.contains(id) }
+  func savedPart(_ id: UUID) -> Int { recordingNames.savedPart(id) }
+  func savePart(_ number:Int, _ id:UUID) {
+    objectWillChange.send()
+    libraryResults.invalidate()
+    recordingNames.savePart(number,for:id)
+  }
   func title(_ id: UUID) -> String { recordingNames.name(id) ?? "" }
   func setTitle(_ text: String, _ id: UUID) {
     objectWillChange.send()

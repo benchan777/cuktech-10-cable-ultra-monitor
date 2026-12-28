@@ -23,6 +23,9 @@ final class FolderMock: SyncFolder {
   var history = [SessionHeader]()
   var items = [UUID: Session]()
   var titles = [UUID: String]()
+  var ordinals = [UUID:Int]()
+  func savedPart(_ id:UUID) -> Int { ordinals[id] ?? 0 }
+  func savePart(_ number:Int, _ id:UUID) { ordinals[id] = number }
   var active = false
   func locked(_ id: UUID) -> Bool { active }
   func load(_ id: UUID) async throws -> Session { items[id]! }
@@ -267,6 +270,33 @@ final class FolderMock: SyncFolder {
       try await SyncLedger("fresh",prefs:prefs).run(folder,fresh)
       precondition(fresh.title(next.id) == "iniu 5k watch" && fresh.items.count == 1)
       print("PASS • verified remote deletion retains inherited name on a fresh replica")
+    }
+    do {
+      let folder = FolderMock(), local = LocalMock(), fresh = LocalMock()
+      let ledger = SyncLedger("gap",prefs:prefs)
+      let port = Port(volts:5,amps:1)
+      var ids = [UUID]()
+      for range in [0...3599,3599...7198,7198...7220] {
+        var part = Session()
+        part.isLive = true
+        for i in range {
+          part.add(Sample(time:Date(timeIntervalSince1970:1700000000+Double(i)),one:port,two:port,elapsed:Double(i)))
+        }
+        try await local.install(part)
+        ids.append(part.id)
+      }
+      local.setTitle("Watch",ids[0])
+      try await ledger.run(folder,local)
+      let id = ids[1].uuidString.lowercased()
+      folder.files["cuktech-v1-"+id+".deleted"] = Data("Cuktech deletion v1 \(id)".utf8)
+      try await ledger.run(folder,local)
+      precondition(local.ordinals[ids[0]] == 1 && local.ordinals[ids[2]] == 3)
+      precondition(folder.files.keys.filter { $0.hasSuffix(".part") }.count == 2)
+      let writes = folder.writes
+      try await SyncLedger("gapFresh",prefs:prefs).run(folder,fresh)
+      precondition(fresh.ordinals == [ids[0]:1,ids[2]:3] && fresh.title(ids[2]) == "Watch")
+      precondition(fresh.items.count == 2 && folder.writes == writes)
+      print("PASS • gap ordinals survive verified deletion and fresh sync")
     }
     let x = SyncLedger("a", prefs: prefs)
     let y = SyncLedger("b", prefs: prefs)

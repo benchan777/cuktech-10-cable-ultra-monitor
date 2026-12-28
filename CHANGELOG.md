@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.56
+
+- Keep original part numbers when an intermediate recording is deleted. Synology shares the surviving numbers with Android 0.33.22 and later.
+
 ## 0.26.55
 
 - Keep inherited recording names when an earlier part is deleted locally or through Synology. Individual custom titles still take priority.

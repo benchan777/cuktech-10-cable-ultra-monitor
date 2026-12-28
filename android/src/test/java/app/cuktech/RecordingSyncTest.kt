@@ -216,13 +216,48 @@ class RecordingSyncTest {
         assertFalse(app.recordingParts.containsKey(first.id))
     }
 
-    private fun linkedPair(): List<String> {
-        return listOf(0..3599,3599..3610).map { span ->
+    private fun linkedPair(three: Boolean = false): List<String> {
+        val spans = if (three) listOf(0..3599,3599..7198,7198..7210) else listOf(0..3599,3599..3610)
+        return spans.map { span ->
             val r = Recording()
             for (i in span) r.add(Row(i*1000L,i*1000L,Port(5.0,1.0),Port(0.0,0.0),null))
             DataOutputStream(File(app.files,r.id+".bin").outputStream().buffered()).use { r.write(it) }
             r.id
         }
+    }
+
+    @Test fun middleDeletionKeepsNumbersAcrossFreshSync() {
+        val (first, middle, last) = linkedPair(true)
+        app.orderedHistory(null)
+        app.renameRecording(first, "Watch")
+        app.delete(setOf(middle))
+        app.orderedHistory(null)
+        assertEquals("Part 1 · Watch", app.partTitle(first,"Phone"))
+        assertEquals("Part 3 · Watch", app.partTitle(last,"Phone"))
+        app.renameRecording(last, "Tail")
+        library().run(remote)
+        assertEquals(2, remote.names().count { it.endsWith(".part") })
+        for (id in listOf(first,last)) {
+            File(app.files,"$id.bin").delete()
+            app.prefs.edit().remove("recordingPart.$id").remove("recordingName.$id").apply()
+        }
+        val writes = remote.writes
+        library("fresh").run(remote)
+        app.orderedHistory(null)
+        assertEquals("Part 1 · Watch", app.partTitle(first,"Phone"))
+        assertEquals("Part 3 · Tail", app.partTitle(last,"Phone"))
+        assertEquals(writes,remote.writes)
+    }
+
+    @Test fun remoteMiddleDeletionWithoutOpeningRecordings() {
+        val (first,middle,last) = linkedPair(true)
+        val lib = library()
+        lib.run(remote)
+        remote.data["$METADATA_DIR/cuktech-v1-$middle.deleted"] = "Cuktech deletion v1 $middle".toByteArray()
+        lib.run(remote)
+        assertEquals(1,app.savedPart(first))
+        assertEquals(3,app.savedPart(last))
+        assertEquals(2,remote.names().count { it.endsWith(".part") })
     }
 
     @Test fun retainNameAfterLocalDelete() {

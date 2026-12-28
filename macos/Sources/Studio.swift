@@ -33,7 +33,12 @@ final class Studio: ObservableObject {
     part(id)?.inherited(recordingNames,aliases:radio?.names ?? [:])
   }
   func partTitle(_ id:UUID, _ title:String) -> String {
-    part(id)?.title(id,recordingNames,aliases:radio?.names ?? [:],fallback:title) ?? title
+    let saved = recordingNames.savedPart(id)
+    if saved > 0 {
+      let base = recordingNames.name(id) ?? inheritedTitle(id) ?? title
+      return "Part \(saved) · " + base
+    }
+    return part(id)?.title(id,recordingNames,aliases:radio?.names ?? [:],fallback:title) ?? title
   }
   private var historyOrder:(UUID,[SessionHeader])?
   private var historyIDs:Set<UUID>?
@@ -231,7 +236,13 @@ final class Studio: ObservableObject {
           self.recordingNames.set(title,for:id)
           ledger?.retainTitle(id.uuidString.lowercased())
         }
-        for id in deleted { self.recordingNames.set("",for:id) }
+        for (id,number) in SessionHeader.gapNumbers(self.history,removing:deleted) {
+          self.recordingNames.savePart(number,for:id)
+        }
+        for id in deleted {
+          self.recordingNames.set("",for:id)
+          self.recordingNames.savePart(0,for:id)
+        }
         self.history.removeAll { deleted.contains($0.id) }
         self.merging=false
         self.sync.changed()

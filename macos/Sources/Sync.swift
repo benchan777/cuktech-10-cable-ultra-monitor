@@ -6,7 +6,7 @@ import Foundation
 
 let metadata = "Cuktech Metadata"
 func helper(_ s: String) -> Bool {
-  s == revisionName || USBName.code(s) != nil || s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name")
+  s == revisionName || USBName.code(s) != nil || s.hasSuffix(".deleted") || s.hasSuffix(".idx") || s.hasSuffix(".name") || s.hasSuffix(".part")
 }
 private let prefix = "cuktech-v1-"
 private let indexPrefix = "cuktech-deletions-v1-"
@@ -20,7 +20,7 @@ private func recordingID(_ name: String) -> String? {
   guard validID(id) else { return nil }
   let suffix = String(name.dropFirst(prefix.count + 36))
   return suffix.range(
-    of: "^(?:[.]deleted|-(?:[0-9]{15}-[0-9a-f]{64}[.]name|[0-9a-f]{64}[.]bin))$",
+    of: "^(?:[.]deleted|-(?:[0-9]{15}-[0-9a-f]{64}[.]name|[0-9a-f]{64}[.](?:bin|part)))$",
     options: .regularExpression) != nil ? id : nil
 }
 func legacyHelper(_ name: String) -> Bool {
@@ -126,6 +126,8 @@ extension SyncFolder {
   func load(_ id: UUID) async throws -> Session
   func install(_ s: Session) async throws
   func erase(_ id: UUID) async throws
+  func savedPart(_ id: UUID) -> Int
+  func savePart(_ number:Int, _ id:UUID)
   func title(_ id: UUID) -> String
   func setTitle(_ text: String, _ id: UUID)
 }
@@ -197,6 +199,7 @@ struct SyncLedger {
   func pending(_ header:SessionHeader) -> Bool {
     let id = header.id.uuidString.lowercased()
     return value("revision." + id) != header.revision.uuidString || number("dirty." + id) > 0
+      || RecordingNames(defaults:prefs).savedPart(header.id) > number("part." + id)
   }
   @MainActor func run(
     _ remote: SyncFolder, _ local: LocalLibrary, now: Int64 = Int64(Date().timeIntervalSince1970),
@@ -249,10 +252,13 @@ struct SyncLedger {
         }
         if local.locked(uuid) { continue }
         if headers[id] != nil {
+          let numbers = SessionHeader.gapNumbers(local.history,removing:[uuid])
           let retained = SessionHeader.retainedTitles(local.history, removing:[uuid],
             aliases:prefs.dictionary(forKey:"usbNames") as? [String:String] ?? [:],
             name:{ local.title($0).isEmpty ? nil : local.title($0) })
           try await local.erase(uuid)
+          local.savePart(0,uuid)
+          for (child,number) in numbers { local.savePart(number,child) }
           report.deleted(uuid)
           for (child,text) in retained where !local.locked(child) && local.title(child).isEmpty {
             let key = child.uuidString.lowercased()
@@ -263,7 +269,7 @@ struct SyncLedger {
           }
         }
         save("delete." + id, "sent")
-        for key in ["name.", "dirty.", "key.", "revision."] { save(key + id) }
+        for key in ["name.", "dirty.", "key.", "revision.", "part."] { save(key + id) }
         for n in files where n != tomb {
           _ = try await remote.verified(n)
           try await remote.remove(n)
@@ -314,6 +320,26 @@ struct SyncLedger {
         continue
       }
       if uploadOnly || deleted(id) || local.locked(uuid) { continue }
+      // Sidecars carry only the recording ID and original ordinal. Never
+      // interpret a part marker as a recording, a title or a deletion.
+      var ordinal = local.savedPart(uuid)
+      let partFiles = files.filter { $0.hasSuffix(".part") }
+      let partPrefix = "part:" + id + ":"
+      for file in partFiles {
+        if ordinal > 0 && file == base + "-" + Data((partPrefix + String(ordinal)).utf8).fingerprint + ".part" { continue }
+        let body = try await remote.verified(file)
+        guard body.count <= 64, let text = String(data:body,encoding:.utf8),
+              let n = Int(text.dropFirst(partPrefix.count)), (1...2147483647).contains(n),
+              text == partPrefix + String(n) else { throw SyncFailure("Invalid recording part number.") }
+        ordinal = max(ordinal,n)
+      }
+      if ordinal > 0 && !local.locked(uuid) && !deleted(id) {
+        if ordinal > local.savedPart(uuid) { local.savePart(ordinal,uuid) }
+        let body = Data((partPrefix + String(ordinal)).utf8)
+        let file = base + "-" + body.fingerprint + ".part"
+        if !partFiles.contains(file) { try await remote.publish(file,body) }
+        if number("part." + id) != ordinal { save("part." + id,String(ordinal)) }
+      }
       let latest = files.lazy.filter { $0.hasSuffix(".name") }.max()
       let text = local.title(uuid)
       if latest == nil && !text.isEmpty && number("dirty." + id) == 0 { renamed(id) }

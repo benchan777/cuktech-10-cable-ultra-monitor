@@ -9,6 +9,14 @@ struct RecordingNames {
     return value == original ? nil : value
   }
   let defaults:UserDefaults
+  func savedPart(_ id:UUID) -> Int {
+    defaults.integer(forKey:"recordingPart." + id.uuidString)
+  }
+  func savePart(_ number:Int, for id:UUID) {
+    let key = "recordingPart." + id.uuidString
+    if number == 0 { defaults.removeObject(forKey:key) }
+    else if number > savedPart(id) { defaults.set(number,forKey:key) }
+  }
   func name(_ id:UUID) -> String? {
     defaults.string(forKey:"recordingName." + id.uuidString)
   }
@@ -127,6 +135,20 @@ struct SessionHeader: Codable, Identifiable {
       let base = titles.name(id) ?? inherited(titles,aliases:aliases) ?? fallback
       return "Part \(number) · " + base
     }
+  }
+
+  // Only a gap between survivors needs durable numbering. Deleting the first
+  // or last part alone keeps the existing standalone/renumbering behavior.
+  static func gapNumbers(_ headers:[Self], removing:Set<UUID>) -> [UUID:Int] {
+    var result = [UUID:Int]()
+    for chain in Dictionary(grouping:parts(headers), by:{ $0.value.first.id }).values {
+      let kept = chain.filter { !removing.contains($0.key) }
+      guard kept.count > 1, kept.count < chain.count else { continue }
+      let numbers = kept.map { $0.value.number }
+      guard numbers.max()! - numbers.min()! + 1 > kept.count else { continue }
+      for (id,part) in kept { result[id] = part.number }
+    }
+    return result
   }
 
   // Save only the new head of a detached run, so subsequent renames still flow.

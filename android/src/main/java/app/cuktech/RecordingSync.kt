@@ -55,7 +55,7 @@ private val indexName = Regex("cuktech-deletions-v1-[0-9a-f]{64}[.]idx")
 private const val PREFIX = "cuktech-v1-"
 private const val UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 private val managed =
-    Regex("$PREFIX($UUID_PATTERN)(?:-[0-9a-f]{64}[.]bin|-[0-9]{15}-[0-9a-f]{64}[.]name|[.]deleted)")
+    Regex("$PREFIX($UUID_PATTERN)(?:-[0-9a-f]{64}[.](?:bin|part)|-[0-9]{15}-[0-9a-f]{64}[.]name|[.]deleted)")
 
 private fun String.hashPart() = substringAfterLast('-').substringBefore('.')
 
@@ -101,7 +101,8 @@ internal class RecordingSync(
 
     private fun sealed(id: String) = id in app.sealedSegments && id != app.segment.id && !app.merging
 
-    fun pending(id: String) = !ledger.contains("data.$id") || ledger.contains("dirty.$id")
+    fun pending(id: String) = !ledger.contains("data.$id") || ledger.contains("dirty.$id") ||
+        app.savedPart(id) > ledger.getInt("part.$id", 0)
 
     // Use the last verified data file even while a title change is pending.
     fun syncedFilename(id: String): String? {
@@ -352,6 +353,33 @@ internal class RecordingSync(
         return report
     }
 
+    private fun syncPart(remote: SyncFolder, id: String, names: List<String>) {
+        val files = names.filter { it.endsWith(".part") }
+        val original = app.savedPart(id)
+        if (original == 0 && files.isEmpty()) return
+        val prefix = "part:$id:"
+        fun body(n: Int) = "$prefix$n".toByteArray()
+        fun filename(n: Int) = "$PREFIX$id-${body(n).digest()}.part"
+        var number = original
+        for (file in files) {
+            if (number > 0 && file == filename(number)) continue
+            val bytes = remote.checked(file)
+            verify(bytes.size <= 64)
+            val n = bytes.decodeToString().removePrefix(prefix).toIntOrNull() ?: 0
+            verify(n > 0 && bytes.contentEquals(body(n)))
+            number = maxOf(number, n)
+        }
+        if (deleted(id)) return
+        if (number > original) main {
+            if (!locked(id) && !deleted(id) && file(id).exists()) {
+                app.prefs.edit().putInt("recordingPart.$id", number).apply()
+                app.changed()
+            }
+        }
+        if (filename(number) !in files) remote.publish(filename(number), body(number))
+        if (ledger.getInt("part.$id", 0) != number) ledger.edit().putInt("part.$id", number).apply()
+    }
+
     fun run(store: SyncFolder, deferCompaction: Boolean = false, progress: (String?) -> Unit = {}, checkActive: () -> Unit = {}) {
         val remote = LibraryFolder(store)
         val snapshot = remote.names()
@@ -440,11 +468,13 @@ internal class RecordingSync(
                             editor.putString("recordingName.$child", title)
                             retainTitle(child)
                         }
+                        app.preserveGapNumbers(chain, setOf(id), editor)
                         editor.remove("recordingName.$id").apply()
                         ledger
                             .edit()
                             .putBoolean("delete.$id", false)
                             .remove("data.$id")
+                            .remove("part.$id")
                             .remove("dirty.$id")
                             .remove("name.$id")
                             .apply()
@@ -508,6 +538,7 @@ internal class RecordingSync(
             } else continue
             if (deleted(id) || uploadOnly) continue
             checkActive()
+            syncPart(remote, id, names)
             val title = names.filter { it.endsWith(".name") }.maxOrNull()
             val known = ledger.getString("name.$id", null)
             val (text, dirty) = main { app.recordingName(id) to ledger.getLong("dirty.$id", 0) }

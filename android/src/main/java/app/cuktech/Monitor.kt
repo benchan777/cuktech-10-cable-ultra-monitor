@@ -300,7 +300,8 @@ class Monitor : Application() {
 
     internal fun partTitle(id: String, fallback: String): String {
         val title = recordingName(id).trim().ifBlank { inheritedTitle(id) ?: fallback }
-        return recordingParts[id]?.let { "Part ${it.number} · $title" } ?: title
+        val number = savedPart(id).takeIf { it > 0 } ?: recordingParts[id]?.number
+        return if (number == null) title else "Part $number · $title"
     }
 
     internal var lastIndex = emptyMap<String, LibrarySummary>()
@@ -339,6 +340,23 @@ class Monitor : Application() {
         AtomicFile(f).openRead().buffered().let {
             DataInputStream(it).use { src -> Recording.read(f.nameWithoutExtension, src) }
         }
+
+    internal fun savedPart(id: String) = prefs.getInt("recordingPart.$id", 0)
+
+    // Keep the original ordinals only if there are survivors on both sides.
+    internal fun preserveGapNumbers(chain: Map<String, RecordingPart>, removed: Set<String>,
+                                    editor: android.content.SharedPreferences.Editor) {
+        for (entries in chain.entries.groupBy { it.value.firstId }.values) {
+            val kept = entries.filter { it.key !in removed }
+            if (kept.size < 2 || kept.size == entries.size) continue
+            val numbers = kept.map { it.value.number }
+            if (numbers.max() - numbers.min() + 1 <= kept.size) continue
+            for ((id, part) in kept) {
+                if (part.number > savedPart(id)) editor.putInt("recordingPart.$id", part.number)
+            }
+        }
+        removed.forEach { editor.remove("recordingPart.$it") }
+    }
 
     // Promote the new head only, unless its own override would change later titles.
     internal fun retainedTitles(chain: Map<String, RecordingPart>, removed: Set<String>): Map<String,String> {
@@ -387,6 +405,7 @@ class Monitor : Application() {
             editor.putString("recordingName.$id", title)
             sync.library?.retainTitle(id)
         }
+        preserveGapNumbers(recordingParts, removed, editor)
         removed.forEach { editor.remove("recordingName.$it") }
         editor.apply()
         historyVersion++
@@ -643,7 +662,7 @@ class Monitor : Application() {
     var libraryMetadataVersion by mutableIntStateOf(0)
         private set
     private val libraryListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key.startsWith("recordingName.") || key.startsWith("favorite.") || key.startsWith("alias."))
+        if (key == null || key.startsWith("recordingName.") || key.startsWith("recordingPart.") || key.startsWith("favorite.") || key.startsWith("alias."))
             libraryMetadataVersion++
     }
 
