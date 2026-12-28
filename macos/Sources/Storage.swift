@@ -112,21 +112,38 @@ struct SessionHeader: Codable, Identifiable {
     }
   }
 
-  static func partNumbers(_ headers:[Self]) -> [UUID:Int] {
+  struct Part {
+    let number: Int
+    let first: SessionHeader
+
+    // Resolve dynamically so a rename, reset or synced edit never creates a
+    // separate title revision for each continuation.
+    func inherited(_ titles:RecordingNames, aliases:[String:String]) -> String? {
+      guard number > 1 else { return nil }
+      return titles.name(first.id) ?? first.displayTitle(aliases)
+    }
+
+    func title(_ id:UUID, _ titles:RecordingNames, aliases:[String:String], fallback:String) -> String {
+      let base = titles.name(id) ?? inherited(titles,aliases:aliases) ?? fallback
+      return "Part \(number) · " + base
+    }
+  }
+
+  static func parts(_ headers:[Self]) -> [UUID:Part] {
     let originals = headers.filter { $0.isLive == true && $0.merged != true && $0.trimmedCopy != true }
     let starts = Dictionary(grouping: originals.compactMap { entry in
       entry.preview.first.map { (Boundary($0), entry.id) }
     }, by: { $0.0 })
     let full = originals.filter { $0.count == 3600 }
     let ends = Dictionary(grouping: full.compactMap { $0.preview.last.map(Boundary.init) }, by: { $0 })
-    var result = [UUID:Int]()
+    var result = [UUID:Part]()
     for entry in full.sorted(by: { Self.before($1, $0) }) {
       guard let last = entry.preview.last, let start = entry.start, last.time > start else { continue }
       let end = Boundary(last)
       guard ends[end]?.count == 1, let matches = starts[end], matches.count == 1 else { continue }
-      let number = result[entry.id] ?? 1
-      result[entry.id] = number
-      result[matches[0].1] = number + 1
+      let part = result[entry.id] ?? Part(number:1,first:entry)
+      result[entry.id] = part
+      result[matches[0].1] = Part(number:part.number + 1,first:part.first)
     }
     return result
   }

@@ -264,8 +264,8 @@ class Monitor : Application() {
     fun recordingName(id: String) = text("recordingName.$id")
 
     internal fun graphTitle(recording: Recording): String {
-        val name = recordingName(recording.id).trim().ifEmpty { recording.titleInfo().automatic(::alias) }
-        return recording.rows.firstOrNull()?.let { recordingTimeLabel(it.time) + " · " + partTitle(recording.id, name) } ?: partTitle(recording.id, name)
+        val name = partTitle(recording.id, recording.titleInfo().automatic(::alias))
+        return recording.rows.firstOrNull()?.let { recordingTimeLabel(it.time) + " · " + name } ?: name
     }
 
     fun renameRecording(id: String, draft: String, automatic: String? = null) {
@@ -287,11 +287,21 @@ class Monitor : Application() {
 
     private data class CachedOrder(val bytes: Long, val modified: Long, val order: RecordingOrder)
     private val ordering = mutableMapOf<String, CachedOrder>()
-    internal var partNumbers by mutableStateOf(emptyMap<String, Int>())
+    internal var recordingParts by mutableStateOf(emptyMap<String, RecordingPart>())
         private set
 
-    internal fun partTitle(id: String, title: String) =
-        partNumbers[id]?.let { "Part $it · $title" } ?: title
+    // Read current preferences at display time. Inherited titles must never be
+    // written as overrides or synced separately from the first recording.
+    internal fun inheritedTitle(id: String): String? {
+        val part = recordingParts[id] ?: return null
+        if (part.number == 1) return null
+        return recordingName(part.firstId).trim().ifBlank { part.firstTitle.automatic(::alias) }
+    }
+
+    internal fun partTitle(id: String, fallback: String): String {
+        val title = recordingName(id).trim().ifBlank { inheritedTitle(id) ?: fallback }
+        return recordingParts[id]?.let { "Part ${it.number} · $title" } ?: title
+    }
 
     internal var lastIndex = emptyMap<String, LibrarySummary>()
     @Volatile internal var lastHistory: List<File> = emptyList()
@@ -315,7 +325,7 @@ class Monitor : Application() {
                 }.getOrNull()
             }
         }
-        partNumbers = RecordingOrder.parts(keys.mapNotNull { (file, key) ->
+        recordingParts = RecordingOrder.parts(keys.mapNotNull { (file, key) ->
             key?.let { file.nameWithoutExtension to it }
         }.toMap())
         return files.sortedWith(compareByDescending<File> { it.nameWithoutExtension == active }

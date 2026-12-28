@@ -24,11 +24,16 @@ final class Studio: ObservableObject {
   @Published var history = [SessionHeader]() {
     didSet { historyOrder = nil; historyIDs = nil; historyParts = nil; libraryResults.invalidate() }
   }
-  private var historyParts:[UUID:Int]?
+  private var historyParts:[UUID:SessionHeader.Part]?
+  private func part(_ id:UUID) -> SessionHeader.Part? {
+    if historyParts == nil { historyParts = SessionHeader.parts(history) }
+    return historyParts?[id]
+  }
+  func inheritedTitle(_ id:UUID) -> String? {
+    part(id)?.inherited(recordingNames,aliases:radio?.names ?? [:])
+  }
   func partTitle(_ id:UUID, _ title:String) -> String {
-    if historyParts == nil { historyParts = SessionHeader.partNumbers(history) }
-    guard let number = historyParts?[id] else { return title }
-    return "Part \(number) · " + title
+    part(id)?.title(id,recordingNames,aliases:radio?.names ?? [:],fallback:title) ?? title
   }
   private var historyOrder:(UUID,[SessionHeader])?
   private var historyIDs:Set<UUID>?

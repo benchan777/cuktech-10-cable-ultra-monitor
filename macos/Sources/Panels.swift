@@ -147,13 +147,13 @@ struct SessionsPanel<Notices: View>: View {
     guard let edit = editor else { return }
     editor = nil
     guard studio.recordingIDs.contains(edit.id), let name = edit.change else { return }
-    let automatic = studio.history.first { $0.id == edit.id }?.displayTitle(radio.names,current:radio.currentRecording)
+    let automatic = studio.inheritedTitle(edit.id) ?? studio.history.first { $0.id == edit.id }?.displayTitle(radio.names,current:radio.currentRecording)
     studio.renameRecording(edit.id,to:name == automatic ? "" : name)
   }
   private func beginRename(_ entry:SessionHeader) {
     guard editor?.id != entry.id, !studio.merging else { return }
     finishRename()
-    let title = studio.recordingNames.name(entry.id) ?? entry.displayTitle(radio.names,current:radio.currentRecording)
+    let title = studio.recordingNames.name(entry.id) ?? studio.inheritedTitle(entry.id) ?? entry.displayTitle(radio.names,current:radio.currentRecording)
     editor = RecordingEditor(entry.id,title)
   }
   @State private var mergeIDs = Set<UUID>()
@@ -639,7 +639,7 @@ struct HistoryRow: View {
   }
 
   var body: some View {
-    let automatic = entry.displayTitle(radio.names,current:radio.currentRecording)
+    let automatic = studio.inheritedTitle(entry.id) ?? entry.displayTitle(radio.names,current:radio.currentRecording)
     let custom = studio.recordingNames.name(entry.id)
     let title = studio.partTitle(entry.id,custom ?? automatic)
     let tooltip = custom != nil && title != automatic ? title + " · " + automatic : title
@@ -832,7 +832,7 @@ struct PreferencesPanel: View {
     case "Storage": return "Recording previews"
     case "Connection": return radio.retry ? "Automatic reconnect":"Manual reconnect"
     case "Device": return "C2C615U · " + radio.status
-    case "About": return "0.26.53"
+    case "About": return "0.26.54"
     default: return "Connection log and checks"
     }
   }
@@ -886,7 +886,7 @@ struct PreferencesPanel: View {
         }
       }
       section("About","info.circle") {
-        LabeledContent("Cuktech for macOS",value:"0.26.53")
+        LabeledContent("Cuktech for macOS",value:"0.26.54")
         Text("CUKTECH 10 Cable Ultra · C2C615U").foregroundStyle(TileInk.secondary)
         #if DEBUG
         if studio.demo { Button("Exit demo") { studio.stopDemo() } }

@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.53 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.54 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Remember a device name
 
@@ -8,7 +8,7 @@ Right-click a recording and choose **Name Device for All Recordings**, or click 
 
 The name applies to existing and future automatic titles on either output. All units sharing the USB vendor and product ID share the name. Recordings without a valid ID keep their fallback titles. Search by name or USB ID to find recordings after a change.
 
-Long sessions split at 3,600 samples. Recordings shows **Part 1 · Sonos Play**, **Part 2 · Sonos Play** and so on when the last reading of one full segment matches the first reading of the next. The prefix is separate from your editable title. Both apps calculate it from the recordings they have, including older recordings. Filtering or sorting keeps the numbers intact. Removing a segment or syncing missing files can change them.
+Long sessions split at 3,600 samples. Recordings shows **Part 1 · Sonos Play**, **Part 2 · Sonos Play** and so on when the last reading of one full segment matches the first reading of the next. Later parts follow the name of Part 1, including when you rename it. You can override the name of any later part. Clear that override to follow Part 1 again. The prefix is separate from your editable title. Both apps calculate it from the recordings they have, including older recordings. Filtering or sorting keeps the numbers intact. Removing a segment or syncing missing files can change them.
 
 A recording-specific title takes priority and continues to sync through Synology. When both apps use the same Synology folder, automatic sync or **Sync now** also shares USB names and resets. Install macOS 0.26.52 and Android 0.33.17 or later. Existing local device names are included on the next full sync. With sync off, edits stay local until sync resumes.
 

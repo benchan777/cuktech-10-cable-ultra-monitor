@@ -79,8 +79,11 @@ internal fun recordingDuration(seconds: Double): String {
 // cannot identify a continuation. Ticks are relative to each file after NAS transfer.
 internal data class Boundary(val time: Long, val one: Port, val two: Port)
 
+internal data class RecordingPart(val number: Int, val firstId: String, val firstTitle: RecordingTitle)
+
 internal data class RecordingOrder(
-    val start: Long, val merged: Boolean, val first: Boundary?, val last: Boundary?
+    val start: Long, val merged: Boolean, val first: Boundary?, val last: Boundary?,
+    val fullTitle: RecordingTitle? = null
 ) {
     companion object {
         fun read(src: DataInputStream, load: () -> Recording): RecordingOrder {
@@ -95,21 +98,24 @@ internal data class RecordingOrder(
             src.readBoolean() // input present
             fun port() = Port(src.readDouble(), src.readDouble(), src.readDouble())
             val first = Boundary(start, port(), port())
-            val last = if (count == 3600) load().rows.lastOrNull()?.let {
+            val full = if (count == 3600) load() else null
+            val last = full?.rows?.lastOrNull()?.let {
                 Boundary(it.time, it.one, it.two)
-            } else null
-            return RecordingOrder(start, false, first, last)
+            }
+            return RecordingOrder(start, false, first, last, full?.titleInfo())
         }
 
-        fun parts(entries: Map<String, RecordingOrder>): Map<String, Int> {
+        fun parts(entries: Map<String, RecordingOrder>): Map<String, RecordingPart> {
             val starts = entries.entries.groupBy { it.value.first }
             val ends = entries.values.groupingBy { it.last }.eachCount()
-            val result = mutableMapOf<String, Int>()
+            val result = mutableMapOf<String, RecordingPart>()
             for ((id, order) in entries.entries.sortedBy { it.value.start }) {
                 val end = order.last ?: continue
                 if (end.time <= order.start || ends[end] != 1) continue
                 val next = starts[end]?.singleOrNull() ?: continue
-                result[next.key] = result.getOrPut(id) { 1 } + 1
+                val title = order.fullTitle ?: continue
+                val part = result.getOrPut(id) { RecordingPart(1, id, title) }
+                result[next.key] = part.copy(number = part.number + 1)
             }
             return result
         }

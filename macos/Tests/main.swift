@@ -288,21 +288,38 @@ do {
   history.append(segment)
   let decoded = try JSONDecoder().decode([Session].self,from:JSONEncoder().encode(history))
   let headers = decoded.map { SessionHeader($0,bytes:0) }
-  let numbers = SessionHeader.partNumbers(headers.reversed())
+  let chain = SessionHeader.parts(headers.reversed())
+  let numbers = chain.mapValues { $0.number }
+  let suite = "part-titles-" + UUID().uuidString
+  let prefs = UserDefaults(suiteName:suite)!
+  defer { prefs.removePersistentDomain(forName:suite) }
+  let titles = RecordingNames(defaults:prefs)
+  func label(_ index:Int) -> String {
+    let id = headers[index].id
+    return chain[id]!.title(id,titles,aliases:[:],fallback:"2.86 W charging session")
+  }
+  precondition(label(1) == "Part 2 · " + headers[0].displayTitle([:]))
+  titles.set("iniu 5k watch",for:headers[0].id)
+  precondition(label(1) == "Part 2 · iniu 5k watch")
+  titles.set("Custom",for:headers[1].id)
+  titles.set("Updated",for:headers[0].id)
+  precondition(label(1) == "Part 2 · Custom" && label(2) == "Part 3 · Updated")
+  titles.set("",for:headers[1].id)
+  precondition(label(1) == "Part 2 · Updated" && titles.name(headers[2].id) == nil)
   precondition(numbers == [decoded[0].id:1, decoded[1].id:2, decoded[2].id:3])
-  precondition(SessionHeader.partNumbers([headers[0],headers[2]]).isEmpty)
+  precondition(SessionHeader.parts([headers[0],headers[2]]).isEmpty)
   var tail = Session()
   tail.isLive = true
   for i in 7198...7200 {
     tail.add(Sample(time:start.addingTimeInterval(Double(i)+0.0002),one:port,two:port,elapsed:Double(i)))
   }
-  precondition(SessionHeader.partNumbers([headers[1], SessionHeader(tail,bytes:0)])[tail.id] == 2)
+  precondition(SessionHeader.parts([headers[1], SessionHeader(tail,bytes:0)])[tail.id]?.number == 2)
   var copy = decoded[1]
   copy.id = UUID()
   copy.trimmedCopy = true
-  precondition(SessionHeader.partNumbers(headers + [SessionHeader(copy,bytes:0)]) == numbers)
+  precondition(SessionHeader.parts(headers + [SessionHeader(copy,bytes:0)]).mapValues { $0.number } == numbers)
   copy.trimmedCopy = false
-  precondition(SessionHeader.partNumbers(headers + [SessionHeader(copy,bytes:0)]).isEmpty)
+  precondition(SessionHeader.parts(headers + [SessionHeader(copy,bytes:0)]).isEmpty)
   var restored = Session.restored(decoded)!
   precondition(restored.sampleCount == 7501 && restored.samples.count == 3600)
   precondition(abs(restored.wattHours - 20*7500.0/3600) < 1e-8 && restored.coverage == 100)

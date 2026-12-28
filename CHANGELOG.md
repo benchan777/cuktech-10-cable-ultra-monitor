@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.54
+
+- Later parts of a long session use the first part’s name in Recordings, search and graph titles. Individual titles still take priority. Existing and synced recordings update automatically.
+
 ## 0.26.53
 
 - Show part numbers for long sessions in Recordings and graph titles. Existing and synced recordings qualify when their shared readings match. Custom titles stay editable.
