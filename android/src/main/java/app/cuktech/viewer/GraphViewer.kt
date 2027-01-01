@@ -440,14 +440,13 @@ fun GraphViewer(
                 val wide = maxWidth >= 660.dp
                 val compact = wide && maxHeight < 540.dp
                 val inlineSmoothing = !compact && maxWidth >= 370.dp && density.fontScale <= 1.15f
-                val height = maxHeight.coerceAtLeast(if (compact) 368.dp else 596.dp)
+                var energyOpen by rememberSaveable(initial) { mutableStateOf(!compact) }
+                val footer = if (idle) 0.dp else if (energyOpen) 156.dp else 48.dp
+                val height = (maxHeight - footer).coerceAtLeast(if (compact) 368.dp else 596.dp)
                 val scroll = rememberScrollState()
-                Column(
-                    Modifier.fillMaxWidth()
-                        .verticalScroll(scroll)
-                        .height(height)
-                        .padding(horizontal = if (compact) 8.dp else 12.dp)
-                ) {
+                Column(Modifier.fillMaxWidth().verticalScroll(scroll)
+                    .padding(horizontal = if (compact) 8.dp else 12.dp)) {
+                    Column(Modifier.fillMaxWidth().height(height)) {
                     Row(
                         Modifier.fillMaxWidth().height(if (compact) 48.dp else 56.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -748,6 +747,9 @@ fun GraphViewer(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                         )
                     }
+                    }
+                    if (!idle) EnergyPanel(data, if (cable) listOf(8, 4, 7, 11)[page] else 2,
+                        selected, gap != null, energyOpen) { energyOpen = !energyOpen }
                 }
             }
         }
@@ -1195,5 +1197,54 @@ private fun Timeline(
                 StrokeCap.Round,
             )
         } else drawRect(Mesh, style = Stroke(2.dp.toPx()))
+    }
+}
+
+@Composable
+private fun EnergyPanel(data: GraphData, source: Int, selected: Int, gap: Boolean,
+                        expanded: Boolean, toggle: () -> Unit) {
+    var reference by rememberSaveable(source) { mutableIntStateOf(-1) }
+    val label = when (source) {
+        8 -> "Combined"
+        4 -> "OUT1"
+        7 -> "OUT2"
+        11 -> "Input"
+        else -> "Energy"
+    }
+    val accent = Color(0xff39dce5)
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(toggle, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp)) {
+                Text(if (expanded) "▾ Energy stats" else "▸ Energy stats")
+                Spacer(Modifier.weight(1f))
+            }
+            if (expanded) {
+                TextButton({ reference = if (reference >= 0) -1 else selected },
+                    enabled = reference >= 0 || !gap && data.samples[selected].values[source].isFinite(),
+                    contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(if (reference >= 0) "Clear reference" else "Set reference")
+                }
+            }
+        }
+        if (!expanded) return@Column
+        val series = remember(data, source) { data.energySeries(source) }
+        val wh = if (gap) Double.NaN else series.wh[selected]
+        val fraction = if (gap) null else series.fraction(selected)
+        fun energy(v: Double) = if (v.isFinite()) String.format(java.util.Locale.US, "%.4f Wh", v) else "—"
+        Text("$label   " + energy(wh) + (fraction?.let { "    " + energyPercent(it) + " of total" } ?: ""),
+            color = accent, style = MaterialTheme.typography.titleSmall)
+        Box(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(5.dp)) {
+            if (fraction != null) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(3.dp)).background(Mesh)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.toFloat().coerceIn(0f, 1f)).background(accent))
+                }
+            }
+        }
+        if (reference in series.wh.indices)
+            Text("Δ " + energy(wh - series.wh[reference]) + " from " + elapsed(data.samples[reference].ms),
+                style = MaterialTheme.typography.labelMedium)
+        Text("Full recording   " + energy(series.wh.last()), style = MaterialTheme.typography.labelLarge)
+        Text(graphReadout(series.average, "W") + " W avg    ·    " + graphReadout(series.peak, "W") + " W peak",
+            style = MaterialTheme.typography.bodySmall)
     }
 }

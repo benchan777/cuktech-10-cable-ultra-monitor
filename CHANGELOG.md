@@ -1,5 +1,10 @@
 # macOS release archive
 
+## 0.26.57
+
+- Inspect cumulative Wh and its share of the full recording with a turquoise progress bar in the collapsible Energy stats panel.
+- Compare two samples with Set reference or the R key. Full-recording energy, average power and peak power remain available while zoomed.
+
 ## 0.26.56
 
 - Keep original part numbers when an intermediate recording is deleted. Synology shares the surviving numbers with Android 0.33.22 and later.

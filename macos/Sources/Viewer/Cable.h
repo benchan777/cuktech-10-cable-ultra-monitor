@@ -186,3 +186,33 @@ static void ctFrameGap(KMGraph *g,int i){
     kmMove(g,(a+b-g->span)/2);
     g->selected=i;
 }
+
+// Build once per recording/profile. The viewport and trace visibility never
+// affect the denominator. Input has no stored Wh column.
+typedef struct { double average,peak; } CTEnergyStats;
+static CTEnergyStats ctEnergySeries(const KMGraph *g,int page,double *wh){
+    double peak=-INFINITY,area=0,duration=0,previous=NAN;
+    for(int i=0;i<g->count;i++){
+        double p=ctPower(g,i,page);
+        if(isfinite(p))peak=fmax(peak,p);
+        if(i && !g->rows[i].gap && isfinite(previous) && isfinite(p)){
+            double dt=g->rows[i].ms-g->rows[i-1].ms;
+            if(dt>0){
+                area+=(previous+p)*.5*dt;
+                duration+=dt;
+            }
+        }
+        previous=p;
+        if(!g->cable)wh[i]=g->rows[i].value[4];
+        else if(page==4)wh[i]=area/3600000;
+        else {
+            const double *v=g->cable[i].value;
+            wh[i]=page==1?v[16]+v[17]:v[page+14];
+        }
+    }
+    if(page==4 && !duration)for(int i=0;i<g->count;i++)wh[i]=NAN;
+    return (CTEnergyStats){duration?area/duration:NAN,isfinite(peak)?peak:NAN};
+}
+static double ctEnergyShare(double wh,double total){
+    return total>0 && isfinite(total) && isfinite(wh)?wh/total:NAN;
+}

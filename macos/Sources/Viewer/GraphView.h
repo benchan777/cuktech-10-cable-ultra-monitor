@@ -168,6 +168,15 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     BOOL _dirty,_hover,_cardsDirty;
     NSButton *_summaryToggle,*_gapBack,*_gapNext;
     NSTextField *_summaryText,*_gapCount;
+    NSButton *_energyToggle,*_referenceButton;
+    NSView *_energyPanel;
+    NSTextField *_energyText,*_fullText;
+    NSLayoutConstraint *_rangeBottom;
+    NSMutableData *_energyData;
+    CTEnergyStats _energyStats;
+    double _energyFraction;
+    int _energyPage,_referenceIndex;
+    BOOL _energyOpen;
     BOOL _summaryOpen,_jumped;
     NSArray<NSNumber *> *_exclusions;
     NSInteger _gapIndex;
@@ -299,7 +308,28 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         _summaryText=text(@"",12,NSFontWeightMedium,pale());
         _summaryText.hidden=YES;
         _summaryText.alignment=NSTextAlignmentCenter;
-        place(self,_summaryText,22,-38,-22,24);
+        [self addSubview:_summaryText];
+        _summaryText.translatesAutoresizingMaskIntoConstraints=NO;
+        _rangeBottom=[_summaryText.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-106];
+        [NSLayoutConstraint activateConstraints:@[_rangeBottom,
+            [_summaryText.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:22],
+            [_summaryText.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-22],
+            [_summaryText.heightAnchor constraintEqualToConstant:24]]];
+        _energyOpen=YES;
+        _energyToggle=[NSButton buttonWithTitle:@"▾ Energy stats" target:self action:@selector(toggleEnergy:)];
+        _energyToggle.controlSize=NSControlSizeSmall;
+        place(self,_energyToggle,136,-3,124,22);
+        _energyPanel=[NSView new];
+        place(self,_energyPanel,26,-32,-26,60);
+        _energyText=text(@"",13,NSFontWeightSemibold,rgb(0x39dce5));
+        _fullText=text(@"",12,NSFontWeightMedium,pale());
+        _fullText.toolTip=@"Full recording, independent of zoom. Average uses time-weighted raw power and skips excluded or unpaired intervals.";
+        place(_energyPanel,_energyText,0,2,-130,21);
+        place(_energyPanel,_fullText,0,38,0,20);
+        _referenceButton=[NSButton buttonWithTitle:@"Set reference" target:self action:@selector(markEnergy:)];
+        _referenceButton.toolTip=@"Press R while hovering over a sample to set or clear the reference.";
+        _referenceButton.controlSize=NSControlSizeSmall;
+        place(_energyPanel,_referenceButton,-1,0,124,23);
         _gapBack=[NSButton buttonWithTitle:@"‹" target:self action:@selector(stepGap:)];
         _gapNext=[NSButton buttonWithTitle:@"›" target:self action:@selector(stepGap:)];
         _gapCount=text(@"",11,NSFontWeightMedium,pale());
@@ -315,7 +345,53 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     return self;
 }
-- (CGFloat)graphHeight { return NSHeight(self.bounds)-(_summaryOpen?36:0); }
+- (CGFloat)graphHeight { return NSHeight(self.bounds)-(_summaryOpen?36:0)-(_energyOpen?68:0); }
+- (void)toggleEnergy:(id)sender {
+    _energyOpen=!_energyOpen;
+    _energyToggle.title=_energyOpen?@"▾ Energy stats":@"▸ Energy stats";
+    _energyToggle.accessibilityValue=_energyOpen?@"Expanded":@"Collapsed";
+    _energyPanel.hidden=!_energyOpen;
+    _rangeBottom.constant=_energyOpen?-106:-38;
+    for(int i=0;i<6;i++)_overview[i]=nil;
+    [self refresh:YES];
+}
+- (void)markEnergy:(id)sender {
+    if(_referenceIndex)_referenceIndex=0;
+    else if(!_gapRight)_referenceIndex=_g.selected+1;
+    [self refresh:NO];
+}
+- (void)updateEnergy {
+    if(!_energyOpen)return;
+    if(!_energyData || _energyPage!=_page){
+        _energyPage=_page;
+        _energyData=[NSMutableData dataWithLength:sizeof(double)*_g.count];
+        _energyStats=ctEnergySeries(&_g,_page,_energyData.mutableBytes);
+    }
+    const double *series=_energyData.bytes;
+    double wh=_gapRight?NAN:series[_g.selected],total=series[_g.count-1];
+    double fraction=ctEnergyShare(wh,total);
+    _energyFraction=fraction;
+    NSString *source=@[@"Energy",@"Combined",@"OUT1",@"OUT2",@"Input"][_page];
+    NSString *share=@"";
+    if(isfinite(fraction)){
+        NSString *percent=fraction>0 && fraction<.00005?@"<0.01":
+            fraction<1 && fraction>=.99995?@">99.99":[NSString stringWithFormat:@"%.2f",fraction*100];
+        share=[NSString stringWithFormat:@"    %@%% of total",percent];
+    }
+    NSString *delta=@"";
+    if(_referenceIndex && isfinite(wh)){
+        int ref=_referenceIndex-1;
+        delta=[NSString stringWithFormat:@"    Δ %+.4f Wh from %@",wh-series[ref],exactTime(_g.rows[ref].ms)];
+    }
+    _energyText.stringValue=[NSString stringWithFormat:@"%@    %@%@%@",source,
+        isfinite(wh)?[NSString stringWithFormat:@"%.4f Wh",wh]:@"—",share,delta];
+    _referenceButton.title=_referenceIndex?@"Clear reference  R":@"Set reference  R";
+    _referenceButton.enabled=_referenceIndex || isfinite(wh);
+    _fullText.stringValue=[NSString stringWithFormat:@"Full recording    ·    %@ Wh    ·    %@ W avg    ·    %@ W peak",
+        isfinite(total)?[NSString stringWithFormat:@"%.4f",total]:@"—",
+        isfinite(_energyStats.average)?sampleText(_energyStats.average,@"W"):@"—",
+        isfinite(_energyStats.peak)?sampleText(_energyStats.peak,@"W"):@"—"];
+}
 - (void)toggleRange:(id)sender {
     _summaryOpen=!_summaryOpen;
     _summaryToggle.title=_summaryOpen?@"▾ Range stats":@"▸ Range stats";
@@ -389,6 +465,9 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     int ports=kmActivePorts(&graph);
     BOOL defaults=_page==1 && _shown==kmInitialTraces(_ports) && !_beforeSolo;
     kmFollow(&graph,&_g,_inspecting);
+    if(_referenceIndex && (_referenceIndex>graph.count ||
+        graph.rows[_referenceIndex-1].ms!=_g.rows[_referenceIndex-1].ms))_referenceIndex=0;
+    _energyData=nil;
     kmFree(&_g);_g=graph;
     cableProfile(&_g,_page-1);
     if(defaults && ports!=_ports)_shown=kmInitialTraces(ports);
@@ -421,6 +500,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)changeProfile:(NSSegmentedControl *)control {
     memcpy(_savedLimits[_page],_limits,sizeof _limits);_savedMode[_page]=_scaleMode;
+    _referenceIndex=0;
     _page=1+(int)control.selectedSegment;
     cableProfile(&_g,_page-1);
     [self restoreTraces];
@@ -456,6 +536,7 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 }
 - (void)updateCards {
     _cardsDirty=NO;
+    [self updateEnergy];
     BOOL other=_idle && !_jumped && ((_page==2 && _ports==2)||(_page==3 && _ports==1));
     _alternate.hidden=_both.hidden=!other;
     _alternate.title=_ports==1?@"View OUT1":@"View OUT2";
@@ -649,6 +730,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
 - (void)keyDown:(NSEvent *)e {
     NSString *key=e.charactersIgnoringModifiers;
     if(e.keyCode==53)[self.window performClose:nil];
+    else if(_energyOpen && [key.lowercaseString isEqual:@"r"] && _referenceButton.enabled)
+        [self markEnergy:nil];
     else if([key isEqual:@"+"]||[key isEqual:@"="])[self zoomIn:nil];
     else if([key isEqual:@"-"])[self zoomOut:nil];
     else if([key isEqual:@"0"])[self resetZoom:nil];
@@ -1009,6 +1092,12 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     NSRect panel=NSMakeRect(14,161,w-28,h-189);
     fill(panel,18,rgb(0x181f28));
     kmOutline(panel,18,rgb(0x293643),1);
+    if(_energyOpen && isfinite(_energyFraction)){
+        NSRect track=NSMakeRect(26,h-64,w-52,5);
+        fill(track,2.5,rgb(0x364351));
+        track.size.width*=fmax(0,fmin(1,_energyFraction));
+        if(track.size.width>0)fill(track,2.5,rgb(0x39dce5));
+    }
     if(_idle && !_jumped){
         NSString *message=_page==2 || _page==3?[NSString stringWithFormat:@"No output activity on OUT%d",_page-1]:@"No output activity recorded";
         if(_alternate && !_alternate.hidden)
@@ -1061,10 +1150,11 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     [self drawOverview];
     [self drawCursor];
     if(_quietRange && !_gapRight)graphLabel(@"No activity in this range",_c.x,_c.y+_c.h*.5-8,_c.w,14,NSFontWeightSemibold,pale(),NSTextAlignmentCenter);
-    CGFloat available=w-146-(_exclusions.count?204:16);
+    CGFloat available=w-272-(_exclusions.count?204:16);
     NSString *help=available>=785?@"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Scroll or pinch to zoom  ·  Drag below the plot to select a range":
                            @"Click tiles to toggle  ·  Option-click to isolate  ·  Hover to inspect  ·  Drag the timeline to zoom";
     if(available<650)help=@"Hover to inspect  ·  Scroll to zoom  ·  Drag timeline to select";
-    graphLabel(help,140,h-23,available,11,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
+    if(available<400)help=@"Hover to inspect";
+    graphLabel(help,266,h-23,available,11,NSFontWeightRegular,pale(),NSTextAlignmentCenter);
 }
 @end

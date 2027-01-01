@@ -1,6 +1,6 @@
 # Cuktech for CUKTECH 10 Cable Ultra
 
-An independent, local SwiftUI monitor for the C2C615U. Version 0.26.56 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
+An independent, local SwiftUI monitor for the C2C615U. Version 0.26.57 supports experimental owner-authorized Standard BLE sessions. Requires Apple silicon and macOS 27.2.1 or later. No Intel slice, cloud service, Xiaomi login, external SDK, or dependency manager.
 
 ## Remember a device name
 
@@ -177,6 +177,12 @@ The monitor shows combined output in cyan, input in blue, efficiency in mint and
 ## Version 0.11
 
 The Monitor toolbar and range controls use SwiftUI glass. Appearance defaults to System. Settings lets you choose Light or Dark. The app respects macOS contrast, transparency and motion preferences. Hover over a chart to read the nearest sample for both ports. Its vertical range follows the visible peak. Gaps longer than five seconds break the curves.
+
+**Energy stats** shows cumulative Wh at the inspected sample and its percentage of the full recording. The progress bar follows the cursor, even when zoomed. Both combines the two outputs. OUT1, OUT2 and Input use their own totals. Each part has its own total. The percentage is hidden when the total is zero or unavailable.
+
+Choose **Set reference** to see the signed change in Wh from that sample. Moving earlier gives a negative change. Choose **Clear reference** to start over. Changing outputs clears the reference. You can also press **R** while hovering to set or clear the reference.
+
+Full recording statistics show total Wh, time-weighted average power and peak raw power. Input energy includes only intervals with readings at both ends. Estimated intervals count and excluded gaps do not. During live recording, the total grows with the recording.
 
 **Range stats** below the graph starts collapsed. It follows zooming and panning. Minimum and peak use raw readings inside the visible range. Average power and Wh include only the visible fraction of each valid interval, with linear interpolation at the edges. They include estimated intervals and skip exclusions and intervals missing a required reading. Both uses combined output power. The individual output and input pages use their respective power. Changing trace visibility or smoothing leaves these calculations unchanged.
 

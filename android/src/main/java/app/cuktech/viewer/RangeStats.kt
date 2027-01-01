@@ -67,3 +67,48 @@ internal fun RangeStats(data: GraphData, window: Viewport, mask: Int, dismiss: (
             }
         }, confirmButton = { TextButton(onClick = dismiss) { Text("Done") } })
 }
+
+internal data class EnergySeries(val wh: DoubleArray, val average: Double, val peak: Double) {
+    fun fraction(index: Int): Double? {
+        val total = wh.last()
+        return if (total.isFinite() && total > 0 && wh[index].isFinite()) wh[index] / total else null
+    }
+}
+
+// Source columns are independent of visible traces, smoothing and zoom.
+internal fun GraphData.energySeries(source: Int): EnergySeries {
+    val wh = DoubleArray(samples.size)
+    var peak = Double.NEGATIVE_INFINITY
+    var area = 0.0
+    var duration = 0L
+    var previous = Double.NaN
+    samples.forEachIndexed { i, row ->
+        val v = row.values
+        val power = v[source]
+        if (power.isFinite()) peak = maxOf(peak, power)
+        if (i > 0 && !row.gap && previous.isFinite() && power.isFinite()) {
+            val dt = row.ms - samples[i-1].ms
+            if (dt > 0) {
+                area += (previous + power) * .5 * dt
+                duration += dt
+            }
+        }
+        previous = power
+        wh[i] = when (source) {
+            8 -> v[16] + v[17]
+            4 -> v[16]
+            7 -> v[17]
+            11 -> area / 3600000
+            else -> v[4] // Legacy meter CSV
+        }
+    }
+    if (source == 11 && duration == 0L) wh.fill(Double.NaN)
+    return EnergySeries(wh, if (duration > 0) area / duration else Double.NaN,
+        if (peak.isFinite()) peak else Double.NaN)
+}
+
+internal fun energyPercent(fraction: Double) = when {
+    fraction > 0 && fraction < .00005 -> "<0.01%"
+    fraction < 1 && fraction >= .99995 -> ">99.99%"
+    else -> String.format(java.util.Locale.US, "%.2f%%", fraction * 100)
+}

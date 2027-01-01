@@ -114,6 +114,30 @@ static void rangeStatistics(void){
 }
 
 int main(void){
+    {
+        KMRow samples[4]={{0}};
+        CableRow cable[4]={{0}};
+        KMGraph graph={.count=4,.rows=samples,.cable=cable};
+        double wh[4];
+        for(int i=0;i<4;i++){
+            samples[i].ms=i*3000;
+            cable[i].value[11]=12;
+        }
+        samples[2].gap=1;
+        cable[3].value[11]=NAN;
+        cable[1].value[16]=44.957818;
+        cable[3].value[16]=72.641208;
+        cable[3].value[17]=2;
+        ctEnergySeries(&graph,2,wh);
+        assert(fabs(ctEnergyShare(wh[1],wh[3])*100-61.89024)<1e-5);
+        assert(isnan(ctEnergyShare(0,0)));
+        ctEnergySeries(&graph,1,wh);
+        assert(wh[3]==72.641208+2);
+        ctEnergySeries(&graph,3,wh);
+        assert(wh[3]==2);
+        CTEnergyStats stats=ctEnergySeries(&graph,4,wh);
+        assert(stats.average==12 && stats.peak==12 && wh[3]==.01 && wh[1]==wh[3]);
+    }
     rangeStatistics();
     inspectIntervals();
     checkCancel(HEADER,ROW "%d,regular,1,1,0,0,,\n");

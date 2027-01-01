@@ -24,3 +24,29 @@ class RangeStatsTest {
         assertNull(graph.statistics(Metric.CURRENT, graph.full)!!.energy)
     }
 }
+
+class EnergySeriesTest {
+    private val graph = GraphData("charging", List(4) { i ->
+        val values = DoubleArray(20)
+        values[11] = if (i == 3) Double.NaN else 12.0
+        values[16] = listOf(0.0,44.957818,44.957818,72.641208)[i]
+        values[17] = if (i == 3) 2.0 else 0.0
+        Reading(i * 3000L, emptyList(), values, gap = i == 2, estimated = i == 1)
+    })
+    @Test fun fullRecordingAndReference() {
+        val one = graph.energySeries(4)
+        assertEquals("61.89%", energyPercent(one.fraction(1)!!))
+        assertEquals(27.68339, one.wh.last()-one.wh[1], 1e-8)
+        assertEquals(74.641208, graph.energySeries(8).wh.last(), 1e-8)
+        assertEquals(2.0, graph.energySeries(7).wh.last(), 1e-8)
+        assertEquals("<0.01%", energyPercent(.000001))
+        assertEquals(">99.99%", energyPercent(.999999))
+        assertNull(EnergySeries(doubleArrayOf(0.0),0.0,0.0).fraction(0))
+    }
+    @Test fun inputSkipsExcludedAndUnpairedReadings() {
+        val input = graph.energySeries(11)
+        assertEquals(12.0, input.average, 1e-9)
+        assertEquals(12.0, input.peak, 1e-9)
+        assertArrayEquals(doubleArrayOf(0.0,.01,.01,.01), input.wh, 1e-9)
+    }
+}

@@ -106,6 +106,12 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Go live** or double-tap to return to live readings. Changing the metric, time range or tab also releases the hold. **Viewing history** indicates an inspected reading.
 
+**Energy stats** shows cumulative Wh at the inspected sample and its percentage of the full recording. The progress bar follows the cursor, even when zoomed. Both combines the two outputs. OUT1, OUT2 and Input use their own totals. Each part has its own total. The percentage is hidden when the total is zero or unavailable.
+
+Choose **Set reference** to see the signed change in Wh from that sample. Moving earlier gives a negative change. Choose **Clear reference** to start over. Changing outputs clears the reference. On a small landscape display, expand **Energy stats** below the timeline.
+
+Full recording statistics show total Wh, time-weighted average power and peak raw power. Input energy includes only intervals with readings at both ends. Estimated intervals count and excluded gaps do not. During live recording, the total grows with the recording.
+
 Open **Range stats** below the recording graph to inspect the visible time range. The app uses raw readings for minimum, time-weighted average and peak, and integrates watts into Wh. It interpolates at the edges, includes estimated intervals and skips excluded gaps. Smooth only affects the display. Returning to a recent graph restores its output, traces, scales and inspection position. **Go live** resumes following an active recording.
 
 Under **Sampling**, tap **Review excluded intervals** to inspect a snapshot. **Previous** and **Next** cycle through gaps. A **Previous segment** label marks earlier parts of an ongoing recording. They unlock when the session ends. The recording menu explains when a verified Synology filename becomes available.
@@ -133,7 +139,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.22) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.23) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.
