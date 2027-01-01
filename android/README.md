@@ -106,6 +106,8 @@ Choose either cable or demo recordings with power readings. Active recordings an
 
 The live graph starts expanded. Use its chevron to hide or show the plot. The app remembers your choice and keeps the recording status and elapsed time visible. Recording continues while the plot is hidden. Tap or drag to freeze the visible graph while recording continues. Tap **Go live** or double-tap to return to live readings. Changing the metric, time range or tab also releases the hold. **Viewing history** indicates an inspected reading.
 
+Tap or drag on the graph to see energy percentages in the tooltip, even with Energy stats collapsed. Each Wh trace uses that output’s full recording total. When both outputs were active, Both also shows the combined percentage. With no visible Wh trace, the tooltip uses the selected view’s total. Gaps and zero totals have no percentage.
+
 **Energy stats** shows cumulative Wh at the inspected sample and its percentage of the full recording. The progress bar follows the cursor, even when zoomed. Both combines the two outputs. OUT1, OUT2 and Input use their own totals. Each part has its own total. The percentage is hidden when the total is zero or unavailable.
 
 Choose **Set reference** to see the signed change in Wh from that sample. Moving earlier gives a negative change. Choose **Clear reference** to start over. Changing outputs clears the reference. On a small landscape display, expand **Energy stats** below the timeline.
@@ -139,7 +141,7 @@ Appearance, Connection, Device, Diagnostics and About open inline, one section a
 
 ## First connection
 
-1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.23) on Android 12 or later.
+1. Install the APK from the [Android release](https://github.com/benchan777/cuktech-10-cable-ultra-monitor/releases/tag/android-v0.33.24) on Android 12 or later.
 2. Leave the cable registered, power it and disconnect the Mac client and Xiaomi Home. Enable Bluetooth and tap **Scan**. Allow Nearby devices access.
 3. Connect to the **30415 · Standard · registered** entry. If multiple cables appear, compare the last two address bytes. A name-only match allows inspection but cannot start login.
 4. Enter the same 24-character hexadecimal cable token used on macOS, or import a text file containing only that token. The file remains wherever you stored it. Optional saving encrypts the verified token with a device-local Android Keystore key. Cable monitoring works offline. The optional File Station test uses Android’s Internet permission.

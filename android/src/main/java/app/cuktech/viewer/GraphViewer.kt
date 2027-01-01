@@ -185,6 +185,9 @@ fun GraphViewer(
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("graph", 0) }
     val cable = views.size > 1
+    val energySource = if (cable) listOf(8, 4, 7, 11)[page] else 2
+    val energy = remember(data, energySource) { data.energySeries(energySource) }
+    val energyLabel = if (cable) listOf("Combined", "OUT1", "OUT2", "Input")[page] else "Energy"
     val ports = remember(views) { if (cable) views.first().activePorts() else 0 }
     fun keyFor(i: Int) = if (!cable) "traces" else "cable.$i." + if (i == 0) ports else if (i == 3) "input.$ports" else 0
     val masks =
@@ -226,7 +229,9 @@ fun GraphViewer(
     if (stats) RangeStats(data, window, mask) { stats = false }
     val gap = gapTime?.let { data.gapAt(it) }
     val cursorMs = if (gap != null) requireNotNull(gapTime).roundToLong() else data.samples[selected].ms
+    var tipEvent by remember(initial, page) { mutableIntStateOf(0) }
     fun inspect(index: Int) {
+        tipEvent++
         gapTime = null
         if (index != selected) tick()
         viewport = window
@@ -648,7 +653,7 @@ fun GraphViewer(
                                 .onSizeChanged {
                                     divisions = plotDivisions(it.height.toFloat(), density.density)
                                 },
-                            gap, cursorMs,
+                            gap, cursorMs, energy, energyLabel, cable && page == 0 && ports == 3, tipEvent,
                             { time ->
                                 if (data.gapAt(time) != null) {
                                     viewport = window
@@ -748,7 +753,7 @@ fun GraphViewer(
                         )
                     }
                     }
-                    if (!idle) EnergyPanel(data, if (cable) listOf(8, 4, 7, 11)[page] else 2,
+                    if (!idle) EnergyPanel(data, energySource, energy, energyLabel,
                         selected, gap != null, energyOpen) { energyOpen = !energyOpen }
                 }
             }
@@ -951,6 +956,10 @@ private fun Plot(
     modifier: Modifier,
     gap: app.cuktech.GapDetail?,
     cursorMs: Long,
+    energy: EnergySeries,
+    energyLabel: String,
+    bothActive: Boolean,
+    tipEvent: Int,
     select: (Double) -> Unit,
     change: (Viewport) -> Unit,
 ) {
@@ -997,6 +1006,15 @@ private fun Plot(
                     }
                 }
             }
+        var touching by remember { mutableStateOf(false) }
+        var showTip by remember(energyLabel) { mutableStateOf(false) }
+        LaunchedEffect(tipEvent, touching, energyLabel) {
+            showTip = tipEvent != 0
+            if (!touching && showTip) {
+                kotlinx.coroutines.delay(2000)
+                showTip = false
+            }
+        }
         val latestArea by rememberUpdatedState(area)
         val latestWindow by rememberUpdatedState(window)
         val latestSelected by rememberUpdatedState(selected)
@@ -1015,6 +1033,7 @@ private fun Plot(
                     fun pick(x: Float) {
                         latestSelect(working.time(latestArea.fraction(x)))
                     }
+                    touching = true
                     pick(first.position.x)
                     var multi = false
                     do {
@@ -1039,6 +1058,7 @@ private fun Plot(
                             pick(event.changes.first { it.pressed }.position.x)
                         event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
+                    touching = false
                 }
             }
         // Leave navigation available when only the zoomed interval is quiet.
@@ -1067,7 +1087,17 @@ private fun Plot(
             modifier = Modifier.align(if (window.fraction(cursorMs) < .5f) Alignment.TopEnd else Alignment.TopStart)
                 .padding(6.dp).widthIn(max = maxWidth * .68f).background(Night, MaterialTheme.shapes.small).padding(8.dp),
             color = PaleText, fontSize = 12.sp, lineHeight = 16.sp,
-        ) else if (quiet) Text(
+        ) else if (showTip && !quiet) {
+            val lines = data.energyTooltip(selected, mask, energy, energyLabel, bothActive)
+            if (lines.isNotEmpty()) Text(
+                lines.joinToString("\n"),
+                modifier = Modifier.align(if (window.fraction(cursorMs) < .5f) Alignment.TopEnd else Alignment.TopStart)
+                    .padding(6.dp).widthIn(max = maxWidth * .74f)
+                    .background(Night.copy(alpha = .95f), MaterialTheme.shapes.small)
+                    .border(1.dp, Mesh, MaterialTheme.shapes.small).padding(8.dp),
+                color = PaleText, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+        } else if (quiet) Text(
             "No activity in this range",
             modifier = Modifier.align(Alignment.Center).background(Night, MaterialTheme.shapes.small).padding(8.dp),
             color = PaleText,
@@ -1201,16 +1231,10 @@ private fun Timeline(
 }
 
 @Composable
-private fun EnergyPanel(data: GraphData, source: Int, selected: Int, gap: Boolean,
+private fun EnergyPanel(data: GraphData, source: Int, series: EnergySeries, label: String,
+                        selected: Int, gap: Boolean,
                         expanded: Boolean, toggle: () -> Unit) {
     var reference by rememberSaveable(source) { mutableIntStateOf(-1) }
-    val label = when (source) {
-        8 -> "Combined"
-        4 -> "OUT1"
-        7 -> "OUT2"
-        11 -> "Input"
-        else -> "Energy"
-    }
     val accent = Color(0xff39dce5)
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1227,7 +1251,6 @@ private fun EnergyPanel(data: GraphData, source: Int, selected: Int, gap: Boolea
             }
         }
         if (!expanded) return@Column
-        val series = remember(data, source) { data.energySeries(source) }
         val wh = if (gap) Double.NaN else series.wh[selected]
         val fraction = if (gap) null else series.fraction(selected)
         fun energy(v: Double) = if (v.isFinite()) String.format(java.util.Locale.US, "%.4f Wh", v) else "—"

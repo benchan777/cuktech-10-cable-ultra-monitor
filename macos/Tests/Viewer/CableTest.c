@@ -135,6 +135,16 @@ int main(void){
         assert(wh[3]==72.641208+2);
         ctEnergySeries(&graph,3,wh);
         assert(wh[3]==2);
+        graph.selected=1;
+        graph.span=3000;
+        cableProfile(&graph,0);
+        assert(fabs(ctTraceShare(&graph,4)*100-61.89024)<1e-5);
+        assert(ctTraceShare(&graph,5)==0);
+        cable[1].value[17]=1;
+        cableProfile(&graph,2);
+        assert(ctTraceShare(&graph,4)==.5);
+        cable[3].value[17]=0;
+        assert(isnan(ctTraceShare(&graph,4)));
         CTEnergyStats stats=ctEnergySeries(&graph,4,wh);
         assert(stats.average==12 && stats.peak==12 && wh[3]==.01 && wh[1]==wh[3]);
     }

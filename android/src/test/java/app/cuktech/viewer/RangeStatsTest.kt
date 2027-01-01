@@ -43,6 +43,23 @@ class EnergySeriesTest {
         assertEquals(">99.99%", energyPercent(.999999))
         assertNull(EnergySeries(doubleArrayOf(0.0),0.0,0.0).fraction(0))
     }
+    @Test fun tooltipUsesEachOutputsFinalWhAndFallsBackToCombined() {
+        val rows = listOf(1.0 to 3.0, 4.0 to 6.0).mapIndexed { i, (one,two) ->
+            Reading(i*1000L, emptyList(), DoubleArray(20).apply { this[16]=one; this[17]=two })
+        }
+        val data = GraphData("Both", rows, listOf(Metric("OUT1 Wh","Wh",4,16),Metric("OUT2 Wh","Wh",5,17)),
+            intArrayOf(4,7,8,11,16,17))
+        val series = data.energySeries(8)
+        val lines = data.energyTooltip(0, ALL_TRACES, series, "Combined", true)
+        assertEquals(listOf("OUT1  1.000 Wh  (25.00%)","OUT2  3.000 Wh  (50.00%)",
+            "Combined  4.000 Wh  (40.00%)"),lines)
+        assertEquals(listOf(lines.last()),data.energyTooltip(0,4,series,"Combined",true))
+        assertTrue(data.energyTooltip(1,ALL_TRACES,series,"Combined",true).all { it.endsWith("(100.00%)") })
+        val missing = graph.energySeries(11)
+        assertTrue(graph.energyTooltip(1,0,missing,"Input",false).single().contains("100.00%"))
+        assertTrue(graph.energyTooltip(1,0,graph.energySeries(2),"Energy",false).isEmpty())
+    }
+
     @Test fun inputSkipsExcludedAndUnpairedReadings() {
         val input = graph.energySeries(11)
         assertEquals(12.0, input.average, 1e-9)

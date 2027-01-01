@@ -69,10 +69,7 @@ internal fun RangeStats(data: GraphData, window: Viewport, mask: Int, dismiss: (
 }
 
 internal data class EnergySeries(val wh: DoubleArray, val average: Double, val peak: Double) {
-    fun fraction(index: Int): Double? {
-        val total = wh.last()
-        return if (total.isFinite() && total > 0 && wh[index].isFinite()) wh[index] / total else null
-    }
+    fun fraction(index: Int) = energyFraction(wh[index], wh.last())
 }
 
 // Source columns are independent of visible traces, smoothing and zoom.
@@ -111,4 +108,29 @@ internal fun energyPercent(fraction: Double) = when {
     fraction > 0 && fraction < .00005 -> "<0.01%"
     fraction < 1 && fraction >= .99995 -> ">99.99%"
     else -> String.format(java.util.Locale.US, "%.2f%%", fraction * 100)
+}
+
+private fun energyFraction(wh: Double, total: Double): Double? =
+    if (total.isFinite() && total > 0 && wh.isFinite()) wh / total else null
+
+internal fun GraphData.energyTooltip(index: Int, mask: Int, series: EnergySeries, label: String,
+                                     bothActive: Boolean): List<String> {
+    val lines = mutableListOf<String>()
+    fun add(name: String, wh: Double, fraction: Double?) {
+        if (fraction != null)
+            lines.add("$name  " + graphReadout(wh, "Wh") + " Wh  (" + energyPercent(fraction) + ")")
+    }
+    for (metric in metrics) {
+        if (metric.unit != "Wh" || !mask.shows(metric)) continue
+        val wh = value(index, metric.column)
+        val total = value(samples.lastIndex, metric.column)
+        val name = when (metric.source) {
+            16 -> "OUT1"
+            17 -> "OUT2"
+            else -> label
+        }
+        add(name, wh, energyFraction(wh, total))
+    }
+    if (lines.isEmpty() || bothActive) add(label, series.wh[index], series.fraction(index))
+    return lines
 }

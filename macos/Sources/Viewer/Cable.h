@@ -216,3 +216,8 @@ static CTEnergyStats ctEnergySeries(const KMGraph *g,int page,double *wh){
 static double ctEnergyShare(double wh,double total){
     return total>0 && isfinite(total) && isfinite(wh)?wh/total:NAN;
 }
+
+// Each displayed Wh trace uses its own final reading, even in Both mode.
+static double ctTraceShare(const KMGraph *g,int column){
+    return ctEnergyShare(kmValue(g,g->selected,column),kmValue(g,g->count-1,column));
+}

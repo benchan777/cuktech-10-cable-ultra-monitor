@@ -16,6 +16,11 @@ static NSString *const units[][6]={
     {@"V",@"A",@"W",@"%",@"Wh",@"W"},
     {@"V",@"A",@"W",@"W",@"W",@"W"}
 };
+static NSString *energyPercent(double fraction){
+    if(fraction>0 && fraction<.00005)return @"<0.01%";
+    if(fraction<1 && fraction>=.99995)return @">99.99%";
+    return [NSString stringWithFormat:@"%.2f%%",fraction*100];
+}
 static NSString *exactTime(int64_t ms){
     if(ms%1000)return [NSString stringWithFormat:@"%lld:%02lld:%02lld.%03lld",ms/3600000,ms/60000%60,ms/1000%60,ms%1000];
     char text[48];kmFormatDuration(ms/1000,text);return [NSString stringWithUTF8String:text];
@@ -361,7 +366,6 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     [self refresh:NO];
 }
 - (void)updateEnergy {
-    if(!_energyOpen)return;
     if(!_energyData || _energyPage!=_page){
         _energyPage=_page;
         _energyData=[NSMutableData dataWithLength:sizeof(double)*_g.count];
@@ -372,12 +376,8 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     double fraction=ctEnergyShare(wh,total);
     _energyFraction=fraction;
     NSString *source=@[@"Energy",@"Combined",@"OUT1",@"OUT2",@"Input"][_page];
-    NSString *share=@"";
-    if(isfinite(fraction)){
-        NSString *percent=fraction>0 && fraction<.00005?@"<0.01":
-            fraction<1 && fraction>=.99995?@">99.99":[NSString stringWithFormat:@"%.2f",fraction*100];
-        share=[NSString stringWithFormat:@"    %@%% of total",percent];
-    }
+    if(!_energyOpen)return;
+    NSString *share=isfinite(fraction)?[NSString stringWithFormat:@"    %@ of total",energyPercent(fraction)]:@"";
     NSString *delta=@"";
     if(_referenceIndex && isfinite(wh)){
         int ref=_referenceIndex-1;
@@ -1048,7 +1048,13 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     if(!_hover || _drag==KMDragPlot)return;
     // Anchor the inspector to the side with more space. Its values are
     // readings from a single row, including out-of-range values.
-    CGFloat width=MIN(250,floor(_c.w*.5)-16);
+    BOOL hasShare=NO;
+    if(!_gapRight)for(int k=0;k<_c.count;k++){
+        int col=_c.column[k];
+        if([units[_page][col] isEqual:@"Wh"] && isfinite(ctTraceShare(&_g,col)))hasShare=YES;
+    }
+    BOOL showOverall=!_gapRight && isfinite(_energyFraction) && (!hasShare || (_page==1 && _ports==3));
+    CGFloat width=MIN((hasShare || showOverall)?300:250,floor(_c.w*.5)-16);
     CGFloat height=_gapRight?104:46+25*_c.count;
     CGFloat left=x>NSMidX(self.plot)?x-width-12:x+12;
     CGFloat top=_c.y+10;
@@ -1071,6 +1077,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
     }
     KMRow row=_g.rows[_g.selected];
     NSString *time=[NSString stringWithFormat:@"Elapsed   %@",exactTime(row.ms)];
+    if(showOverall){
+        NSString *profile=@[@"Energy",@"Combined",@"OUT1",@"OUT2",@"Input"][_page];
+        time=[NSString stringWithFormat:@"%@   ·   %@ %@",time,profile,energyPercent(_energyFraction)];
+    }
     graphLabel(time,left+13,top+10,width-26,kmFit(time,width-26,13,9),NSFontWeightMedium,rgb(0xf0f5fc),NSTextAlignmentLeft);
     graphLine(NSMakePoint(left+10,top+33),NSMakePoint(left+width-10,top+33),rgb(0x303c4c),1);
     for(int k=0;k<_c.count;k++){
@@ -1079,6 +1089,10 @@ typedef enum { KMDragNone,KMDragPlot,KMDragSelect,KMDragMove,KMDragLeft,KMDragRi
         int side=_scaleMode?0:kmOutside(_c.axis[col],kmValue(&_g,_g.selected,col));
         NSString *name=width<179?units[_page][col]:titles[_page][col];
         NSString *val=[NSString stringWithFormat:@"%@ %@%@",sampleText(kmValue(&_g,_g.selected,col),units[_page][col]),units[_page][col],side?(side>0?@" ↑":@" ↓"):@""];
+        if([units[_page][col] isEqual:@"Wh"]){
+            double share=ctTraceShare(&_g,col);
+            if(isfinite(share))val=[NSString stringWithFormat:@"%@  (%@)",val,energyPercent(share)];
+        }
         CGFloat label=width<179?25:76;
         graphLabel(name,left+13,y,label,12,NSFontWeightMedium,color,NSTextAlignmentLeft);
         CGFloat space=width-label-28;

@@ -1,5 +1,9 @@
 # macOS release archive
 
+## 0.26.58
+
+- Show the percentage of total energy next to each Wh reading in the graph tooltip. Both shows a combined percentage when both outputs were active.
+
 ## 0.26.57
 
 - Inspect cumulative Wh and its share of the full recording with a turquoise progress bar in the collapsible Energy stats panel.
